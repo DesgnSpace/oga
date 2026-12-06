@@ -136,22 +136,19 @@ pub(crate) fn continuation_prompt(task: &str, instruction: &str) -> String {
     )
 }
 
+/// The prompt that continues a task in its existing provider session.
 pub(crate) fn resume_prompt(
     previous_state: TaskState,
     instruction: &str,
-    has_session: bool,
+    ran_before: bool,
 ) -> String {
     let context = if previous_state == TaskState::Completed {
         "Your earlier run on this task finished. This is a follow-up in that same session: keep what you already read and decided, and do the work above without re-deriving the project from scratch.".to_owned()
+    } else if previous_state == TaskState::Pending && ran_before {
+        "Your earlier run on this task stopped, and the task waited to start again. Continue the existing provider session without repeating completed work.".to_owned()
     } else if previous_state == TaskState::Pending {
-        format!(
-            "The task never ran; it was waiting and now starts{}.",
-            if has_session {
-                " in its existing provider session"
-            } else {
-                ""
-            }
-        )
+        "The task never ran; it was waiting and now starts in its existing provider session."
+            .to_owned()
     } else {
         format!(
             "The previous Oga run ended in state `{}`. Continue the existing provider session without repeating completed work.",

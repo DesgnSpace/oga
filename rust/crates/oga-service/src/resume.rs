@@ -19,9 +19,6 @@ use crate::{
 /// What a rearmed task is told when it was rearmed without an instruction.
 const REARM_INSTRUCTION: &str = "The tasks this one waits on ran again. Redo your brief from the current state of the work: check what is there now, and finish what is missing or out of date.";
 
-/// How long a `rate_limit` hold waits when the failed run named no reset time.
-const RATE_LIMIT_FALLBACK_MS: i64 = 10 * 60 * 1_000;
-
 #[derive(Debug, Clone, Default)]
 pub struct ResumeRequest {
     pub task_id: String,
@@ -97,6 +94,13 @@ pub async fn resume(
         .map(str::trim)
         .filter(|instruction| !instruction.is_empty())
         .map(str::to_owned);
+    // Starting a held resume early runs the instruction it was held with.
+    let instruction = match instruction {
+        None if old.state == TaskState::Pending => {
+            holds::get_hold(dispatcher.store(), &old.id)?.and_then(|hold| hold.args.instruction)
+        }
+        instruction => instruction,
+    };
     if old.state == TaskState::Completed && instruction.is_none() {
         return Err(ContinuationError::Refusal(format!(
             "task cannot be resumed without an instruction: {}",
@@ -498,7 +502,11 @@ async fn reopen(
         })?;
         fresh.prompt
     } else {
-        resume_prompt(previous_state, &launch_instruction, true)
+        resume_prompt(
+            previous_state,
+            &launch_instruction,
+            old.shipped_prompt.is_some(),
+        )
     };
     dispatcher.launch_continuation(
         task.clone(),
@@ -530,15 +538,9 @@ fn hold_until(
             (instant, None, note)
         }
         StartAt::WhenUsageResets => {
-            let instant = old
-                .completion
-                .as_ref()
-                .and_then(|completion| completion.resets_at.clone())
-                .unwrap_or_else(|| {
-                    oga_routing::format_rfc3339_ms(now_ms.saturating_add(RATE_LIMIT_FALLBACK_MS))
-                });
-            let note = waiting::rate_limit_wait_note(&instant);
-            (instant, Some(old.profile_id.clone()), note)
+            let next = waiting::rate_limit_next_try(dispatcher.store(), old, now_ms);
+            let note = waiting::rate_limit_wait_note(&next);
+            (next.at, Some(old.profile_id.clone()), note)
         }
     };
     let scheduled = await_profile.is_none();

@@ -12,7 +12,9 @@ use std::{
 use chrono::{DateTime, Local};
 use oga_config::{ResolvedModelSettings, model_enabled};
 use oga_domain::{ModelInfo, ModelInfoSource, Profile, ProfileFailure, Task, WaitSettings};
-use oga_routing::{AvailabilityState, model_traits, normalize_profile_statuses, now_ms};
+use oga_routing::{
+    AvailabilityState, format_rfc3339_ms, model_traits, normalize_profile_statuses, now_ms,
+};
 use oga_store::{Store, StoreError};
 
 use crate::holds::{Availability, HoldProbe};
@@ -38,15 +40,61 @@ pub fn wait_settings(store: &Store) -> WaitSettings {
 /// The line a waiting task shows while the connection is gone.
 pub const NETWORK_WAIT_NOTE: &str = "Waiting for network";
 
-/// The line a rate-limited task shows, with the local clock time it expects to
-/// pick up again.
-pub fn rate_limit_wait_note(resets_at: &str) -> String {
-    match DateTime::parse_from_rfc3339(resets_at) {
-        Ok(instant) => format!(
-            "Waiting for usage to reset · resumes {}",
-            instant.with_timezone(&Local).format("%H:%M")
-        ),
-        Err(_) => "Waiting for usage to reset".into(),
+const GUESSED_WAIT_MS: i64 = 15 * 60 * 1_000; // 15 min
+/// No provider's usage window runs longer.
+const MAX_GUESSED_WAIT_MS: i64 = 5 * 60 * 60 * 1_000; // 5 h
+
+pub struct NextTry {
+    pub at: String,
+    /// The run named no reset time, so `at` is Oga's own guess.
+    pub guessed: bool,
+}
+
+/// The reset time the failed run named, or else a guess that doubles with each
+/// run in a row that hit the limit, so a wrong guess costs less each time.
+pub fn rate_limit_next_try(store: &Store, task: &Task, now_ms: i64) -> NextTry {
+    if let Some(at) = task.completion.as_ref().and_then(|c| c.resets_at.clone()) {
+        return NextTry { at, guessed: false };
+    }
+    let doublings = limited_runs_in_a_row(store, &task.id)
+        .saturating_sub(1)
+        .min(10);
+    let wait = (GUESSED_WAIT_MS << doublings).min(MAX_GUESSED_WAIT_MS);
+    NextTry {
+        at: format_rfc3339_ms(now_ms.saturating_add(wait)),
+        guessed: true,
+    }
+}
+
+/// How many of the task's last runs ended on a rate limit, back to the first
+/// that ended any other way or the last move to another worker.
+fn limited_runs_in_a_row(store: &Store, task_id: &str) -> u32 {
+    let endings = store.with_connection(|connection| {
+        let mut statement = connection.prepare(
+            "SELECT event_type, json_extract(payload,'$.completion.code') FROM task_events WHERE task_id=? AND event_type IN ('failed','completed','needs_input','blocked','cancelled','handed_off') ORDER BY id DESC",
+        )?;
+        Ok(statement
+            .query_map([task_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?)
+    });
+    endings
+        .unwrap_or_default()
+        .iter()
+        .take_while(|(kind, code)| kind == "failed" && code.as_deref() == Some("rate_limit"))
+        .count() as u32
+}
+
+pub fn rate_limit_wait_note(next: &NextTry) -> String {
+    let Ok(instant) = DateTime::parse_from_rfc3339(&next.at) else {
+        return "Waiting for usage to reset".into();
+    };
+    let time = instant.with_timezone(&Local).format("%H:%M");
+    if next.guessed {
+        format!("Waiting for usage to reset · reset time unknown · next try {time}")
+    } else {
+        format!("Waiting for usage to reset · resumes {time}")
     }
 }
 

@@ -385,7 +385,7 @@ pub(crate) async fn run_task_with_session_and_active(
     )
     .map_err(LifecycleError::Refusal)?;
     let shipped_prompt = if options.session_id.is_some() {
-        prompt.task.clone()
+        crate::prompt::session_message(&prompt)
     } else {
         assemble_worker_message(&prompt)
     };
@@ -1514,16 +1514,21 @@ pub fn release_dependents(
         if dependent.state != TaskState::Pending {
             continue;
         }
-        let Some((hold_policy, hold_note, hold_updated_at)) =
-            dependency_hold(store, &dependent.id)?
-        else {
+        let Some(hold) = holds::get_hold(store, &dependent.id)? else {
             continue;
         };
+        // A resume hold belongs to a task that already ran. It waits for its
+        // own start time or usage reset, never for a prerequisite again.
+        if hold.verb != oga_domain::HoldVerb::Delegate && hold.args.rearm.is_none() {
+            continue;
+        }
+        let hold_policy = hold
+            .args
+            .on_blocker_failure
+            .unwrap_or(oga_domain::OnBlockerFailure::Hold);
         // A prerequisite that fails after the rearm is left to the sweep,
         // which blocks or releases by the task's policy.
-        if let Some(hold) = holds::get_hold(store, &dependent.id)?
-            && let Some(rearm) = &hold.args.rearm
-        {
+        if let Some(rearm) = &hold.args.rearm {
             let prerequisites = dependencies::rearm_blockers(store, &dependent.id, &rearm.at)?;
             if dependencies::prerequisites_met(hold_policy, &prerequisites) {
                 released.rearmed.push(hold);
@@ -1533,14 +1538,14 @@ pub fn release_dependents(
         let prerequisites = dependency_states(store, &dependent.id)?;
         if !dependencies::prerequisites_met(hold_policy, &prerequisites) {
             if dependencies::DependencyBlocker::of(blocker).stops_dependents(hold_policy) {
-                block_dependent(store, &dependent, blocker, &hold_note)?;
+                block_dependent(store, &dependent, blocker, &hold.note)?;
             }
             continue;
         }
-        if !claim_dependency_hold(store, &dependent.id, &hold_note, &hold_updated_at)? {
+        if !claim_dependency_hold(store, &dependent.id, &hold.note, &hold.updated_at)? {
             continue;
         }
-        let Some(queued) = queue_held_task(store, &dependent.id, &hold_note)? else {
+        let Some(queued) = queue_held_task(store, &dependent.id, &hold.note)? else {
             continue;
         };
         released.waiting.push(queued);
@@ -1596,37 +1601,6 @@ pub fn restore_dependency_blocked_dependents(
         }
     }
     Ok(())
-}
-
-/// The waiting task's policy, note, and the version of the hold they were read
-/// from, so a release never claims a hold an edit has since replaced.
-fn dependency_hold(
-    store: &Store,
-    task_id: &str,
-) -> Result<Option<(oga_domain::OnBlockerFailure, String, String)>, LifecycleError> {
-    store
-        .with_connection(|connection| {
-            connection
-                .query_row(
-                    "SELECT args_json,note,updated_at FROM task_holds WHERE task_id=?",
-                    [task_id],
-                    |row| {
-                        let args: HoldArgs = serde_json::from_str(&row.get::<_, String>(0)?)
-                            .map_err(|error| {
-                                rusqlite::Error::InvalidParameterName(error.to_string())
-                            })?;
-                        Ok((
-                            args.on_blocker_failure
-                                .unwrap_or(oga_domain::OnBlockerFailure::Hold),
-                            row.get(1)?,
-                            row.get(2)?,
-                        ))
-                    },
-                )
-                .optional()
-                .map_err(StoreError::from)
-        })
-        .map_err(LifecycleError::from)
 }
 
 fn dependency_states(

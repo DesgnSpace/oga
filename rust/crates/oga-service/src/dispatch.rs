@@ -20,7 +20,7 @@ use oga_worktree::{
     plan_task_worktree_at, plan_task_worktree_on_release_at, prepare_task_worktree, project_cwd,
     worktree_request, worktrees_root,
 };
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use serde_json::json;
 use thiserror::Error;
@@ -48,8 +48,6 @@ use crate::{
 };
 
 const DEPENDENCY_EXPIRY_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
-/// 15 min fallback when a provider gives no reset time.
-const RATE_LIMIT_DEFAULT_DELAY_MS: i64 = 15 * 60 * 1_000;
 /// First retry for a parked network failure; later retries back off.
 const NETWORK_FIRST_CHECK_MS: i64 = 30 * 1_000;
 const RATE_LIMIT_HOLD_EXPIRY_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
@@ -252,14 +250,87 @@ impl Dispatcher {
         self.active.clone()
     }
 
+    /// A fresh session needs the attribution line, and so does a session last
+    /// run on another model: its first prompt names that model.
     pub(crate) fn launch_continuation(
         &self,
         task: Task,
         profile: oga_domain::Profile,
-        prompt: WorkerPromptInput,
+        mut prompt: WorkerPromptInput,
         session_id: Option<String>,
     ) {
+        if prompt.attribution.is_none()
+            && (session_id.is_none() || self.last_run_model(&task.id) != Some(task.model.clone()))
+        {
+            prompt.attribution = prompt::attribution_for_task(&self.store, &task, profile.provider);
+        }
         self.launch_task(task, profile, prompt, session_id);
+    }
+
+    fn last_run_model(&self, task_id: &str) -> Option<String> {
+        self.store
+            .with_connection(|connection| {
+                Ok(connection
+                    .query_row(
+                        "SELECT json_extract(payload,'$.model') FROM task_events WHERE task_id=? AND event_type='worker_spawned' ORDER BY id DESC LIMIT 1",
+                        [task_id],
+                        |row| row.get::<_, Option<String>>(0),
+                    )
+                    .optional()?
+                    .flatten())
+            })
+            .ok()
+            .flatten()
+    }
+
+    /// Starts a task that already ran once and then waited: in its session
+    /// when it has one, so the replies and instructions that session holds
+    /// carry on, or else from a brief rebuilt with all of them.
+    fn launch_again(&self, task: Task, profile: oga_domain::Profile, instruction: Option<String>) {
+        let session_id = task
+            .continuable_session()
+            .filter(|_| profile.command.is_none())
+            .map(str::to_owned);
+        let prompt = match &session_id {
+            Some(_) => crate::resume_prompt(
+                TaskState::Pending,
+                instruction.as_deref().unwrap_or(CONTINUE_INSTRUCTION),
+                true,
+            ),
+            None => {
+                let events = self
+                    .store
+                    .repositories()
+                    .events()
+                    .list(&task.id)
+                    .unwrap_or_default();
+                crate::handoff_brief::handoff_brief(
+                    &Task {
+                        state: TaskState::Pending,
+                        ..task.clone()
+                    },
+                    &events,
+                    profile.provider,
+                    &crate::handoff_brief::HandoffBriefOptions {
+                        instruction,
+                        same_account: true,
+                        fresh_session_cause: Some(
+                            crate::handoff_brief::FreshSessionCause::SessionNotCaptured,
+                        ),
+                    },
+                )
+                .prompt
+            }
+        };
+        self.launch_continuation(
+            task,
+            profile,
+            WorkerPromptInput {
+                task: prompt,
+                ..WorkerPromptInput::default()
+            },
+            session_id,
+        );
     }
 
     pub async fn reply(&self, request: ReplyRequest) -> Result<Task, ContinuationError> {
@@ -875,15 +946,9 @@ impl Dispatcher {
         if settings.move_on_rate_limit && self.move_to_free_worker(task).await {
             return true;
         }
-        let start_at = task
-            .completion
-            .as_ref()
-            .and_then(|completion| completion.resets_at.clone())
-            .unwrap_or_else(|| {
-                oga_routing::format_rfc3339_ms(
-                    oga_routing::now_ms().saturating_add(RATE_LIMIT_DEFAULT_DELAY_MS),
-                )
-            });
+        let next = waiting::rate_limit_next_try(&self.store, task, oga_routing::now_ms());
+        let note = waiting::rate_limit_wait_note(&next);
+        let start_at = next.at;
         let now = lifecycle::now_iso();
         let hold = oga_domain::TaskHold {
             task_id: task.id.clone(),
@@ -897,7 +962,7 @@ impl Dispatcher {
                 oga_routing::now_ms().saturating_add(RATE_LIMIT_HOLD_EXPIRY_MS),
             ),
             probe_count: 0,
-            note: waiting::rate_limit_wait_note(&start_at),
+            note,
             created_at: now.clone(),
             updated_at: now,
         };
@@ -1176,38 +1241,20 @@ impl Dispatcher {
                 continue;
             };
             match self.store.repositories().profiles().get(&task.profile_id) {
+                Ok(Some(profile)) if task.shipped_prompt.is_some() => {
+                    self.launch_again(task, profile, hold.args.instruction.clone());
+                }
                 Ok(Some(profile)) => {
-                    // A task that captured a session is continued in it. The
-                    // rate-limit hold, the restart hold and every other resume
-                    // park exist to pick a run back up, and re-shipping the
-                    // original prompt would start it over instead.
-                    let session_id = task
-                        .session_id
-                        .clone()
-                        .filter(|_| hold.verb == HoldVerb::Resume && profile.command.is_none());
-                    let prompt = match &session_id {
-                        Some(_) => WorkerPromptInput {
-                            task: crate::resume_prompt(
-                                TaskState::Cancelled,
-                                hold.args
-                                    .instruction
-                                    .as_deref()
-                                    .unwrap_or(CONTINUE_INSTRUCTION),
-                                true,
-                            ),
-                            ..WorkerPromptInput::default()
-                        },
-                        None => WorkerPromptInput {
-                            task: task.prompt.clone(),
-                            attribution: prompt::attribution_for_task(
-                                &self.store,
-                                &task,
-                                profile.provider,
-                            ),
-                            ..WorkerPromptInput::default()
-                        },
+                    let prompt = WorkerPromptInput {
+                        task: task.prompt.clone(),
+                        attribution: prompt::attribution_for_task(
+                            &self.store,
+                            &task,
+                            profile.provider,
+                        ),
+                        ..WorkerPromptInput::default()
                     };
-                    self.launch_task(task, profile, prompt, session_id);
+                    self.launch_task(task, profile, prompt, None);
                 }
                 _ => {
                     let _ = lifecycle::block_queued_task(
@@ -1286,9 +1333,13 @@ impl Dispatcher {
         });
     }
 
-    /// Start a queued task that never ran, from its brief as it now reads.
+    /// Start a queued task released by its prerequisites: from its brief as it
+    /// now reads, or where it stopped when it already ran.
     pub(crate) fn launch_waiting(&self, queued: Task) {
         match self.store.repositories().profiles().get(&queued.profile_id) {
+            Ok(Some(profile)) if queued.shipped_prompt.is_some() => {
+                self.launch_again(queued, profile, None);
+            }
             Ok(Some(profile)) => {
                 let prompt = WorkerPromptInput {
                     task: queued.prompt.clone(),

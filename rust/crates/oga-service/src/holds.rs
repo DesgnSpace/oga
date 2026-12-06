@@ -480,16 +480,22 @@ pub(crate) fn insert_hold(
             hold.updated_at,
         ],
     )?;
+    let mut payload = json!({
+        "note": hold.note,
+        "wait": wait_kind(hold),
+        "resumesAt": hold.start_at.as_deref().unwrap_or(&hold.next_check_at),
+    });
+    // The instruction a held resume will run with, kept in the trace so a
+    // later handoff can repeat it.
+    if let Some(instruction) = &hold.args.instruction {
+        payload["instruction"] = json!(instruction);
+    }
     append_event(
         tx,
         &hold.task_id,
         "hold_armed",
         TaskState::Pending,
-        &json!({
-            "note": hold.note,
-            "wait": wait_kind(hold),
-            "resumesAt": hold.start_at.as_deref().unwrap_or(&hold.next_check_at),
-        }),
+        &payload,
         &hold.updated_at,
         None,
     )?;
