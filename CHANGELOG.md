@@ -4,6 +4,9 @@
 
 - Icons across the app are a step larger, so they are easier to spot in the sidebar, task list, task page, menus and buttons. Task status dots are larger too.
 - Text sizes now match from screen to screen. Task titles on Home match the sidebar, menus match the filter list, and replies, code and diffs are a little easier to read.
+- Replies sit in a slightly wider column, and lines like "Ran 2 commands" now read at the same size as the text around them, with a little more space.
+- Switches in settings now show their knob when off, and the knob no longer sticks out past the edge when on.
+- Settings tab names no longer get cut off on narrow screens.
 - `oga watch` now stops as soon as any task you watch asks a question, fails, or is blocked, and names that task. Before, it kept running while a task waiting on the stuck one could never end. It exits with code 3 when a task needs input and 4 when one failed or is blocked.
 - A task moved to another model now names that model on its commits. A task that waits after it already ran picks up where it stopped, with your replies and instructions, instead of starting over from its first request. Starting a scheduled resume early now runs the instruction you gave it.
 - When a worker's account runs out of usage partway through, the task now waits and tries again instead of failing. If the account doesn't say when usage comes back, the task shows that the time is a guess and waits longer after each try that still hits the limit.
