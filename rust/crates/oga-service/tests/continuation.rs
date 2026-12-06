@@ -2175,3 +2175,291 @@ async fn a_run_that_ends_after_its_task_was_cancelled_keeps_its_record_and_spend
         "{kinds:?}"
     );
 }
+
+/// Every run on `profile_id` fails with a plain worker error.
+fn runs_fail_on(store: &Store, profile_id: &str) {
+    let current = store
+        .repositories()
+        .profiles()
+        .get(profile_id)
+        .expect("profile lookup")
+        .expect("profile");
+    let mut failing = current.clone();
+    failing.command = Some(vec![
+        "sh".into(),
+        "-c".into(),
+        "printf 'boom\\n' >&2; exit 1".into(),
+    ]);
+    assert!(
+        store
+            .repositories()
+            .profiles()
+            .update_if_unchanged(profile_id, &current, &failing, "2026-01-01T00:00:01.000Z")
+            .expect("update failing profile")
+    );
+}
+
+#[tokio::test]
+async fn a_held_resume_outlives_its_prerequisite_failing_again() {
+    let (directory, store, dispatcher) = service();
+    runs_fail_on(&store, "one");
+    runs_fail_on(&store, "two");
+    let cwd = directory.path().to_path_buf();
+    let blocker = dispatcher
+        .dispatch(oga_service::DispatchRequest::new(
+            "one",
+            "blocker work",
+            &cwd,
+        ))
+        .await
+        .expect("dispatch blocker")
+        .task;
+    assert_eq!(
+        wait_for_settlement(&dispatcher, &blocker.id).await,
+        TaskState::Failed
+    );
+    let mut request = oga_service::DispatchRequest::new("two", "dependent work", &cwd)
+        .depends_on([blocker.id.clone()]);
+    request.on_blocker_failure = oga_domain::OnBlockerFailure::Run;
+    let dependent = dispatcher
+        .dispatch(request)
+        .await
+        .expect("dispatch dependent")
+        .task;
+    assert_eq!(
+        wait_for_settlement(&dispatcher, &dependent.id).await,
+        TaskState::Failed,
+        "`run` starts the dependent even though its prerequisite failed"
+    );
+
+    let held = resume(
+        &dispatcher,
+        ResumeRequest::new(&dependent.id)
+            .instruction("pick up where you stopped")
+            .start_at("rate_limit"),
+    )
+    .await
+    .expect("held resume");
+    assert_eq!(held.state, TaskState::Pending);
+    let resume_hold = held.hold.clone().expect("resume hold");
+
+    resume(
+        &dispatcher,
+        ResumeRequest::new(&blocker.id).instruction("try again"),
+    )
+    .await
+    .expect("resume blocker");
+    assert_eq!(
+        wait_for_state(&dispatcher, &blocker.id, TaskState::Failed).await,
+        TaskState::Failed
+    );
+    // Dependents are settled right after the blocker's run ends.
+    for _ in 0..100 {
+        let current = dispatcher.task(&dependent.id).expect("dependent");
+        assert_eq!(
+            current.state,
+            TaskState::Pending,
+            "a task that already ran keeps waiting on its own start condition, not its prerequisite: {:?}",
+            current.completion
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let after = dispatcher.task(&dependent.id).expect("dependent");
+    assert_eq!(
+        after.hold,
+        Some(resume_hold),
+        "the resume hold is untouched"
+    );
+}
+
+#[tokio::test]
+async fn handoff_to_another_profile_carries_every_later_instruction_in_order() {
+    let (directory, store, dispatcher) = service();
+    claude_profile(
+        &directory,
+        &store,
+        "session",
+        "#!/bin/sh\nprintf 'finished\\nOGA_RESULT: completed\\n'\n",
+    );
+    let cwd = directory.path().to_str().expect("cwd");
+    let mut fixture = task("moving", cwd, TaskState::NeedsInput);
+    fixture.profile_id = "session".into();
+    fixture.model = "session-model".into();
+    fixture.session_id = Some("session-1".into());
+    fixture.prompt = "BRIEF-BODY: build the widget".into();
+    store.repositories().tasks().insert(&fixture).expect("task");
+
+    reply(
+        &dispatcher,
+        ReplyRequest::new("moving", "ANSWER-ONE: use path two"),
+    )
+    .await
+    .expect("reply");
+    assert_eq!(
+        wait_for_settlement(&dispatcher, "moving").await,
+        TaskState::Completed
+    );
+    resume(
+        &dispatcher,
+        ResumeRequest::new("moving").instruction("RESUME-ONE: also cover the edge case"),
+    )
+    .await
+    .expect("resume");
+    assert_eq!(
+        wait_for_settlement(&dispatcher, "moving").await,
+        TaskState::Completed
+    );
+    let held = resume(
+        &dispatcher,
+        ResumeRequest::new("moving")
+            .instruction("RESUME-TWO: commit only, I will push")
+            .start_at("rate_limit"),
+    )
+    .await
+    .expect("held resume");
+    assert_eq!(held.state, TaskState::Pending);
+
+    handoff(&dispatcher, HandoffRequest::new("moving").profile("two"))
+        .await
+        .expect("handoff");
+    assert_eq!(
+        wait_for_settlement(&dispatcher, "moving").await,
+        TaskState::Completed
+    );
+    let shipped = dispatcher
+        .task("moving")
+        .expect("task")
+        .shipped_prompt
+        .expect("shipped prompt");
+    let at = |needle: &str| {
+        shipped
+            .find(needle)
+            .unwrap_or_else(|| panic!("the handoff brief is missing {needle}: {shipped}"))
+    };
+    assert!(
+        at("# Current instruction") < at("RESUME-TWO"),
+        "the held resume is the newest instruction, so it is the current job: {shipped}"
+    );
+    assert!(
+        at("BRIEF-BODY") < at("ANSWER-ONE") && at("ANSWER-ONE") < at("RESUME-ONE"),
+        "the brief comes first, then what was added to it, oldest first: {shipped}"
+    );
+    assert!(
+        !shipped.contains("existing provider session"),
+        "a new profile has no session to continue: {shipped}"
+    );
+}
+
+/// A Claude command line that records its arguments and names its session.
+fn session_script(capture: &Path) -> String {
+    format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> {}\nprintf '%s\\n' '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\\nOGA_RESULT: completed\",\"session_id\":\"sess-1\"}}'\n",
+        capture.display()
+    )
+}
+
+#[tokio::test]
+async fn a_model_switch_in_the_same_session_names_the_new_model_and_keeps_the_held_instruction() {
+    let (directory, store, dispatcher) = service();
+    let capture = directory.path().join("argv");
+    claude_profile(&directory, &store, "session", &session_script(&capture));
+    let first = dispatcher
+        .dispatch(oga_service::DispatchRequest::new(
+            "session",
+            "BRIEF-BODY: build the widget",
+            directory.path(),
+        ))
+        .await
+        .expect("dispatch")
+        .task;
+    assert_eq!(
+        wait_for_settlement(&dispatcher, &first.id).await,
+        TaskState::Completed
+    );
+    resume(
+        &dispatcher,
+        ResumeRequest::new(&first.id)
+            .instruction("HELD-ONE: also update the docs")
+            .start_at("1h"),
+    )
+    .await
+    .expect("held resume");
+    handoff(
+        &dispatcher,
+        HandoffRequest::new(&first.id).model("model-one"),
+    )
+    .await
+    .expect("same-profile handoff");
+    fs::write(&capture, "").expect("clear argv");
+
+    resume(&dispatcher, ResumeRequest::new(&first.id))
+        .await
+        .expect("start now");
+    assert_eq!(
+        wait_for_settlement(&dispatcher, &first.id).await,
+        TaskState::Completed
+    );
+    let shipped = dispatcher
+        .task(&first.id)
+        .expect("task")
+        .shipped_prompt
+        .expect("shipped prompt");
+    assert!(
+        shipped.contains("Co-Authored-By: Oga (claude/model-one)"),
+        "the session's first prompt named the old model, so this one names the new: {shipped}"
+    );
+    assert!(
+        shipped.contains("HELD-ONE"),
+        "starting a held resume early runs its instruction: {shipped}"
+    );
+    assert!(!shipped.contains("never ran"), "{shipped}");
+    let argv = fs::read_to_string(&capture).expect("argv");
+    assert!(argv.contains("sess-1"), "the session is continued: {argv}");
+}
+
+#[tokio::test]
+async fn a_restored_dependent_that_already_ran_continues_its_session() {
+    let (directory, store, dispatcher) = service();
+    let capture = directory.path().join("argv");
+    claude_profile(&directory, &store, "session", &session_script(&capture));
+    let cwd = directory.path().to_str().expect("cwd");
+    seed(&store, "blocker", cwd, TaskState::Failed);
+    // A dependent blocked by an earlier release after it had already run.
+    let mut dependent = task("dependent", cwd, TaskState::Blocked);
+    dependent.profile_id = "session".into();
+    dependent.model = "session-model".into();
+    dependent.prompt = "BRIEF-BODY: dependent work".into();
+    dependent.shipped_prompt = Some("BRIEF-BODY: dependent work".into());
+    dependent.session_id = Some("sess-old".into());
+    if let Some(completion) = dependent.completion.as_mut() {
+        completion.dependency_blocked = Some(true);
+    }
+    store
+        .repositories()
+        .tasks()
+        .insert(&dependent)
+        .expect("dependent");
+    oga_service::add_dependencies(
+        &store,
+        "dependent",
+        &["blocker".into()],
+        "2026-01-01T00:00:00.000Z",
+    )
+    .expect("edge");
+
+    resume(
+        &dispatcher,
+        ResumeRequest::new("blocker").instruction("again"),
+    )
+    .await
+    .expect("resume blocker");
+    assert_eq!(
+        wait_for_state(&dispatcher, "dependent", TaskState::Completed).await,
+        TaskState::Completed
+    );
+    let argv = fs::read_to_string(&capture).expect("argv");
+    assert!(
+        argv.contains("sess-old"),
+        "a task that already ran continues the session holding its replies: {argv}"
+    );
+}

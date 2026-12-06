@@ -64,16 +64,27 @@ pub fn handoff_brief(
         digest(&lines)
     };
     let run = task.attempts.len() + 1;
-    // An explicit instruction — including an explicit empty string, which
-    // suppresses an older resume instruction found in the event trace — wins
-    // outright; only a genuinely absent option falls back to the trace.
+    let mut added = sent_after_brief(events);
+    // An explicit empty instruction means this run has none of its own, so no
+    // older one is promoted to current.
     let current = match &options.instruction {
         Some(raw) => {
             let trimmed = raw.trim();
             (!trimmed.is_empty()).then(|| trimmed.to_owned())
         }
-        None => in_flight_instruction(events),
+        None => added
+            .iter()
+            .rev()
+            .find(|entry| entry.starts_run)
+            .map(|entry| entry.text.clone()),
     };
+    if let Some(current) = &current
+        && let Some(index) = added
+            .iter()
+            .rposition(|entry| entry.starts_run && entry.text == *current)
+    {
+        added.remove(index);
+    }
 
     let continue_tail = "Do not repeat work the trace above shows as already finished, and do not re-read files whose contents it already reports unless you need to verify them. Anything the previous run left unwritten is still yours to produce.";
 
@@ -94,6 +105,16 @@ pub fn handoff_brief(
     sections.push(String::new());
     sections.push(task.prompt.clone());
     sections.push(String::new());
+    if !added.is_empty() {
+        sections.push("# Added after the brief".into());
+        sections.push("The owner sent these after the brief, oldest first. Where one conflicts with the brief or an earlier one, the later one wins.".into());
+        sections.push(String::new());
+        for entry in &added {
+            sections.push(format!("## {}", entry.heading));
+            sections.push(entry.text.clone());
+            sections.push(String::new());
+        }
+    }
     sections.push(if options.same_account {
         format!("# Fresh session: run {run} of this task")
     } else {
@@ -164,19 +185,74 @@ fn fresh_session_line(task: &Task, options: &HandoffBriefOptions) -> String {
     }
 }
 
-/// The instruction the dead run was executing, when it was a resume. Latest
-/// `resumed` event wins; a first run never has one.
-fn in_flight_instruction(events: &[TaskEvent]) -> Option<String> {
-    let mut instruction = None;
+struct OwnerMessage {
+    heading: String,
+    text: String,
+    /// A resume or follow-up starts a run with this text as its job. A reply
+    /// or a mid-run instruction changes the run already going.
+    starts_run: bool,
+}
+
+/// Oldest first. A held resume counts from when it was armed: that is when
+/// the owner gave it.
+fn sent_after_brief(events: &[TaskEvent]) -> Vec<OwnerMessage> {
+    let mut added = Vec::new();
+    let mut question: Option<&str> = None;
     for event in events {
-        if event.kind != "resumed" {
-            continue;
-        }
-        if let Some(value) = event.payload.get("instruction").and_then(|v| v.as_str()) {
-            instruction = Some(value.to_owned());
+        let text = |key: &str| {
+            event
+                .payload
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
+        };
+        let entry = match event.kind.as_str() {
+            "needs_input" => {
+                question = event.payload.get("question").and_then(Value::as_str);
+                None
+            }
+            "answered" => text("answer").map(|text| OwnerMessage {
+                heading: match question.take() {
+                    Some(asked) => format!(
+                        "Reply to: {}",
+                        clip(asked.trim().lines().next().unwrap_or_default(), 200)
+                    ),
+                    None => "Reply".into(),
+                },
+                text,
+                starts_run: false,
+            }),
+            "resumed" | "hold_armed" => text("instruction").map(|text| OwnerMessage {
+                heading: "Resume instruction".into(),
+                text,
+                starts_run: true,
+            }),
+            "follow_up_started" => text("instruction").map(|text| OwnerMessage {
+                heading: "Follow-up".into(),
+                text,
+                starts_run: true,
+            }),
+            "steered" => text("instruction").map(|text| OwnerMessage {
+                heading: "Sent during a run".into(),
+                text,
+                starts_run: false,
+            }),
+            _ => None,
+        };
+        // A rearmed hold logs its instruction when armed and again when the
+        // resume starts; the owner said it once.
+        let repeated = |entry: &OwnerMessage| {
+            added.last().is_some_and(|last: &OwnerMessage| {
+                last.starts_run && entry.starts_run && last.text == entry.text
+            })
+        };
+        if let Some(entry) = entry.filter(|entry| !repeated(entry)) {
+            added.push(entry);
         }
     }
-    instruction
+    added
 }
 
 fn ending_lines(task: &Task) -> Vec<String> {
@@ -729,7 +805,7 @@ mod tests {
     }
 
     #[test]
-    fn an_explicit_empty_instruction_suppresses_the_stored_resume_instruction() {
+    fn an_explicit_empty_instruction_promotes_no_stored_resume_instruction() {
         let task = base_task();
         let events = vec![TaskEvent {
             id: 1,
@@ -765,6 +841,15 @@ mod tests {
                 fresh_session_cause: Some(FreshSessionCause::SessionNotCaptured),
             },
         );
-        assert!(!suppressed.prompt.contains("compact the sidebar"));
+        assert!(
+            !suppressed.prompt.contains("# Current instruction"),
+            "a resume with no instruction of its own promotes no older one: {}",
+            suppressed.prompt
+        );
+        assert!(
+            suppressed.prompt.contains("compact the sidebar"),
+            "the older instruction is still listed after the brief: {}",
+            suppressed.prompt
+        );
     }
 }

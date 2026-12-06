@@ -52,6 +52,10 @@
 //! retries by itself, reports every attempt in the vendor block of a session
 //! update, gives up on a usage limit, and then calls the turn a refusal.
 //!
+//! A mode whose turns are `usage-limit-error` answers every prompt with the
+//! error `opencode acp` sends when its account is out of usage, with no reset
+//! time.
+//!
 //! A mode whose turns are `join` waits for a second `session/prompt` and folds
 //! it into the turn it is already running, the way `opencode acp` does, then
 //! answers both prompts from the one run it shared. It advertises nothing.
@@ -901,6 +905,14 @@ fn prompt(
                 &session,
                 "You've hit your session limit \u{b7} resets 6:20pm (Africa/Douala)",
             );
+        }
+        "usage-limit-error" => {
+            emit(&json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {"code": -32603, "message": "Internal error: The usage limit has been reached"},
+            }));
+            return;
         }
         "recovery" => {
             for attempt in 1..=3 {

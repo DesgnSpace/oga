@@ -502,6 +502,112 @@ async fn a_provider_that_gave_up_on_a_usage_limit_settles_as_rate_limited() {
     );
 }
 
+/// How long from now until the task's rate-limit hold lets it try again.
+fn wait_until_next_try(hold: &oga_domain::TaskHold) -> Duration {
+    let start = oga_routing::parse_rfc3339_ms(hold.start_at.as_deref().expect("a start time"))
+        .expect("an RFC 3339 start time");
+    Duration::from_millis((start - oga_routing::now_ms()).max(0) as u64)
+}
+
+/// Waits until a rate-limited run has parked, `runs` runs in.
+async fn parked_after(harness: &Harness, id: &str, runs: usize) -> oga_domain::TaskHold {
+    for _ in 0..2_000 {
+        let task = harness.dispatcher.task(id).expect("task");
+        let failed = harness
+            .events(id)
+            .iter()
+            .filter(|event| event.kind == "failed")
+            .count();
+        if failed == runs
+            && task.state == TaskState::Pending
+            && let Some(hold) = oga_service::holds::get_hold(&harness.store, id).expect("hold")
+        {
+            return hold;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let task = harness.dispatcher.task(id).expect("task");
+    panic!(
+        "the run did not wait for the limit: {:?} {:?}",
+        task.state, task.completion
+    );
+}
+
+/// OpenCode 2 reports no usage, so the reset time is never known: the agent
+/// only answers the prompt with an error.
+#[tokio::test]
+async fn a_usage_limit_with_no_reset_time_waits_longer_after_each_try() {
+    let harness = harness("usage-limit-error");
+    let dispatched = harness
+        .dispatcher
+        .dispatch(DispatchRequest::new(
+            "work",
+            "port the runner",
+            &harness.cwd,
+        ))
+        .await
+        .expect("dispatched");
+    let id = dispatched.task.id;
+
+    let first = parked_after(&harness, &id, 1).await;
+    assert_eq!(first.await_profile.as_deref(), Some("work"));
+    assert!(first.note.contains("reset time unknown"), "{}", first.note);
+    let first_wait = wait_until_next_try(&first);
+    assert!(
+        (Duration::from_secs(14 * 60)..=Duration::from_secs(15 * 60)).contains(&first_wait),
+        "{first_wait:?}"
+    );
+
+    let held = resume(
+        &harness.dispatcher,
+        ResumeRequest::new(&id)
+            .instruction("pick up where you stopped")
+            .start_at("rate_limit"),
+    )
+    .await
+    .expect("held resume");
+    assert_eq!(held.state, TaskState::Pending);
+    let asked = oga_service::holds::get_hold(&harness.store, &id)
+        .expect("hold")
+        .expect("resume hold");
+    assert!(asked.note.contains("reset time unknown"), "{}", asked.note);
+    assert!(
+        wait_until_next_try(&asked) <= Duration::from_secs(15 * 60),
+        "asking again does not add a try: {:?}",
+        wait_until_next_try(&asked)
+    );
+
+    // The guess comes due while the account is still out.
+    harness
+        .store
+        .transaction(|tx| {
+            tx.execute(
+                "UPDATE task_holds SET start_at='2000-01-01T00:00:00.000Z',next_check_at='2000-01-01T00:00:00.000Z' WHERE task_id=?",
+                [id.as_str()],
+            )?;
+            tx.execute(
+                "UPDATE profile_failures SET failed_at='2000-01-01T00:00:00.000Z'",
+                [],
+            )?;
+            Ok(())
+        })
+        .expect("hold due");
+    let swept = harness.dispatcher.sweep_holds().expect("sweep");
+    assert_eq!(swept.released.len(), 1, "{swept:?}");
+
+    let second = parked_after(&harness, &id, 2).await;
+    assert!(
+        second.note.contains("reset time unknown"),
+        "{}",
+        second.note
+    );
+    let second_wait = wait_until_next_try(&second);
+    assert!(
+        (Duration::from_secs(29 * 60)..=Duration::from_secs(30 * 60)).contains(&second_wait),
+        "a second try that hits the limit waits longer: {second_wait:?}"
+    );
+}
+
 fn prompt_texts(harness: &Harness) -> Vec<String> {
     harness
         .received("session/prompt")

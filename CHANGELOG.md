@@ -3,6 +3,10 @@
 ## Unreleased
 
 - `oga watch` now stops as soon as any task you watch asks a question, fails, or is blocked, and names that task. Before, it kept running while a task waiting on the stuck one could never end. It exits with code 3 when a task needs input and 4 when one failed or is blocked.
+- A task moved to another model now names that model on its commits. A task that waits after it already ran picks up where it stopped, with your replies and instructions, instead of starting over from its first request. Starting a scheduled resume early now runs the instruction you gave it.
+- When a worker's account runs out of usage partway through, the task now waits and tries again instead of failing. If the account doesn't say when usage comes back, the task shows that the time is a guess and waits longer after each try that still hits the limit.
+- Moving a task to another worker now gives the new worker your request plus every reply and instruction you sent after it, in order. Before, it could miss your latest instruction.
+- A task you resume with a later start no longer gets blocked when the work it waited on fails. It starts at the time you chose.
 - The app looks calmer and easier to read. Task text is a little larger with more space between lines, headings in briefs and replies stand out, and the reply box no longer has a heavy black outline.
 - Screens have more room to breathe. New tasks and status changes ease into place, and menus, dialogs and buttons respond with a light touch of motion.
 - Home now lists your recent tasks. What needs you comes first, then what is running, then finished work by day. Each task shows its project, its worker and when it last changed, and two projects with the same folder name show the folder above them. Click a task to open it, or use its menu to stop, resume or archive it. The sidebar's search and filters narrow this list too.
