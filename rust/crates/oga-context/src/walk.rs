@@ -175,6 +175,19 @@ pub fn is_indexable(path: &str) -> bool {
     lang::adapter_for(path).is_some()
 }
 
+/// Text formats the index has no grammar for. A route can still name one as
+/// a whole file.
+const PLAIN_TEXT: &[&str] = &[
+    "svg", "html", "htm", "xml", "scss", "sass", "less", "vue", "svelte", "astro", "sh", "bash",
+    "zsh", "fish", "graphql", "gql", "proto", "kt", "kts", "dart", "lua", "txt",
+];
+
+pub fn is_plain_text(path: &str) -> bool {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    file.rsplit_once('.')
+        .is_some_and(|(_, extension)| PLAIN_TEXT.contains(&extension.to_ascii_lowercase().as_str()))
+}
+
 impl Walk<'_> {
     /// This directory's files, then each subdirectory's, in name order.
     fn directory(&self, directory: &Path, inherited: &[&IgnoreGroup]) -> Vec<WalkFile> {
