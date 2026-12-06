@@ -47,7 +47,7 @@ use crate::{
         broker_base_url, completion, encode, iso_from_unix_millis, load_task, now_iso,
         record_profile_outcome, settle_task, worker_env,
     },
-    prompt::{WorkerOutcome, interpret_worker_outcome, rate_limit_reset_at},
+    prompt::{WorkerOutcome, classify_failure, interpret_worker_outcome, rate_limit_reset_at},
     transport::{self, AcpStart},
 };
 
@@ -903,7 +903,7 @@ fn outcome(
                 AcpError::Unavailable { reason, .. }
                 | AcpError::PromptInFlight { reason }
                 | AcpError::TurnFailed { reason },
-            )) => failed(CompletionCode::WorkerError, stopped_mid_turn(&reason)),
+            )) => turn_error(&reason),
         }
     };
     worker.completion.stop_reason = stop_reason;
@@ -922,6 +922,20 @@ fn stop_reason_name(reason: &StopReason) -> String {
             .and_then(|value| value.as_str().map(str::to_owned))
             .unwrap_or_else(|| "unknown".into()),
     }
+}
+
+fn turn_error(reason: &str) -> WorkerOutcome {
+    if classify_failure(reason) != CompletionCode::RateLimit {
+        return failed(CompletionCode::WorkerError, stopped_mid_turn(reason));
+    }
+    let mut worker = failed(
+        CompletionCode::RateLimit,
+        format!(
+            "This worker's account reached its usage limit ({reason}). Oga waits for the usage to reset, then runs the task again."
+        ),
+    );
+    worker.completion.resets_at = rate_limit_reset_at(reason);
+    worker
 }
 
 fn stopped_mid_turn(reason: &str) -> String {

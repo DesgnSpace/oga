@@ -48,8 +48,6 @@ use crate::{
 };
 
 const DEPENDENCY_EXPIRY_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
-/// 15 min fallback when a provider gives no reset time.
-const RATE_LIMIT_DEFAULT_DELAY_MS: i64 = 15 * 60 * 1_000;
 /// First retry for a parked network failure; later retries back off.
 const NETWORK_FIRST_CHECK_MS: i64 = 30 * 1_000;
 const RATE_LIMIT_HOLD_EXPIRY_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
@@ -875,15 +873,9 @@ impl Dispatcher {
         if settings.move_on_rate_limit && self.move_to_free_worker(task).await {
             return true;
         }
-        let start_at = task
-            .completion
-            .as_ref()
-            .and_then(|completion| completion.resets_at.clone())
-            .unwrap_or_else(|| {
-                oga_routing::format_rfc3339_ms(
-                    oga_routing::now_ms().saturating_add(RATE_LIMIT_DEFAULT_DELAY_MS),
-                )
-            });
+        let next = waiting::rate_limit_next_try(&self.store, task, oga_routing::now_ms());
+        let note = waiting::rate_limit_wait_note(&next);
+        let start_at = next.at;
         let now = lifecycle::now_iso();
         let hold = oga_domain::TaskHold {
             task_id: task.id.clone(),
@@ -897,7 +889,7 @@ impl Dispatcher {
                 oga_routing::now_ms().saturating_add(RATE_LIMIT_HOLD_EXPIRY_MS),
             ),
             probe_count: 0,
-            note: waiting::rate_limit_wait_note(&start_at),
+            note,
             created_at: now.clone(),
             updated_at: now,
         };

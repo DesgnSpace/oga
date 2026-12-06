@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- When a worker's account runs out of usage partway through, the task now waits and tries again instead of failing. If the account doesn't say when usage comes back, the task shows that the time is a guess and waits longer after each try that still hits the limit.
 - Moving a task to another worker now gives the new worker your request plus every reply and instruction you sent after it, in order. Before, it could miss your latest instruction.
 - A task you resume with a later start no longer gets blocked when the work it waited on fails. It starts at the time you chose.
 - Screens have more room to breathe. New tasks and status changes ease into place, and menus, dialogs and buttons respond with a light touch of motion.
