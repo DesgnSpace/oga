@@ -270,13 +270,13 @@ fn watch(task: &Task, hints: &mut Vec<Value>) {
     hints.push(hint(
         "shell",
         format!(
-            "background `oga watch {}` to be told when it settles",
+            "background `oga watch {}` (add every task id you wait on); it exits when a task needs input or fails, or all end; then inspect, and reply to a question",
             task.id
         ),
     ));
     hints.push(hint(
         "inspect",
-        "read the record once watch settles, before reporting the task's state",
+        "read the record when watch exits, before reporting the task's state",
     ));
 }
 

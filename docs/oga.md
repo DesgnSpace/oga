@@ -9,7 +9,7 @@ follow it, or operate without the app open.
 | --- | --- |
 | `oga serve` | Run Oga's local service. |
 | `oga delegate "<task>"` | Start a task and print its ID. `-` reads the task from stdin. |
-| `oga watch <task-id>...` | Stream task events until a watched task settles. |
+| `oga watch <task-id>...` | Stream task events. Exits when every task ends, or at once when one needs input (exit 3) or fails (exit 4). |
 | `oga tail` | Stream events from every task. |
 | `oga query "question"` | Find the place in the code that answers a question. Add `--code` for the source, `--limit` for how many, `--in` to search only part of the project. |
 | `oga relearn` | Pick up what changed on disk, or save a hint. Add `--force` to read the project again from scratch. |
