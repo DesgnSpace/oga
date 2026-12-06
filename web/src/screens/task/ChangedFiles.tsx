@@ -17,7 +17,7 @@ import {
 } from "@/domain/changes/ordering";
 import { buildFileTree, type TreeNode } from "@/domain/changes/tree";
 import { absoluteTime, relativeTime } from "@/ui/time";
-import { CheckCircleIcon, CheckIcon, ChevronIcon, CircleIcon, CloseIcon, CollapseIcon, DisclosureIcon, ExpandIcon, KeyboardIcon, ListIcon, MoreIcon, OpenExternalIcon, RefreshIcon } from "@/ui/icons";
+import { ICON_SIZE, CheckCircleIcon, CheckIcon, ChevronIcon, CircleIcon, CloseIcon, CollapseIcon, DisclosureIcon, ExpandIcon, KeyboardIcon, ListIcon, MoreIcon, OpenExternalIcon, RefreshIcon } from "@/ui/icons";
 import { EmptyState, LoadingState } from "@/components/atoms/ListState";
 import { CodeDiff } from "@/components/CodeDiff";
 import { CopyButton } from "@/components/atoms/CopyButton";
@@ -583,7 +583,7 @@ function ChangedFilesMenu({
     },
   });
   const keys: MenuAction[] = keysOffered
-    ? [{ key: "keys", label: "Review shortcuts", icon: <KeyboardIcon size={12} />, onSelect: () => setKeysOpen(true) }]
+    ? [{ key: "keys", label: "Review shortcuts", icon: <KeyboardIcon size={ICON_SIZE.small} />, onSelect: () => setKeysOpen(true) }]
     : [];
   return (
     <div className="changed-files-more" ref={ref}>

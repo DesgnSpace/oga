@@ -4,7 +4,7 @@ import * as React from "react";
 import type { Task, TaskScope } from "@/bridge/types";
 import type { ActivitySubagent } from "@/domain/activity";
 import type { TodoProgress } from "@/domain/trace";
-import { ReturnIcon } from "@/ui/icons";
+import { ICON_SIZE, ReturnIcon } from "@/ui/icons";
 import { ComposerTray } from "./ComposerTray";
 
 export type ComposerSendMode = "primary" | "steer";
@@ -285,7 +285,7 @@ export function ConversationComposer({
             aria-label={sending ? "Sending…" : `${label} — ${shortcut}`}
             title={sending ? "Sending…" : `${label} — ${shortcut}`}
           >
-            <ReturnIcon size={15} />
+            <ReturnIcon size={ICON_SIZE.regular} />
           </button>
         </form>
       </div>

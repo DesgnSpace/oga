@@ -35,6 +35,7 @@ import {
   ReplyIcon,
   ResponseIcon,
   SteerIcon,
+  ICON_SIZE,
 } from "@/ui/icons";
 import { SyntaxCode } from "@/components/SyntaxCode";
 import { CodeDiff } from "@/components/CodeDiff";
@@ -172,7 +173,7 @@ function CommandTerminal({
       )}
       {failed && (
         <div className="trace-terminal-outcome" role="status">
-          <CloseIcon size={14} />
+          <CloseIcon size={ICON_SIZE.medium} />
           Failed
         </div>
       )}
@@ -266,7 +267,7 @@ function TraceTurnMarker({ kind }: { kind: TurnMarkerKind }) {
   const Icon = TURN_MARKER_ICONS[kind];
   return (
     <span className={`trace-turn-marker trace-turn-marker-${kind}`}>
-      <Icon size={14} />
+      <Icon size={ICON_SIZE.medium} />
       {turnMarkerLabel(kind)}
     </span>
   );
@@ -311,7 +312,7 @@ const HANDOFF_SOURCE_STYLE: React.CSSProperties = {
 };
 
 const HANDOFF_CONTEXT_STYLE: React.CSSProperties = {
-  marginLeft: "calc(14px + var(--space-1))",
+  marginLeft: `calc(${ICON_SIZE.medium}px + var(--space-1))`,
   color: "var(--color-text-muted)",
   fontSize: "var(--text-base)",
   lineHeight: 1.5,
@@ -352,7 +353,7 @@ function TraceHandoffMarker({ handoff }: { handoff: HandoffPresentation }) {
   return (
     <div className="trace-turn-marker trace-handoff-marker" style={HANDOFF_MARKER_STYLE}>
       <div className="trace-handoff-line" style={HANDOFF_MARKER_LINE_STYLE}>
-        <HandoffIcon size={14} style={HANDOFF_ICON_STYLE} />
+        <HandoffIcon size={ICON_SIZE.medium} style={HANDOFF_ICON_STYLE} />
         <span>Handed off to</span>
         <strong className="trace-handoff-destination" style={HANDOFF_ID_STYLE}>{labels.get(handoff.toId) ?? handoff.toId}</strong>
         <span className="trace-handoff-source" style={HANDOFF_SOURCE_STYLE}>from {labels.get(handoff.fromId) ?? handoff.fromId}</span>
@@ -458,7 +459,7 @@ function TextDetailCard({ event, expansion, rawResult, children }: { event: Task
           setOpen((value) => !value);
         }}>
           <span>Used {title}</span>
-          <span className={`trace-text-card-chevron${open ? " is-open" : ""}`} aria-hidden="true"><ChevronIcon size={14} /></span>
+          <span className={`trace-text-card-chevron${open ? " is-open" : ""}`} aria-hidden="true"><ChevronIcon size={ICON_SIZE.medium} /></span>
         </button>
       </div>
       {open && (
@@ -484,7 +485,7 @@ function TextDetailCard({ event, expansion, rawResult, children }: { event: Task
         type="button"
         aria-label="Scroll to bottom"
         onClick={() => contentRef.current?.scrollTo({ top: contentRef.current.scrollHeight, behavior: "smooth" })}
-      ><ChevronIcon size={14} /></button>}
+      ><ChevronIcon size={ICON_SIZE.medium} /></button>}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { CopyButton } from "@/components/atoms/CopyButton";
 import { MarkdownContent } from "@/domain/markdown";
 import { compositionContainsNode, compositionHasThinking, type ActivityComposition } from "@/domain/activity";
 import { TraceVisibility, findRevealTarget, stripTransportMarkup, turnMarkerLabel, withoutThinking, type RevealRequest, type TraceRow, type TurnMarkerKind } from "@/domain/trace";
-import { ChevronIcon, FollowUpIcon, ReplyIcon, ResponseIcon, SteerIcon } from "@/ui/icons";
+import { ICON_SIZE, ChevronIcon, FollowUpIcon, ReplyIcon, ResponseIcon, SteerIcon } from "@/ui/icons";
 import { AttachmentsRow } from "./Attachments";
 import { ReviewContent } from "./CodeReview";
 import { RawEventDetails, TraceRows } from "./Trace";
@@ -26,7 +26,7 @@ const BUBBLE_MARKER_ICONS = {
 function TurnMarker({ kind, icon: Icon }: { kind: TurnMarkerKind; icon: React.ComponentType<{ size?: number }> }) {
   return (
     <span className={`transcript-turn-marker transcript-turn-marker-${kind}`}>
-      <Icon size={14} />
+      <Icon size={ICON_SIZE.medium} />
       {turnMarkerLabel(kind)}
     </span>
   );
@@ -315,7 +315,7 @@ const TranscriptWork = React.memo(function TranscriptWork({
       >
         <span className="transcript-work-label" title={status}>{status}</span>
         <span className={`transcript-work-chevron${open ? " transcript-work-chevron-open" : ""}`} aria-hidden="true">
-          <ChevronIcon size={14} />
+          <ChevronIcon size={ICON_SIZE.medium} />
         </span>
       </button>
       {open && (
@@ -378,7 +378,7 @@ function TranscriptCallGroup({
         onClick={toggle}
       >
         {callGroupSummary(entry.rows)}
-        <span className={`transcript-call-group-chevron${expanded ? " is-open" : ""}`} aria-hidden="true"><ChevronIcon size={14} /></span>
+        <span className={`transcript-call-group-chevron${expanded ? " is-open" : ""}`} aria-hidden="true"><ChevronIcon size={ICON_SIZE.medium} /></span>
       </button>
       {expanded && <TraceRows
         rows={entry.rows}

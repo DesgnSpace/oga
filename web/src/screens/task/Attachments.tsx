@@ -3,7 +3,7 @@
 import * as React from "react";
 import { openAttachment, readTaskAttachment } from "@/bridge";
 import { Modal } from "@/components/primitives/Modal";
-import { AttachmentIcon, ExclamationIcon } from "@/ui/icons";
+import { ICON_SIZE, AttachmentIcon, ExclamationIcon } from "@/ui/icons";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
 
@@ -57,7 +57,7 @@ function AttachmentImage({ attachment }: { attachment: AttachmentRef }) {
   return (
     <>
       <button type="button" className="attachment-chip attachment-chip-image" aria-label={fileName(path)} title={error ? "Couldn't load preview" : fileName(path)} onClick={() => setOpen(true)}>
-        {src ? <img src={src} alt={fileName(path)} /> : error ? <ExclamationIcon size={16} /> : <span className="attachment-chip-status" aria-hidden="true" />}
+        {src ? <img src={src} alt={fileName(path)} /> : error ? <ExclamationIcon size={ICON_SIZE.regular} /> : <span className="attachment-chip-status" aria-hidden="true" />}
       </button>
       <Modal open={open} onClose={() => setOpen(false)} labelledBy={titleId} className="modal-dialog-file-preview">
         <h2 id={titleId} className="trace-file-preview-modal-title">
@@ -83,7 +83,7 @@ function AttachmentFile({ attachment: { taskId, index, path } }: { attachment: A
       title={path}
       onClick={() => void openAttachment(taskId, index)}
     >
-      <AttachmentIcon size={14} />
+      <AttachmentIcon size={ICON_SIZE.medium} />
       <span className="attachment-chip-name">{fileName(path)}</span>
     </button>
   );

@@ -1,7 +1,7 @@
 // Shared compact menu panel.
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { CheckIcon, ChevronIcon } from "@/ui/icons";
+import { ICON_SIZE, CheckIcon, ChevronIcon } from "@/ui/icons";
 
 export interface MenuAction {
   key: string;
@@ -123,13 +123,13 @@ export function MenuPanel({ sections, prompt, className, onClose }: MenuPanelPro
                     item.icon
                   ) : (
                     <span className={`menu-item-checkbox${item.checked ? " is-checked" : ""}`}>
-                      {item.checked && <CheckIcon size={10} />}
+                      {item.checked && <CheckIcon size={ICON_SIZE.mark} />}
                     </span>
                   )}
                 </span>
               )}
               <span className="menu-item-label">{item.label}</span>
-              {item.opensView && <ChevronIcon size={12} className="menu-item-chevron" />}
+              {item.opensView && <ChevronIcon size={ICON_SIZE.small} className="menu-item-chevron" />}
             </button>
           ))}
         </div>

@@ -71,20 +71,42 @@ gap reaches the outer radius, the inner element keeps its own token.
 
 ## Type
 
-| Token | Value | Use |
+Six steps, set as `--text-*` tokens in `web/src/oga.css`. Use the step for the role, never a raw size.
+
+| Token | Size | Role |
 | --- | --- | --- |
 | `--text-title` | 24px | Page title, weight 600 |
-| `--text-lg` | 16px | Dialog title in the rail |
-| `--text-base` | 13px | Body text, row titles, row descriptions (muted), section labels (600, muted) |
-| `--text-md` | 12px | Rail and task list group labels, small captions, and every muted meta line in the task view: title bar facts, `+`/`−` counts, the changed files summary, the line under the composer |
-| `--text-reading` | 15px | What the worker says and what the user sends, in the task view; the task title |
-| `--text-nav` | 14px | Task rows in the app sidebar |
+| `--text-lg` | 16px | Screen and dialog headings; reading text: what the worker says, what the user sends, the composer, the task title in the title bar |
+| `--text-row` | 14px | Task row titles, in the sidebar and on Home |
+| `--text-base` | 13px | Body text, controls, menu and popover options, row titles in settings and files, section labels (600, muted) |
+| `--text-md` | 12px | Secondary text: group labels, meta lines, compact toggles, toasts, the line under the composer |
+| `--text-sm` | 11px | Counts, badges, chips, uppercase eyebrows, chart labels |
+
+Mono sets wider than sans. Code blocks, diffs, terminal output and paths
+use `--text-mono` (the 12px step), which reads like 13px sans. Inline code
+in text uses `calc(1em * var(--mono-scale))` (0.88), so it sits level with
+the words around it at any size.
 
 Descriptions use `--color-text-muted` and stop at `65ch`.
 
 Headings in written content size from the text around them: `h1` 1.4em,
-`h2` 1.2em, `h3` and `h4` 1em, all 600. Inline code is 0.88em on a 6% tint
+`h2` 1.2em, `h3` and `h4` 1em, all 600. Inline code sits on a 6% tint
 of the text colour.
+
+## Icons
+
+Icon sizes come from `ICON_SIZE` in `web/src/ui/icons.tsx`. Pass a step, never a raw number.
+
+| Step | Size | Use |
+| --- | --- | --- |
+| `regular` | 20px | Default: toolbar and icon buttons, nav rows, menu items, toasts |
+| `medium` | 16px | Close buttons in small controls, chevrons in cards, turn markers |
+| `small` | 14px | Menu chevrons, composer tray marks, inline chips |
+| `mark` | 12px | A glyph inside a small box or beside small text |
+
+Match the icon to the text beside it: `regular` with `--text-base` and up,
+`small` with `--text-md`, `mark` with `--text-sm`. The task status dot is
+`--task-dot-size` (10px).
 
 ## Surfaces
 
@@ -100,7 +122,7 @@ the sidebar, and inside menus.
 | `--shadow-raised` | The composer and the question pinned above it |
 
 Reading text uses `--leading-reading` (1.6) and stops at `--reading-max`
-(`72ch`, about 70 characters a line).
+(`45rem`, 720px, about 75 characters a line).
 
 ## Controls
 
@@ -173,7 +195,7 @@ and compact controls grow to `--control-height`, so touch targets stay large.
 
 ### Task title bar
 
-- The task's status mark and title (`--text-reading`, 500) lead the bar.
+- The task's status mark and title (`--text-lg`, 500) lead the bar.
 - On the right, one line of muted `--text-md` text: project folder ·
   worker · model · effort, with the model's provider prefix dropped. The
   full project path, full model name, cost, time and tokens show on hover. No chip or pill behind it.
@@ -185,10 +207,10 @@ and compact controls grow to `--control-height`, so touch targets stay large.
 - What the user sent (the brief, follow-ups, replies, instructions) sits in
   a right-aligned bubble: a light tint, no border, `--radius-panel`, at most
   `--reading-max` wide.
-- What the worker says is the main text: `--text-reading`, full text colour,
+- What the worker says is the main text: `--text-lg`, full text colour,
   left-aligned, at most `--reading-max` wide.
-- Tool calls between two worker messages fold into one muted line with a
-  short label: what is running now, or at most two counts ("Edited 4 files,
+- Tool calls between two worker messages fold into one muted line at the
+  reading size, `--space-3` from the words around it, with a short label: what is running now, or at most two counts ("Edited 4 files,
   ran 11 commands"). Opened, each call is one quiet line: a verb, then its
   file, command, or pattern in monospace. Its result shows once that line is
   opened.
@@ -197,7 +219,7 @@ and compact controls grow to `--control-height`, so touch targets stay large.
 
 ### Composer
 
-- One box at `--text-reading`, edged in `--color-border-strong` and lifted
+- One box at `--text-lg`, edged in `--color-border-strong` and lifted
   by `--shadow-raised`. Focus darkens the edge; it never turns solid black. Its placeholder says what to type and which
   keys send ("Send a message · ⌘↵ to send now, ⌥↵ to queue"); the send
   button sits inside the box.

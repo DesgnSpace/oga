@@ -24,22 +24,20 @@
     color-scheme: light dark;
     --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
     --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-    --text-sm: 0.6875rem;
-    --text-md: 0.75rem;
-    --text-base: 0.8125rem;
-    /* Task rows in the sidebar: a step above body text, so the list reads
-       as the app's main navigation. */
-    --text-nav: 0.875rem;
-    /* Monospace sets wider than sans at the same size, so mono text in the
-       task view is scaled down to read as the same size as --text-base. */
-    --text-base-mono: calc(var(--text-base) * 0.94);
-    --text-lg: 1rem;
-    /* What the worker says and what the user sends, in the task view. */
-    --text-reading: 0.9375rem;
+    /* Type scale. Each role uses one step; docs/design.md lists the roles. */
+    --text-sm: 0.6875rem; /* 11px */
+    --text-md: 0.75rem; /* 12px */
+    --text-base: 0.8125rem; /* 13px */
+    --text-row: 0.875rem; /* 14px */
+    --text-lg: 1rem; /* 16px */
+    --text-title: 1.5rem; /* 24px */
+    /* Mono sets wider than sans. Inline code scales by this factor to sit level
+       with the words around it; blocks of code use the 12px step. */
+    --mono-scale: 0.88;
+    --text-mono: var(--text-md);
     --leading-reading: 1.6;
-    /* About 70 characters of prose at the size it is used with. */
-    --reading-max: 72ch;
-    --text-title: 1.5rem;
+    /* About 75 characters of prose at the reading size. */
+    --reading-max: 45rem;
     --color-bg: #ffffff;
     --color-sidebar: #f7f7f7;
     --color-surface: #ffffff;
@@ -99,6 +97,7 @@
     --control-height: 28px;
     --topbar-height: 40px;
     --control-height-small: 24px;
+    --task-dot-size: 10px;
     --control-padding-block: var(--space-1);
     --control-padding-inline: var(--space-3);
     --control-padding-inline-small: var(--space-2);
@@ -604,7 +603,7 @@ a {
     margin: 0 0 0 var(--space-2);
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: var(--text-reading);
+    font-size: var(--text-lg);
     font-weight: 500;
     white-space: nowrap;
 }
@@ -1033,7 +1032,7 @@ a {
     margin: 1px var(--space-1);
     padding: var(--space-2);
     border-radius: var(--radius-row);
-    font-size: var(--text-nav);
+    font-size: var(--text-row);
 }
 
 .sidebar-task .task-dot {
@@ -1049,7 +1048,7 @@ a {
    padding, the status mark's width, and the gap after it. */
 .sidebar-show-more {
     border: 0;
-    padding-inline-start: calc(var(--space-2) * 3);
+    padding-inline-start: calc(var(--space-2) * 2 + var(--task-dot-size));
     color: var(--color-text-muted);
     font: inherit;
     font-size: var(--text-base);
@@ -1125,7 +1124,7 @@ a {
 
 .group-disclosure {
     display: flex;
-    width: 12px;
+    width: 14px;
     align-items: center;
     justify-content: center;
     color: var(--color-text-muted);
@@ -1156,10 +1155,10 @@ a {
 /* One look per state, shared by the sidebar row, task header, and composer — see TaskStatusDot. */
 .task-dot {
     --task-dot-color: var(--color-text-muted);
-    width: 8px;
-    height: 8px;
-    flex: 0 0 8px;
-    margin-top: 5px;
+    width: var(--task-dot-size);
+    height: var(--task-dot-size);
+    flex: 0 0 var(--task-dot-size);
+    margin-top: 4px;
     border: 1.5px solid var(--task-dot-color);
     border-radius: 50%;
     background: transparent;
@@ -1567,7 +1566,7 @@ h1 {
 }
 
 .home-row-text strong {
-    font-size: var(--text-base);
+    font-size: var(--text-row);
     font-weight: 500;
 }
 
@@ -1639,7 +1638,7 @@ h1 {
 
 .home-row-text code {
     font-family: var(--font-mono);
-    font-size: 0.92em;
+    font-size: calc(1em * var(--mono-scale));
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1743,7 +1742,7 @@ h1 {
     background: var(--color-surface);
     color: inherit;
     font: inherit;
-    font-size: var(--text-md);
+    font-size: var(--text-base);
     line-height: var(--control-line-height);
     font-weight: 600;
     cursor: pointer;
@@ -1810,7 +1809,7 @@ h1 {
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: var(--text-md);
+    font-size: var(--text-base);
     line-height: var(--control-line-height);
     text-align: left;
     cursor: pointer;
@@ -1821,7 +1820,7 @@ h1 {
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    width: 14px;
+    width: 20px;
     color: var(--color-text-muted);
 }
 
@@ -1829,8 +1828,8 @@ h1 {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     border: 1px solid var(--color-text-muted);
     border-radius: var(--radius-chip);
 }
@@ -2456,7 +2455,7 @@ h1 {
 .changed-file-disclosure {
     display: flex;
     flex: 0 0 auto;
-    width: 18px;
+    width: 20px;
     justify-content: center;
     color: var(--color-text-muted);
 }
@@ -2507,8 +2506,8 @@ h1 {
 }
 
 .changed-file-diff .code-diff {
-    --diffs-font-size: var(--text-sm);
-    --diffs-line-height: 18px;
+    --diffs-font-size: var(--text-mono);
+    --diffs-line-height: 19px;
     --diff-line-mix: calc(100% - var(--diff-line-tint));
     --diff-gutter-mix: calc(100% - var(--diff-gutter-tint));
     --diff-gutter-padding: 1ch;
@@ -2532,7 +2531,7 @@ h1 {
     color: var(--color-text-muted);
     background: transparent;
     font: inherit;
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     cursor: pointer;
 }
 
@@ -2815,7 +2814,7 @@ h1 {
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: var(--text-reading);
+    font-size: var(--text-lg);
     line-height: 1.5;
     box-sizing: border-box;
     overflow-x: hidden;
@@ -3120,11 +3119,6 @@ h1 {
     opacity: 0.6;
 }
 
-.task-metadata-copy svg {
-    width: 11px;
-    height: 11px;
-}
-
 @media (max-width: 800px) {
     .changed-files-panel {
         width: 100%;
@@ -3228,7 +3222,7 @@ h1 {
     padding: 0;
     border: 0;
     background: transparent;
-    font-size: var(--text-reading);
+    font-size: var(--text-lg);
     line-height: var(--leading-reading);
 }
 
@@ -3359,11 +3353,9 @@ h1 {
 
 .markdown-content code {
     font-family: var(--font-mono);
-    /* Mono sets wider than sans; this keeps code the same visual size as the
-       words around it, at any reading size. */
-    font-size: 0.88em;
+    font-size: calc(1em * var(--mono-scale));
     background: color-mix(in srgb, var(--color-text) 6%, transparent);
-    padding: 1px 4px;
+    padding: 0.1em 0.35em;
     border-radius: var(--radius-chip);
 }
 
@@ -3511,7 +3503,7 @@ h1 {
     background: transparent;
     border: 0;
     color: var(--color-text);
-    font-size: var(--text-reading);
+    font-size: var(--text-lg);
     line-height: var(--leading-reading);
     word-wrap: break-word;
     text-align: left;
@@ -3653,7 +3645,7 @@ h1 {
     background: none;
     border: none;
     color: var(--color-text-muted);
-    font-size: var(--text-base);
+    font-size: var(--text-lg);
     text-align: left;
     cursor: pointer;
     transition: color 0.15s ease;
@@ -3689,7 +3681,7 @@ h1 {
 .transcript-work-body {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-3);
     border: 0;
     padding-top: var(--space-2);
 }
@@ -3722,7 +3714,7 @@ h1 {
     background: transparent;
     color: var(--color-text-muted);
     font: inherit;
-    font-size: var(--text-base);
+    font-size: var(--text-lg);
     text-align: left;
     cursor: pointer;
 }
@@ -4059,7 +4051,7 @@ h1 {
 
 .trace-target-technical {
     font-family: var(--font-mono);
-    font-size: var(--text-base-mono);
+    font-size: var(--text-mono);
 }
 
 /* The worker's own words are the main text: shown whole at reading size,
@@ -4081,7 +4073,7 @@ h1 {
 .trace-row-message:not(.trace-row-thinking) .trace-target {
     max-width: var(--reading-max);
     color: var(--color-text);
-    font-size: var(--text-reading);
+    font-size: var(--text-lg);
     line-height: var(--leading-reading);
 }
 
@@ -4123,7 +4115,7 @@ h1 {
 
 .trace-preview {
     font-family: var(--font-mono);
-    font-size: var(--text-base-mono);
+    font-size: var(--text-mono);
 }
 
 .trace-state-failed .trace-result {
@@ -4175,7 +4167,7 @@ h1 {
 .trace-terminal-command,
 .trace-terminal-output {
     font-family: var(--font-mono);
-    font-size: var(--text-base-mono);
+    font-size: var(--text-mono);
     line-height: 1.6;
 }
 
@@ -4232,13 +4224,13 @@ h1 {
 }
 
 .trace-diff .code-diff {
-    --diffs-font-size: var(--text-md);
+    --diffs-font-size: var(--text-mono);
     --diffs-line-height: 19px;
 }
 
 .code-card {
     font-family: var(--font-mono);
-    font-size: var(--text-base-mono);
+    font-size: var(--text-mono);
     line-height: 1.6;
 }
 
@@ -4293,7 +4285,7 @@ h1 {
 .trace-file-preview-modal-title {
     margin: 0 0 var(--space-3);
     font-family: var(--font-mono);
-    font-size: var(--text-base-mono);
+    font-size: var(--text-mono);
     word-break: break-all;
 }
 
@@ -4330,7 +4322,7 @@ h1 {
 
 .review-content code {
     font-family: var(--font-mono);
-    font-size: var(--text-base-mono);
+    font-size: var(--text-mono);
 }
 
 .review-token-comment {
@@ -4397,7 +4389,7 @@ h1 {
 .trace-todo-marker {
     flex: 0 0 1.5rem;
     font-family: var(--font-mono);
-    font-size: var(--text-base-mono);
+    font-size: var(--text-mono);
     font-weight: 600;
 }
 
@@ -4824,8 +4816,8 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     display: flex;
     align-items: center;
     color: var(--color-text-muted);
-    font-size: 9px;
-    line-height: 11px;
+    font-size: var(--text-sm);
+    line-height: 1.2;
     white-space: nowrap;
 }
 
@@ -4844,7 +4836,7 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     justify-content: flex-end;
     gap: 4px;
     color: var(--color-text-muted);
-    font-size: 9px;
+    font-size: var(--text-sm);
 }
 
 .usage-heatmap-legend .usage-heatmap-cell {
@@ -4939,7 +4931,7 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 
 .usage-chart-axis-label {
     fill: var(--color-text-muted);
-    font-size: 11px;
+    font-size: var(--text-sm);
 }
 
 .usage-chart-bar {
@@ -5673,7 +5665,7 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 
 .settings-mono {
     font-family: var(--font-mono);
-    font-size: var(--text-md);
+    font-size: var(--text-mono);
     overflow-wrap: anywhere;
 }
 
@@ -5901,9 +5893,9 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     width: var(--space-3);
     height: var(--space-3);
     border-radius: 50%;
-    background: var(--color-surface);
+    background: var(--color-text-muted);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 20%, transparent);
-    transition: transform 0.15s ease;
+    transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
 .settings-switch input:checked + .settings-switch-track {
@@ -5912,7 +5904,9 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 }
 
 .settings-switch input:checked + .settings-switch-track .settings-switch-thumb {
-    transform: translateX(calc(var(--space-4) + var(--space-1)));
+    /* Track width less the thumb and its inset on both sides. */
+    transform: translateX(calc(2.25rem - var(--space-3) - var(--space-1) * 2));
+    background: var(--color-surface);
 }
 
 .settings-switch input:focus-visible + .settings-switch-track {
@@ -6005,7 +5999,7 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     overflow-wrap: anywhere;
     color: var(--color-accent);
     font-family: var(--font-mono);
-    font-size: var(--text-md);
+    font-size: var(--text-mono);
 }
 
 .settings-memory-card p {
@@ -6298,6 +6292,17 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 @media (max-width: 560px) {
     .settings-tabs {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    /* Two columns leave little room, so labels wrap instead of cutting off. */
+    .settings-tab {
+        gap: var(--space-2);
+        padding-inline: var(--space-2);
+    }
+
+    .settings-tab span {
+        white-space: normal;
+        line-height: 1.2;
     }
 }
 

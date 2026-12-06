@@ -15,6 +15,7 @@ import {
   MoreIcon,
   PlayIcon,
   RestoreIcon,
+  ICON_SIZE,
 } from "@/ui/icons";
 import { SearchField } from "@/components/SearchField";
 import {
@@ -1073,7 +1074,7 @@ function SidebarRowView({
         onClick={() => onToggle(row.id)}
       >
         <span className={`group-disclosure${row.collapsed ? "" : " group-disclosure-open"}`} aria-hidden="true">
-          <ChevronIcon />
+          <ChevronIcon size={ICON_SIZE.small} />
         </span>
         <span className="group-title">{row.title}</span>
         <span className="group-count">{row.count}</span>

@@ -21,6 +21,7 @@ import {
   TerminalIcon,
   TypeIcon,
   UsageIcon,
+  ICON_SIZE,
 } from "@/ui/icons";
 import { Card, CardRow, PageHeader, Section } from "@/components/primitives/Page";
 import { MarkdownContent } from "@/domain/markdown";
@@ -1449,7 +1450,7 @@ function WorkersPanel({
 function BackToWorkers({ onClick }: { onClick: () => void }) {
   return (
     <button className="text-button settings-worker-back" type="button" onClick={onClick}>
-      <BackArrowIcon size={14} />
+      <BackArrowIcon size={ICON_SIZE.medium} />
       Workers
     </button>
   );
@@ -1500,7 +1501,7 @@ function WorkerRow({
           disabled={offline}
           onChange={(e) => onToggle(profile.id, e.target.checked)}
         />
-        <ChevronIcon className="settings-worker-row-chevron" size={16} />
+        <ChevronIcon className="settings-worker-row-chevron" size={ICON_SIZE.regular} />
       </span>
     </div>
   );
@@ -2049,7 +2050,7 @@ function ProfileEditor({
                           setEnvRows((rows) => rows.filter((r) => r.id !== row.id));
                         }}
                       >
-                        <CloseIcon size={14} />
+                        <CloseIcon size={ICON_SIZE.medium} />
                       </button>
                     </div>
                   ))}

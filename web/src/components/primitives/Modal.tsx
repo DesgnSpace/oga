@@ -2,7 +2,7 @@
 // scroll lock, and focus restored on close.
 
 import { useEffect, useRef, type ReactNode } from "react";
-import { CloseIcon } from "@/ui/icons";
+import { ICON_SIZE, CloseIcon } from "@/ui/icons";
 
 const FOCUSABLE_SELECTOR = [
   "button:not([disabled])",
@@ -113,7 +113,7 @@ export function Modal({ open, onClose, labelledBy, children, className, overlayC
       >
         {!hideClose && (
           <button className="modal-close icon-button" type="button" aria-label="Close dialog" onClick={onClose}>
-            <CloseIcon size={18} />
+            <CloseIcon size={ICON_SIZE.regular} />
           </button>
         )}
         <div className="modal-body">{children}</div>

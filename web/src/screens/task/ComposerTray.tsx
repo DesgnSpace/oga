@@ -4,7 +4,7 @@ import * as React from "react";
 import { TaskStatusDot } from "@/components/atoms/TaskStatusDot";
 import type { ActivitySubagent } from "@/domain/activity";
 import type { TodoItemStatus, TodoProgress } from "@/domain/trace";
-import { CheckCircleIcon, CircleIcon, CloseIcon, FollowUpIcon } from "@/ui/icons";
+import { ICON_SIZE, CheckCircleIcon, CircleIcon, CloseIcon, FollowUpIcon } from "@/ui/icons";
 
 export interface ComposerTrayProps {
   queued: string[];
@@ -106,9 +106,9 @@ function TodosSection({ todos }: { todos: TodoProgress }) {
 }
 
 const TODO_STATES = {
-  completed: { state: "done", label: "Done", marker: <CheckCircleIcon size={12} /> },
+  completed: { state: "done", label: "Done", marker: <CheckCircleIcon size={ICON_SIZE.small} /> },
   in_progress: { state: "doing", label: "In progress", marker: <TaskStatusDot state="running" label="In progress" decorative /> },
-  pending: { state: "todo", label: "To do", marker: <CircleIcon size={12} /> },
+  pending: { state: "todo", label: "To do", marker: <CircleIcon size={ICON_SIZE.small} /> },
 } satisfies Record<TodoItemStatus, { state: string; label: string; marker: React.ReactNode }>;
 
 function QueuedSection({ queued, onRemoveQueued }: Pick<ComposerTrayProps, "queued" | "onRemoveQueued">) {
@@ -131,7 +131,7 @@ function QueuedSection({ queued, onRemoveQueued }: Pick<ComposerTrayProps, "queu
         {shown.map((text, index) => (
           <li className="composer-tray-item" key={index}>
             <span className="composer-tray-item-icon" aria-hidden="true">
-              <FollowUpIcon size={12} />
+              <FollowUpIcon size={ICON_SIZE.small} />
             </span>
             <span className="composer-tray-item-text" title={text}>
               {text}
@@ -143,7 +143,7 @@ function QueuedSection({ queued, onRemoveQueued }: Pick<ComposerTrayProps, "queu
               title="Remove"
               onClick={() => onRemoveQueued(index)}
             >
-              <CloseIcon size={13} />
+              <CloseIcon size={ICON_SIZE.small} />
             </button>
           </li>
         ))}
