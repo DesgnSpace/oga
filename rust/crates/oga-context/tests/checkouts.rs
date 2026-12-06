@@ -308,11 +308,34 @@ fn task_in(checkout: &Checkout) -> Task {
     }
 }
 
-/// Bug: relearn read only the current checkout, so a worker that built files
-/// on its branch and then checked out `main` lost every route into them.
+/// Routes into a branch the worker committed and left still save. Another
+/// worktree's branch, and commits from before the task, are refused.
 #[test]
 fn routes_into_a_branch_left_for_main_still_save() {
     let checkout = Checkout::new(ON_MAIN);
+    let elsewhere = tempdir().expect("worktree directory is creatable");
+    let other = elsewhere.path().join("other");
+    checkout.git(&[
+        "worktree",
+        "add",
+        "--quiet",
+        "-b",
+        "other",
+        other.to_str().expect("utf-8 path"),
+    ]);
+    fs::create_dir_all(other.join("src")).expect("source directory is creatable");
+    fs::write(other.join("src/payouts.ts"), ON_BRANCH).expect("fixture file writes");
+    for args in [
+        &["add", "--all"][..],
+        &["commit", "--quiet", "-m", "payouts"],
+    ] {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&other)
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {args:?} failed");
+    }
     checkout.git(&["switch", "--quiet", "--create", "refunds"]);
     checkout.write("src/refunds.ts", ON_BRANCH);
     checkout.write("src/billing.ts", &format!("{ON_MAIN}{ON_BRANCH}"));
@@ -345,14 +368,38 @@ fn routes_into_a_branch_left_for_main_still_save() {
                     path: "src/ghost.ts".into(),
                     symbol: None,
                 },
+                LearnRouteProposal {
+                    hints: vec!["payouts".into()],
+                    path: "src/payouts.ts".into(),
+                    symbol: None,
+                },
             ],
         )
         .expect("relearn runs");
     assert_eq!(result.accepted, 3, "{:?}", result.rejected);
     assert_eq!(
         result.rejected.iter().map(|r| r.index).collect::<Vec<_>>(),
-        [3],
-        "a file no commit holds must still be refused"
+        [3, 4],
+        "a file no commit holds, or only another worktree's branch, is refused"
+    );
+
+    let later = Task {
+        created_at: "2090-01-01T00:00:00.000Z".into(),
+        ..task_in(&checkout)
+    };
+    let stale = index
+        .learn_routes(
+            &later,
+            &[LearnRouteProposal {
+                hints: vec!["refund file".into()],
+                path: "src/refunds.ts".into(),
+                symbol: None,
+            }],
+        )
+        .expect("relearn runs");
+    assert_eq!(
+        stale.accepted, 0,
+        "a commit from before the task started is not read"
     );
 
     checkout.git(&["switch", "--quiet", "refunds"]);
@@ -367,8 +414,8 @@ fn routes_into_a_branch_left_for_main_still_save() {
     );
 }
 
-/// Bug: relearn refused `.svg` and other text files the index has no grammar
-/// for, though a whole-file route only needs the text.
+/// A text file the index has no grammar for, like `.svg`, saves as a whole
+/// file, but not with a symbol.
 #[test]
 fn a_whole_file_route_into_an_svg_saves() {
     let checkout = Checkout::new(ON_MAIN);

@@ -508,11 +508,13 @@ impl<'a> ContextIndex<'a> {
             .chain(task.scope.write.iter())
             .cloned()
             .collect::<Vec<_>>();
-        let committed_since = Some(task.created_at.as_str()).filter(|at| !at.is_empty());
+        let commits = Some(task.created_at.as_str())
+            .filter(|at| !at.is_empty())
+            .and_then(|started_at| TaskCommits::read(&read_cwd, started_at));
         let mut prepared = Vec::new();
         let mut rejected = Vec::new();
         for (index, proposal) in proposals.iter().enumerate() {
-            match self.prepare_route(proposal, &read_cwd, &scope, committed_since) {
+            match self.prepare_route(proposal, &read_cwd, &scope, commits.as_ref()) {
                 Ok(route) => prepared.push(route),
                 Err(reason) => rejected.push(LearnRouteRejection { index, reason }),
             }
@@ -743,16 +745,14 @@ impl<'a> ContextIndex<'a> {
             }))
     }
 
-    /// Check one proposal against the files a task may read, and hash the
-    /// symbol it names so the route can follow a later rename. With
-    /// `committed_since`, what the checkout lacks is read from the newest commit
-    /// since then: a worker may commit on its branch and switch back to `main`.
+    /// Check a proposal against the task's readable files, or `commits` when the
+    /// checkout lacks it, and hash its symbol so the route can follow a rename.
     fn prepare_route(
         &self,
         proposal: &LearnRouteProposal,
         read_cwd: &Path,
         scope: &[String],
-        committed_since: Option<&str>,
+        commits: Option<&TaskCommits>,
     ) -> Result<PreparedRoute, String> {
         let aliases = routes::aliases(&proposal.hints);
         let phrases = routes::phrases(&proposal.hints);
@@ -816,41 +816,67 @@ impl<'a> ContextIndex<'a> {
         if checked.is_ok() {
             return checked;
         }
-        match committed_since.and_then(|since| committed_source(read_cwd, &relative, since)) {
+        match commits.and_then(|commits| commits.source(&relative)) {
             Some(source) => route(&source),
             None => checked,
         }
     }
 }
 
-/// `path` as the newest commit since `since` holds it, on any ref.
-fn committed_source(cwd: &Path, path: &str, since: &str) -> Option<String> {
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .args(args)
-            .current_dir(cwd)
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok())
-    };
-    let since = format!("--since={since}");
-    let commit = git(&[
-        "log",
-        "--all",
-        "--topo-order",
-        "--diff-filter=d",
-        "-1",
-        "--format=%H",
-        &since,
-        "--",
-        path,
-    ])?;
-    let commit = commit.trim();
-    if commit.is_empty() {
-        return None;
+/// Commits this checkout's `HEAD` reached since the task started, from its
+/// reflog. Branches only another worktree or a remote holds stay out.
+struct TaskCommits {
+    cwd: PathBuf,
+    since: String,
+    tips: Vec<String>,
+}
+
+impl TaskCommits {
+    fn read(cwd: &Path, started_at: &str) -> Option<Self> {
+        let since = format!("--since={started_at}");
+        let log = git(
+            cwd,
+            &["log", "--walk-reflogs", "--format=%H", &since, "HEAD"],
+        )?;
+        let mut tips = log.lines().map(str::to_owned).collect::<Vec<_>>();
+        tips.sort();
+        tips.dedup();
+        (!tips.is_empty()).then(|| Self {
+            cwd: cwd.to_owned(),
+            since,
+            tips,
+        })
     }
-    git(&["show", &format!("{commit}:./{path}")])
+
+    /// `path` as the newest of these commits that holds it.
+    fn source(&self, path: &str) -> Option<String> {
+        let mut args = vec![
+            "log",
+            "--topo-order",
+            "--diff-filter=d",
+            "-1",
+            "--format=%H",
+            &self.since,
+        ];
+        args.extend(self.tips.iter().map(String::as_str));
+        args.extend(["--", path]);
+        let commit = git(&self.cwd, &args)?;
+        let commit = commit.trim();
+        if commit.is_empty() {
+            return None;
+        }
+        git(&self.cwd, &["show", &format!("{commit}:./{path}")])
+    }
+}
+
+fn git(cwd: &Path, args: &[&str]) -> Option<String> {
+    Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
 }
 
 /// A folder as the index keys it: `/repo/` and `/repo` are one project.
