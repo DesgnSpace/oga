@@ -1128,13 +1128,13 @@ function ChangedFilesView({
             hint={live && source === "run" ? "Changes appear here as the run continues." : "Changes appear here when this run edits files."}
             className="changed-files-message"
           />
-        ) : full ? (
-          <div className="changed-files-split">
-            <nav className="changed-files-rail" aria-label="File list">{fileTree}</nav>
+        ) : (
+          // One wrapper in both layouts keeps the diffs mounted, with their
+          // scroll position, when the panel switches between them.
+          <div className={`changed-files-split${full ? "" : " changed-files-split-docked"}`}>
+            {full && <nav className="changed-files-rail" aria-label="File list">{fileTree}</nav>}
             {diffs}
           </div>
-        ) : (
-          diffs
         )}
         {changes.unmatched > 0 && (
           <p className="changed-files-note">
@@ -1160,6 +1160,8 @@ function ChangedFilesView({
 }
 
 export interface ChangedFilesPanelProps extends ChangedFilesProps {
+  /** Covers the task in the full layout, for when there is no room beside the transcript. */
+  full?: boolean;
   onClose: () => void;
   onExpand: () => void;
   width: number;
@@ -1169,6 +1171,7 @@ export interface ChangedFilesPanelProps extends ChangedFilesProps {
 }
 
 export function ChangedFilesPanel({
+  full = false,
   onClose,
   onExpand,
   width,
@@ -1180,11 +1183,11 @@ export function ChangedFilesPanel({
   return (
     <aside
       id="changed-files-panel"
-      className="changed-files-panel"
+      className={`changed-files-panel${full ? " changed-files-panel-full" : ""}`}
       aria-label="Changed files"
-      style={{ width: `${width}px` }}
+      style={full ? undefined : { width: `${width}px` }}
     >
-      <div
+      {!full && <div
         className="changed-files-resize-handle"
         role="separator"
         aria-orientation="vertical"
@@ -1211,8 +1214,8 @@ export function ChangedFilesPanel({
             onResetWidth();
           }
         }}
-      />
-      <ChangedFilesView layout="docked" onClose={onClose} onExpand={onExpand} {...view} />
+      />}
+      <ChangedFilesView layout={full ? "full" : "docked"} onClose={onClose} onExpand={full ? undefined : onExpand} {...view} />
     </aside>
   );
 }

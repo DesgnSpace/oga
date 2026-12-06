@@ -301,6 +301,11 @@ and compact controls grow to `--control-height`, so touch targets stay large.
   sources, then icon buttons on the right: go to a file, more options, full
   screen, close. The unified or split choice, order, grouping, open or close
   all, and the review keys live in the more options menu.
+- Beside the task, the panel keeps the transcript at least 520px wide: it
+  shrinks to its 280px minimum first. With no room for both, it covers the
+  task area in the full layout (file tree beside the diffs, stacked when the
+  panel is under 800px). Closing it brings the transcript back. The switch
+  follows the task area's width, so the open app sidebar and zoom count.
 - Counts and review progress sit in one muted line above the first file.
 - A file's header is one line: the file name (600), its folder in muted
   text, then the `+`/`−` counts. Per-file actions sit on the right.

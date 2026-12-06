@@ -126,6 +126,22 @@ describe("reviewing changed files", () => {
     expect(screen.getByText("1 of 2 reviewed")).toBeTruthy();
   });
 
+  it("keeps the open file and its diff in place when the panel goes full and back", () => {
+    const props = panel(changes([firstFile(), secondFile()]));
+    const { rerender, container } = render(<ChangedFilesPanel {...props} />);
+    fireEvent.click(heading("one.ts"));
+    const diffs = container.querySelector(".changed-files-diffs");
+
+    rerender(<ChangedFilesPanel {...props} full />);
+    expect(screen.getByRole("navigation", { name: "File list" })).toBeTruthy();
+    expect(heading("one.ts").getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector(".changed-files-diffs")).toBe(diffs);
+
+    rerender(<ChangedFilesPanel {...props} />);
+    expect(heading("one.ts").getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector(".changed-files-diffs")).toBe(diffs);
+  });
+
   it("drops the mark when the worker edits the file again", () => {
     const { rerender } = render(<ChangedFilesPanel {...panel(changes([firstFile(), secondFile()]))} />);
     fireEvent.click(screen.getByRole("button", { name: "Mark web/src/one.ts reviewed" }));
