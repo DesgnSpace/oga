@@ -2349,3 +2349,117 @@ async fn handoff_to_another_profile_carries_every_later_instruction_in_order() {
         "a new profile has no session to continue: {shipped}"
     );
 }
+
+/// A Claude command line that records its arguments and names its session.
+fn session_script(capture: &Path) -> String {
+    format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> {}\nprintf '%s\\n' '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\\nOGA_RESULT: completed\",\"session_id\":\"sess-1\"}}'\n",
+        capture.display()
+    )
+}
+
+#[tokio::test]
+async fn a_model_switch_in_the_same_session_names_the_new_model_and_keeps_the_held_instruction() {
+    let (directory, store, dispatcher) = service();
+    let capture = directory.path().join("argv");
+    claude_profile(&directory, &store, "session", &session_script(&capture));
+    let first = dispatcher
+        .dispatch(oga_service::DispatchRequest::new(
+            "session",
+            "BRIEF-BODY: build the widget",
+            directory.path(),
+        ))
+        .await
+        .expect("dispatch")
+        .task;
+    assert_eq!(
+        wait_for_settlement(&dispatcher, &first.id).await,
+        TaskState::Completed
+    );
+    resume(
+        &dispatcher,
+        ResumeRequest::new(&first.id)
+            .instruction("HELD-ONE: also update the docs")
+            .start_at("1h"),
+    )
+    .await
+    .expect("held resume");
+    handoff(
+        &dispatcher,
+        HandoffRequest::new(&first.id).model("model-one"),
+    )
+    .await
+    .expect("same-profile handoff");
+    fs::write(&capture, "").expect("clear argv");
+
+    resume(&dispatcher, ResumeRequest::new(&first.id))
+        .await
+        .expect("start now");
+    assert_eq!(
+        wait_for_settlement(&dispatcher, &first.id).await,
+        TaskState::Completed
+    );
+    let shipped = dispatcher
+        .task(&first.id)
+        .expect("task")
+        .shipped_prompt
+        .expect("shipped prompt");
+    assert!(
+        shipped.contains("Co-Authored-By: Oga (claude/model-one)"),
+        "the session's first prompt named the old model, so this one names the new: {shipped}"
+    );
+    assert!(
+        shipped.contains("HELD-ONE"),
+        "starting a held resume early runs its instruction: {shipped}"
+    );
+    assert!(!shipped.contains("never ran"), "{shipped}");
+    let argv = fs::read_to_string(&capture).expect("argv");
+    assert!(argv.contains("sess-1"), "the session is continued: {argv}");
+}
+
+#[tokio::test]
+async fn a_restored_dependent_that_already_ran_continues_its_session() {
+    let (directory, store, dispatcher) = service();
+    let capture = directory.path().join("argv");
+    claude_profile(&directory, &store, "session", &session_script(&capture));
+    let cwd = directory.path().to_str().expect("cwd");
+    seed(&store, "blocker", cwd, TaskState::Failed);
+    // A dependent blocked by an earlier release after it had already run.
+    let mut dependent = task("dependent", cwd, TaskState::Blocked);
+    dependent.profile_id = "session".into();
+    dependent.model = "session-model".into();
+    dependent.prompt = "BRIEF-BODY: dependent work".into();
+    dependent.shipped_prompt = Some("BRIEF-BODY: dependent work".into());
+    dependent.session_id = Some("sess-old".into());
+    if let Some(completion) = dependent.completion.as_mut() {
+        completion.dependency_blocked = Some(true);
+    }
+    store
+        .repositories()
+        .tasks()
+        .insert(&dependent)
+        .expect("dependent");
+    oga_service::add_dependencies(
+        &store,
+        "dependent",
+        &["blocker".into()],
+        "2026-01-01T00:00:00.000Z",
+    )
+    .expect("edge");
+
+    resume(
+        &dispatcher,
+        ResumeRequest::new("blocker").instruction("again"),
+    )
+    .await
+    .expect("resume blocker");
+    assert_eq!(
+        wait_for_state(&dispatcher, "dependent", TaskState::Completed).await,
+        TaskState::Completed
+    );
+    let argv = fs::read_to_string(&capture).expect("argv");
+    assert!(
+        argv.contains("sess-old"),
+        "a task that already ran continues the session holding its replies: {argv}"
+    );
+}

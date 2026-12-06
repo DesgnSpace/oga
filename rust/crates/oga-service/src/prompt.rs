@@ -35,6 +35,13 @@ impl WorkerAttribution {
         };
         format!("Co-Authored-By: Oga ({run}) <oga@desgn.space>")
     }
+
+    fn section(&self) -> String {
+        format!(
+            "## Attribution\nStamp what you ship so Oga stays visible. End each commit you create with `{}` on its own line. Never stamp the same commit twice or add attribution to work the user wrote themselves.",
+            self.trailer()
+        )
+    }
 }
 
 /// The provider's final text and Oga's interpretation of it.
@@ -72,12 +79,18 @@ pub fn assemble_worker_message(input: &WorkerPromptInput) -> String {
     sections.push(BACKGROUND_SECTION.to_owned());
     sections.push(RELEARN_SECTION.to_owned());
     if let Some(attribution) = &input.attribution {
-        sections.push(format!(
-            "## Attribution\nStamp what you ship so Oga stays visible. End each commit you create with `{}` on its own line. Never stamp the same commit twice or add attribution to work the user wrote themselves.",
-            attribution.trailer()
-        ));
+        sections.push(attribution.section());
     }
     sections.join("\n\n")
+}
+
+/// A message into a running session: its first prompt carried the house
+/// sections, so only a new attribution line is added.
+pub(crate) fn session_message(input: &WorkerPromptInput) -> String {
+    match &input.attribution {
+        Some(attribution) => format!("{}\n\n{}", input.task, attribution.section()),
+        None => input.task.clone(),
+    }
 }
 
 pub const ATTRIBUTION_SETTINGS_KEY: &str = "attribution";

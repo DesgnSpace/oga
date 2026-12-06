@@ -385,7 +385,7 @@ pub(crate) async fn run_task_with_session_and_active(
     )
     .map_err(LifecycleError::Refusal)?;
     let shipped_prompt = if options.session_id.is_some() {
-        prompt.task.clone()
+        crate::prompt::session_message(&prompt)
     } else {
         assemble_worker_message(&prompt)
     };

@@ -94,6 +94,13 @@ pub async fn resume(
         .map(str::trim)
         .filter(|instruction| !instruction.is_empty())
         .map(str::to_owned);
+    // Starting a held resume early runs the instruction it was held with.
+    let instruction = match instruction {
+        None if old.state == TaskState::Pending => {
+            holds::get_hold(dispatcher.store(), &old.id)?.and_then(|hold| hold.args.instruction)
+        }
+        instruction => instruction,
+    };
     if old.state == TaskState::Completed && instruction.is_none() {
         return Err(ContinuationError::Refusal(format!(
             "task cannot be resumed without an instruction: {}",
@@ -495,7 +502,11 @@ async fn reopen(
         })?;
         fresh.prompt
     } else {
-        resume_prompt(previous_state, &launch_instruction, true)
+        resume_prompt(
+            previous_state,
+            &launch_instruction,
+            old.shipped_prompt.is_some(),
+        )
     };
     dispatcher.launch_continuation(
         task.clone(),
