@@ -5893,9 +5893,9 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     width: var(--space-3);
     height: var(--space-3);
     border-radius: 50%;
-    background: var(--color-surface);
+    background: var(--color-text-muted);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 20%, transparent);
-    transition: transform 0.15s ease;
+    transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
 .settings-switch input:checked + .settings-switch-track {
@@ -5904,7 +5904,9 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 }
 
 .settings-switch input:checked + .settings-switch-track .settings-switch-thumb {
-    transform: translateX(calc(var(--space-4) + var(--space-1)));
+    /* Track width less the thumb and its inset on both sides. */
+    transform: translateX(calc(2.25rem - var(--space-3) - var(--space-1) * 2));
+    background: var(--color-surface);
 }
 
 .settings-switch input:focus-visible + .settings-switch-track {
