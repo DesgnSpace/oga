@@ -82,9 +82,10 @@ Six steps, set as `--text-*` tokens in `web/src/oga.css`. Use the step for the r
 | `--text-md` | 12px | Secondary text: group labels, meta lines, compact toggles, toasts, the line under the composer |
 | `--text-sm` | 11px | Counts, badges, chips, uppercase eyebrows, chart labels |
 
-Mono sets wider than sans. `--mono-scale` (0.94) corrects it everywhere:
-code blocks, diffs, terminal output and paths use `--text-mono`
-(`--text-base` × 0.94), and inline code in text uses `calc(1em * var(--mono-scale))`.
+Mono sets wider than sans. Code blocks, diffs, terminal output and paths
+use `--text-mono` (the 12px step), which reads like 13px sans. Inline code
+in text uses `calc(1em * var(--mono-scale))` (0.88), so it sits level with
+the words around it at any size.
 
 Descriptions use `--color-text-muted` and stop at `65ch`.
 

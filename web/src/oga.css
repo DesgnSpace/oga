@@ -31,9 +31,10 @@
     --text-row: 0.875rem; /* 14px */
     --text-lg: 1rem; /* 16px */
     --text-title: 1.5rem; /* 24px */
-    /* Mono sets wider than sans; this factor makes it read at the size of the text around it. */
-    --mono-scale: 0.94;
-    --text-mono: calc(var(--text-base) * var(--mono-scale));
+    /* Mono sets wider than sans. Inline code scales by this factor to sit level
+       with the words around it; blocks of code use the 12px step. */
+    --mono-scale: 0.88;
+    --text-mono: var(--text-md);
     --leading-reading: 1.6;
     /* About 70 characters of prose at the size it is used with. */
     --reading-max: 72ch;
@@ -1123,7 +1124,7 @@ a {
 
 .group-disclosure {
     display: flex;
-    width: 12px;
+    width: 14px;
     align-items: center;
     justify-content: center;
     color: var(--color-text-muted);
@@ -1819,7 +1820,7 @@ h1 {
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    width: 14px;
+    width: 20px;
     color: var(--color-text-muted);
 }
 
@@ -2454,7 +2455,7 @@ h1 {
 .changed-file-disclosure {
     display: flex;
     flex: 0 0 auto;
-    width: 18px;
+    width: 20px;
     justify-content: center;
     color: var(--color-text-muted);
 }
