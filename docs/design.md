@@ -122,7 +122,7 @@ the sidebar, and inside menus.
 | `--shadow-raised` | The composer and the question pinned above it |
 
 Reading text uses `--leading-reading` (1.6) and stops at `--reading-max`
-(`72ch`, about 70 characters a line).
+(`45rem`, 720px, about 75 characters a line).
 
 ## Controls
 
@@ -209,8 +209,8 @@ and compact controls grow to `--control-height`, so touch targets stay large.
   `--reading-max` wide.
 - What the worker says is the main text: `--text-lg`, full text colour,
   left-aligned, at most `--reading-max` wide.
-- Tool calls between two worker messages fold into one muted line with a
-  short label: what is running now, or at most two counts ("Edited 4 files,
+- Tool calls between two worker messages fold into one muted line at the
+  reading size, `--space-3` from the words around it, with a short label: what is running now, or at most two counts ("Edited 4 files,
   ran 11 commands"). Opened, each call is one quiet line: a verb, then its
   file, command, or pattern in monospace. Its result shows once that line is
   opened.
