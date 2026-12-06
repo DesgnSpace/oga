@@ -2271,3 +2271,81 @@ async fn a_held_resume_outlives_its_prerequisite_failing_again() {
         "the resume hold is untouched"
     );
 }
+
+#[tokio::test]
+async fn handoff_to_another_profile_carries_every_later_instruction_in_order() {
+    let (directory, store, dispatcher) = service();
+    claude_profile(
+        &directory,
+        &store,
+        "session",
+        "#!/bin/sh\nprintf 'finished\\nOGA_RESULT: completed\\n'\n",
+    );
+    let cwd = directory.path().to_str().expect("cwd");
+    let mut fixture = task("moving", cwd, TaskState::NeedsInput);
+    fixture.profile_id = "session".into();
+    fixture.model = "session-model".into();
+    fixture.session_id = Some("session-1".into());
+    fixture.prompt = "BRIEF-BODY: build the widget".into();
+    store.repositories().tasks().insert(&fixture).expect("task");
+
+    reply(
+        &dispatcher,
+        ReplyRequest::new("moving", "ANSWER-ONE: use path two"),
+    )
+    .await
+    .expect("reply");
+    assert_eq!(
+        wait_for_settlement(&dispatcher, "moving").await,
+        TaskState::Completed
+    );
+    resume(
+        &dispatcher,
+        ResumeRequest::new("moving").instruction("RESUME-ONE: also cover the edge case"),
+    )
+    .await
+    .expect("resume");
+    assert_eq!(
+        wait_for_settlement(&dispatcher, "moving").await,
+        TaskState::Completed
+    );
+    let held = resume(
+        &dispatcher,
+        ResumeRequest::new("moving")
+            .instruction("RESUME-TWO: commit only, I will push")
+            .start_at("rate_limit"),
+    )
+    .await
+    .expect("held resume");
+    assert_eq!(held.state, TaskState::Pending);
+
+    handoff(&dispatcher, HandoffRequest::new("moving").profile("two"))
+        .await
+        .expect("handoff");
+    assert_eq!(
+        wait_for_settlement(&dispatcher, "moving").await,
+        TaskState::Completed
+    );
+    let shipped = dispatcher
+        .task("moving")
+        .expect("task")
+        .shipped_prompt
+        .expect("shipped prompt");
+    let at = |needle: &str| {
+        shipped
+            .find(needle)
+            .unwrap_or_else(|| panic!("the handoff brief is missing {needle}: {shipped}"))
+    };
+    assert!(
+        at("# Current instruction") < at("RESUME-TWO"),
+        "the held resume is the newest instruction, so it is the current job: {shipped}"
+    );
+    assert!(
+        at("BRIEF-BODY") < at("ANSWER-ONE") && at("ANSWER-ONE") < at("RESUME-ONE"),
+        "the brief comes first, then what was added to it, oldest first: {shipped}"
+    );
+    assert!(
+        !shipped.contains("existing provider session"),
+        "a new profile has no session to continue: {shipped}"
+    );
+}

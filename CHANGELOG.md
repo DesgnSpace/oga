@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Moving a task to another worker now gives the new worker your request plus every reply and instruction you sent after it, in order. Before, it could miss your latest instruction.
 - A task you resume with a later start no longer gets blocked when the work it waited on fails. It starts at the time you chose.
 - Screens have more room to breathe. New tasks and status changes ease into place, and menus, dialogs and buttons respond with a light touch of motion.
 - Home now lists your recent tasks. What needs you comes first, then what is running, then finished work by day. Each task shows its project, its worker and when it last changed, and two projects with the same folder name show the folder above them. Click a task to open it, or use its menu to stop, resume or archive it. The sidebar's search and filters narrow this list too.
