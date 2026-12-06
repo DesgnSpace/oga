@@ -149,6 +149,19 @@ describe("parseInline", () => {
     const inlines = parseInline("*a\nb*");
     expect(hasInline(inlines, "italic")).toBe(false);
   });
+  it("underscores inside a word stay literal", () => {
+    const out = html("OGA_NEEDS_INPUT: How should I proceed? Set `x` in snake_case_name or my__dunder__var.");
+    expect(out).not.toContain("<em>");
+    expect(out).not.toContain("<strong>");
+    expect(out).toContain("OGA_NEEDS_INPUT: How");
+    expect(out).toContain("snake_case_name");
+    expect(out).toContain("my__dunder__var");
+  });
+  it("underscores at word edges still mark emphasis", () => {
+    expect(html("say _this_ and __that__.")).toContain("<em>this</em>");
+    expect(html("say _this_ and __that__.")).toContain("<strong>that</strong>");
+    expect(html("_snake_case_ wins")).toContain("<em>snake_case</em>");
+  });
   it("plain coalesces consecutive text spans", () => {
     const inlines = parseInline("hello world [x](https://example.com) after");
     // first is text, second link, third text — but surrounding plains after link coalesced

@@ -348,7 +348,7 @@ export function parseInline(text: string, refs?: ReferenceMap): Inline[] {
     if (
       i + 1 < length &&
       ((text[i] === "*" && text[i + 1] === "*") ||
-        (text[i] === "_" && text[i + 1] === "_"))
+        (text[i] === "_" && text[i + 1] === "_" && !isWordChar(text[i - 1])))
     ) {
       const delim = text[i];
       const found = findDoubled(text, i + 2, delim);
@@ -376,7 +376,7 @@ export function parseInline(text: string, refs?: ReferenceMap): Inline[] {
     }
 
     // italic * or _
-    if (text[i] === "*" || text[i] === "_") {
+    if (text[i] === "*" || (text[i] === "_" && !isWordChar(text[i - 1]))) {
       const delim = text[i];
       const found = findSingle(text, i + 1, delim);
       if (found !== -1) {
@@ -402,6 +402,13 @@ export function parseInline(text: string, refs?: ReferenceMap): Inline[] {
   return out;
 }
 
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+/** An underscore touching a letter or digit on that side is part of a word, as in `snake_case`, not emphasis. */
+function isWordChar(c: string | undefined): boolean {
+  return c !== undefined && WORD_CHAR.test(c);
+}
+
 /**
  * Finds where a doubled delimiter closes, as `**` and `~~` are written.
  * A backslash escapes the delimiter that follows it.
@@ -415,7 +422,7 @@ function findDoubled(text: string, from: number, delim: string): number {
       j += 2;
       continue;
     }
-    if (c === delim && text[j + 1] === delim) return j;
+    if (c === delim && text[j + 1] === delim && !(delim === "_" && isWordChar(text[j + 2]))) return j;
     j += 1;
   }
   return -1;
@@ -438,7 +445,8 @@ function findSingle(text: string, from: number, delim: string): number {
     if (c === delim) {
       const prevIsSame = j > 0 && text[j - 1] === delim;
       const nextIsSame = j + 1 < length && text[j + 1] === delim;
-      if (!prevIsSame && !nextIsSame) return j;
+      const insideWord = delim === "_" && isWordChar(text[j + 1]);
+      if (!prevIsSame && !nextIsSame && !insideWord) return j;
     } else if (c === "\n") {
       return -1;
     }

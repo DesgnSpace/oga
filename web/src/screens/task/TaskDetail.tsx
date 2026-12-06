@@ -20,6 +20,7 @@ import { taskOutcomeKey, taskOutcomeViews } from "@/state/task-outcome-views";
 import type { TaskTitleBarInfo } from "@/shell/TitleBar";
 import {
   CHANGED_FILES_DEFAULT_WIDTH,
+  CHANGED_FILES_MIN_WIDTH,
   clampChangedFilesWidth,
   loadChangesBase,
   loadChangesGrouped,
@@ -41,6 +42,9 @@ import { effortDisplay, taskStatusLabel } from "./format";
 import { ProfileLabels, useShowThinking } from "./Trace";
 import { Transcript, transcriptHasThinking } from "./Transcript";
 import { activityIsSettled, buildTranscript, currentRunEvents, WorkSegmentCache } from "./transcriptModel";
+
+/** Below this, the transcript wraps too tightly to read beside the changed files panel. */
+const TRANSCRIPT_MIN_WIDTH = 520;
 
 export const REFRESH_TASK_DETAIL_EVENT = "oga-refresh-task-detail";
 
@@ -222,6 +226,24 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
   const [changedFilesWidth, setChangedFilesWidth] = React.useState(loadChangedFilesWidth);
   const [resizeStart, setResizeStart] = React.useState<{ x: number; width: number } | null>(null);
   const [profiles, setProfiles] = React.useState<ProfileView[] | undefined>(undefined);
+
+  // The widest the panel can be while the transcript keeps its minimum. The
+  // docked panel shrinks to fit it; below the panel's own minimum, the panel
+  // covers the task instead of squeezing the transcript.
+  const detailRef = React.useRef<HTMLDivElement>(null);
+  const [panelRoom, setPanelRoom] = React.useState(Number.POSITIVE_INFINITY);
+  React.useLayoutEffect(() => {
+    const detail = detailRef.current;
+    if (!detail) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const gap = Number.parseFloat(getComputedStyle(detail).columnGap) || 0;
+      setPanelRoom(entry.contentRect.width - gap - TRANSCRIPT_MIN_WIDTH);
+    });
+    observer.observe(detail);
+    return () => observer.disconnect();
+  }, []);
+  const changesFull = showingChanges && panelRoom < CHANGED_FILES_MIN_WIDTH;
+  const dockedWidth = Math.min(changedFilesWidth, Math.max(panelRoom, CHANGED_FILES_MIN_WIDTH));
 
   const applyChangedFilesWidth = React.useCallback((width: number) => {
     const clamped = clampChangedFilesWidth(width);
@@ -516,11 +538,12 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
 
   return (
     <div
-      className={`task-detail${showingChanges ? " task-detail-with-changes" : ""}`}
+      ref={detailRef}
+      className={`task-detail${showingChanges && !changesFull ? " task-detail-with-changes" : ""}`}
       // SAFETY: React.CSSProperties permits custom properties at runtime; the type just doesn't model them.
-      style={showingChanges ? ({ "--changed-files-width": `${changedFilesWidth}px` } as React.CSSProperties) : undefined}
+      style={showingChanges ? ({ "--changed-files-width": `${dockedWidth}px` } as React.CSSProperties) : undefined}
     >
-      <div className="task-detail-primary">
+      <div className="task-detail-primary" inert={changesFull}>
         {!task ? (
           state.loading ? (
             <p className="detail-message">Loading task activity…</p>
@@ -589,15 +612,16 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
         <ChangedFilesPanel
           key={taskId}
           {...changedFiles}
+          full={changesFull}
           onClose={() => setShowingChanges(false)}
           onExpand={() => setReviewingChanges(true)}
-          width={changedFilesWidth}
-          onResizeStart={(clientX) => setResizeStart({ x: clientX, width: changedFilesWidth })}
+          width={dockedWidth}
+          onResizeStart={(clientX) => setResizeStart({ x: clientX, width: dockedWidth })}
           onResetWidth={() => applyChangedFilesWidth(CHANGED_FILES_DEFAULT_WIDTH)}
-          onResizeStep={(deltaWidth) => applyChangedFilesWidth(changedFilesWidth + deltaWidth)}
+          onResizeStep={(deltaWidth) => applyChangedFilesWidth(dockedWidth + deltaWidth)}
         />
       )}
-      {reviewingChanges && changedFiles && (
+      {reviewingChanges && !changesFull && changedFiles && (
         <ChangedFilesFullScreen key={taskId} {...changedFiles} onClose={() => setReviewingChanges(false)} />
       )}
     </div>

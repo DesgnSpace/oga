@@ -1660,6 +1660,7 @@ h1 {
 /* The changed files stand beside the whole task column, header and composer
    included, and take their width only while they are open. */
 .task-detail {
+    position: relative;
     display: grid;
     width: 100%;
     height: 100%;
@@ -1978,7 +1979,7 @@ h1 {
 
 /* The full-screen review reaches the top of the window, which is where macOS
    draws the traffic lights. */
-.platform-macos .changed-files-header-full {
+.platform-macos .modal-dialog-review .changed-files-header-full {
     padding-left: var(--macos-titlebar-inset);
 }
 
@@ -2113,13 +2114,20 @@ h1 {
     border-right: 1px solid var(--color-border);
 }
 
-.changed-files-split > .changed-files-diffs {
+.changed-files-split-docked {
+    display: contents;
+}
+
+.changed-files-split:not(.changed-files-split-docked) > .changed-files-diffs {
     padding: var(--space-3);
 }
 
-@media (max-width: 800px) {
+/* Narrow, the tree stacks above the diffs. Sized by the review itself, which
+   covers the window as a dialog and the task area when it replaces the panel. */
+@container changed-files-review (max-width: 800px) {
     .changed-files-split {
         grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
     }
 
     .changed-files-rail {
@@ -3119,15 +3127,12 @@ h1 {
     opacity: 0.6;
 }
 
-@media (max-width: 800px) {
-    .changed-files-panel {
-        width: 100%;
-        min-width: 0;
-        max-width: none;
-        max-height: 60vh;
-        position: static;
-        resize: vertical;
-    }
+/* No room beside the transcript: the panel covers the task in its full layout. */
+.changed-files-panel-full {
+    container: changed-files-review / inline-size;
+    position: absolute;
+    z-index: var(--z-raised);
+    inset: 0 0 var(--space-3);
 }
 
 /* One line: the name, then the run facts beside it. Size
@@ -4626,6 +4631,7 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 }
 
 .modal-dialog-review {
+    container: changed-files-review / inline-size;
     width: 100%;
     height: 100%;
     border-radius: 0;

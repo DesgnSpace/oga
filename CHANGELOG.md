@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On a narrow window or at high zoom, the changed files panel now opens over the whole task instead of squeezing the conversation into a thin column. Close it to get back to the conversation.
+- Words with underscores in replies, like `snake_case_name`, now show as written instead of turning part of the word into italics.
 - Icons across the app are a step larger, so they are easier to spot in the sidebar, task list, task page, menus and buttons. Task status dots are larger too.
 - Text sizes now match from screen to screen. Task titles on Home match the sidebar, menus match the filter list, and replies, code and diffs are a little easier to read.
 - Replies sit in a slightly wider column, and lines like "Ran 2 commands" now read at the same size as the text around them, with a little more space.
