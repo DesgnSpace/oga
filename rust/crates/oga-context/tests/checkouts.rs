@@ -295,6 +295,115 @@ fn a_route_outlives_a_branch_that_dropped_its_target() {
     );
 }
 
+/// A task running in `checkout` that started before any of its commits.
+fn task_in(checkout: &Checkout) -> Task {
+    Task {
+        id: "task-relearn".into(),
+        profile_id: "profile-relearn".into(),
+        model: "model-relearn".into(),
+        cwd: checkout.path().display().to_string(),
+        scope: everything(),
+        created_at: "2000-01-01T00:00:00.000Z".into(),
+        ..Task::default()
+    }
+}
+
+/// Bug: relearn read only the current checkout, so a worker that built files
+/// on its branch and then checked out `main` lost every route into them.
+#[test]
+fn routes_into_a_branch_left_for_main_still_save() {
+    let checkout = Checkout::new(ON_MAIN);
+    checkout.git(&["switch", "--quiet", "--create", "refunds"]);
+    checkout.write("src/refunds.ts", ON_BRANCH);
+    checkout.write("src/billing.ts", &format!("{ON_MAIN}{ON_BRANCH}"));
+    checkout.commit("refunds");
+    checkout.git(&["switch", "--quiet", "main"]);
+    let (_database, store) = store();
+    let index = ContextIndex::new(&store);
+
+    let result = index
+        .learn_routes(
+            &task_in(&checkout),
+            &[
+                LearnRouteProposal {
+                    hints: vec!["refund file".into()],
+                    path: "src/refunds.ts".into(),
+                    symbol: None,
+                },
+                LearnRouteProposal {
+                    hints: vec!["money back".into()],
+                    path: "src/refunds.ts".into(),
+                    symbol: Some("refundCard".into()),
+                },
+                LearnRouteProposal {
+                    hints: vec!["billing refund".into()],
+                    path: "src/billing.ts".into(),
+                    symbol: Some("refundCard".into()),
+                },
+                LearnRouteProposal {
+                    hints: vec!["never written".into()],
+                    path: "src/ghost.ts".into(),
+                    symbol: None,
+                },
+            ],
+        )
+        .expect("relearn runs");
+    assert_eq!(result.accepted, 3, "{:?}", result.rejected);
+    assert_eq!(
+        result.rejected.iter().map(|r| r.index).collect::<Vec<_>>(),
+        [3],
+        "a file no commit holds must still be refused"
+    );
+
+    checkout.git(&["switch", "--quiet", "refunds"]);
+    index
+        .build(checkout.path(), BuildOptions::default())
+        .expect("the checkout indexes");
+    let found = anchors(&index, &checkout.target(), "money back");
+    assert_eq!(
+        found.first().map(String::as_str),
+        Some("src/refunds.ts#refundCard"),
+        "{found:?}"
+    );
+}
+
+/// Bug: relearn refused `.svg` and other text files the index has no grammar
+/// for, though a whole-file route only needs the text.
+#[test]
+fn a_whole_file_route_into_an_svg_saves() {
+    let checkout = Checkout::new(ON_MAIN);
+    checkout.write(
+        "app/icon.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n",
+    );
+    let (_database, store) = store();
+    let index = ContextIndex::new(&store);
+    let proposal = |symbol: Option<&str>| LearnRouteProposal {
+        hints: vec!["app icon".into()],
+        path: "app/icon.svg".into(),
+        symbol: symbol.map(str::to_owned),
+    };
+
+    let result = index
+        .learn_routes(
+            &task_in(&checkout),
+            &[proposal(None), proposal(Some("svg"))],
+        )
+        .expect("relearn runs");
+    assert_eq!(result.accepted, 1, "{:?}", result.rejected);
+    assert_eq!(
+        result.rejected.len(),
+        1,
+        "a symbol in an svg cannot be checked"
+    );
+    let found = anchors(&index, &checkout.target(), "app icon");
+    assert_eq!(
+        found.first().map(String::as_str),
+        Some("app/icon.svg"),
+        "{found:?}"
+    );
+}
+
 /// An index left behind by an older layout is rebuilt, not merged into. A
 /// merge would write today's rows beside yesterday's and then stamp the whole
 /// thing as current.

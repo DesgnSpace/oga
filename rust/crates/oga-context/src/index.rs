@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::rc::Rc;
 
 use oga_domain::Task;
@@ -507,10 +508,11 @@ impl<'a> ContextIndex<'a> {
             .chain(task.scope.write.iter())
             .cloned()
             .collect::<Vec<_>>();
+        let committed_since = Some(task.created_at.as_str()).filter(|at| !at.is_empty());
         let mut prepared = Vec::new();
         let mut rejected = Vec::new();
         for (index, proposal) in proposals.iter().enumerate() {
-            match self.prepare_route(proposal, &read_cwd, &scope) {
+            match self.prepare_route(proposal, &read_cwd, &scope, committed_since) {
                 Ok(route) => prepared.push(route),
                 Err(reason) => rejected.push(LearnRouteRejection { index, reason }),
             }
@@ -551,7 +553,7 @@ impl<'a> ContextIndex<'a> {
     ) -> Result<(), ContextError> {
         let cwd = cwd.as_ref();
         let route = self
-            .prepare_route(proposal, cwd, &["**".to_owned()])
+            .prepare_route(proposal, cwd, &["**".to_owned()], None)
             .map_err(ContextError::Invalid)?;
         routes::save(
             self.store,
@@ -742,12 +744,15 @@ impl<'a> ContextIndex<'a> {
     }
 
     /// Check one proposal against the files a task may read, and hash the
-    /// symbol it names so the route can follow a later rename.
+    /// symbol it names so the route can follow a later rename. With
+    /// `committed_since`, what the checkout lacks is read from the newest commit
+    /// since then: a worker may commit on its branch and switch back to `main`.
     fn prepare_route(
         &self,
         proposal: &LearnRouteProposal,
         read_cwd: &Path,
         scope: &[String],
+        committed_since: Option<&str>,
     ) -> Result<PreparedRoute, String> {
         let aliases = routes::aliases(&proposal.hints);
         let phrases = routes::phrases(&proposal.hints);
@@ -762,39 +767,90 @@ impl<'a> ContextIndex<'a> {
         if !scope_covers_path(scope, read_cwd, &relative) {
             return Err(format!("{relative} is outside this task's scope"));
         }
-        if !walk::is_indexable(&relative) {
-            return Err(unindexed_reason(&relative));
-        }
-        let unreadable = || format!("{relative} is missing, oversized, or not indexable");
-        let source = fs::read_to_string(read_cwd.join(&relative)).map_err(|_| unreadable())?;
-        let Some(symbol) = proposal
+        let symbol = proposal
             .symbol
             .as_deref()
             .map(str::trim)
-            .filter(|symbol| !symbol.is_empty())
-        else {
-            return Ok(PreparedRoute {
-                aliases,
-                phrases,
+            .filter(|symbol| !symbol.is_empty());
+        if !walk::is_indexable(&relative) {
+            if !walk::is_plain_text(&relative) {
+                return Err(unindexed_reason(&relative));
+            }
+            if symbol.is_some() {
+                return Err(format!(
+                    "{relative} can be saved only as a whole file; leave out the symbol"
+                ));
+            }
+        }
+        let route = |source: &str| match symbol {
+            None => Ok(PreparedRoute {
+                aliases: aliases.clone(),
+                phrases: phrases.clone(),
                 digest: digest_of(source.as_bytes()),
-                path: relative,
+                path: relative.clone(),
                 symbol: String::new(),
-            });
+            }),
+            Some(symbol) => {
+                let extracted = extract_symbols(&relative, source)
+                    .ok_or_else(|| format!("{relative} is not indexable"))?;
+                let found = extracted
+                    .symbols
+                    .iter()
+                    .find(|candidate| candidate.name == symbol)
+                    .ok_or_else(|| format!("symbol {symbol} is not present in {relative}"))?;
+                Ok(PreparedRoute {
+                    aliases: aliases.clone(),
+                    phrases: phrases.clone(),
+                    digest: symbol_digest(source, &found.name, found.line, found.end_line),
+                    path: relative.clone(),
+                    symbol: symbol.to_owned(),
+                })
+            }
         };
-        let extracted = extract_symbols(&relative, &source).ok_or_else(unreadable)?;
-        let found = extracted
-            .symbols
-            .iter()
-            .find(|candidate| candidate.name == symbol)
-            .ok_or_else(|| format!("symbol {symbol} is not present in {relative}"))?;
-        Ok(PreparedRoute {
-            aliases,
-            phrases,
-            digest: symbol_digest(&source, &found.name, found.line, found.end_line),
-            path: relative,
-            symbol: symbol.to_owned(),
-        })
+        let checked = match fs::read_to_string(read_cwd.join(&relative)) {
+            Ok(source) => route(&source),
+            Err(_) => Err(format!(
+                "{relative} is missing, oversized, or not indexable"
+            )),
+        };
+        if checked.is_ok() {
+            return checked;
+        }
+        match committed_since.and_then(|since| committed_source(read_cwd, &relative, since)) {
+            Some(source) => route(&source),
+            None => checked,
+        }
     }
+}
+
+/// `path` as the newest commit since `since` holds it, on any ref.
+fn committed_source(cwd: &Path, path: &str, since: &str) -> Option<String> {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .current_dir(cwd)
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+    };
+    let since = format!("--since={since}");
+    let commit = git(&[
+        "log",
+        "--all",
+        "--topo-order",
+        "--diff-filter=d",
+        "-1",
+        "--format=%H",
+        &since,
+        "--",
+        path,
+    ])?;
+    let commit = commit.trim();
+    if commit.is_empty() {
+        return None;
+    }
+    git(&["show", &format!("{commit}:./{path}")])
 }
 
 /// A folder as the index keys it: `/repo/` and `/repo` are one project.
