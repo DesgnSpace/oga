@@ -176,3 +176,69 @@ fn watch_reports_a_task_that_ended_while_the_event_socket_said_nothing() {
     );
     assert_eq!(output.status.code(), Some(0));
 }
+
+const SECOND_ID: &str = "134c73ce-0000-4000-8000-000000000000";
+
+fn park_in_needs_input(store: &Store) {
+    store
+        .transaction(|tx| {
+            tx.execute(
+                "UPDATE tasks SET state='needs_input',question='Which branch?',updated_at='2026-01-01T00:01:00.000Z' WHERE id=?",
+                [TASK_ID],
+            )?;
+            Ok(())
+        })
+        .expect("task parks");
+}
+
+/// The second task waits on the first, so it cannot end until the first is
+/// answered. The watch must still wake its caller.
+#[test]
+fn watch_exits_when_one_task_needs_input_while_another_still_waits_on_it() {
+    let home = TempDir::new().expect("temporary home");
+    let store = seed_running_task(&home.path().join("oga.db"));
+    let mut waiting = store
+        .repositories()
+        .tasks()
+        .get(TASK_ID)
+        .expect("read")
+        .expect("task");
+    waiting.id = SECOND_ID.into();
+    waiting.state = TaskState::Queued;
+    store
+        .repositories()
+        .tasks()
+        .insert(&waiting)
+        .expect("second task");
+    let socket = home.path().join("e.sock");
+    let hung_up = socket_that_hangs_up(&socket);
+
+    let parker = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(1_500));
+        park_in_needs_input(&store);
+        store
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_oga-cli"))
+        .args(["watch", TASK_ID, SECOND_ID, "--timeout", "20s"])
+        .env("HOME", home.path())
+        .env("OGA_DB", home.path().join("oga.db"))
+        .env("OGA_SOCK", &socket)
+        .env_remove("OGA_TASK_ID")
+        .output()
+        .expect("oga ran");
+    hung_up.join().expect("socket thread");
+    let _store = parker.join().expect("parker thread");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(TASK_ID) && stdout.contains("Which branch?"),
+        "watch should name the task and its question, got {stdout:?}"
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(3),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

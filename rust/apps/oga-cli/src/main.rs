@@ -47,6 +47,10 @@ use tokio::{
 const DEFAULT_PORT: u16 = 7331;
 const WAL_CHECKPOINT_INTERVAL: Duration = Duration::from_secs(30);
 const DEFAULT_WATCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// Watch exit code: a watched task asks a question.
+const WATCH_NEEDS_INPUT: i32 = 3;
+/// Watch exit code: a watched task failed or is blocked.
+const WATCH_STOPPED: i32 = 4;
 const MAX_WATCH_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_EVENT_OUTCOME: usize = 200;
 const MAX_EVENT_TITLE: usize = 80;
@@ -763,9 +767,9 @@ Usage: oga <command> [options]
   serve                Run the broker: the background service your coding
                        agents and the Oga app talk to. The app starts it for
                        you, so you rarely type this.
-  watch <task-id>...   Follow a task. Prints one line the moment it asks a
-                       question, fails, or finishes, then exits. Run it with no
-                       id to see its options.
+  watch <task-id>...   Follow tasks. Exits the moment one asks a
+                       question or fails (exit 3 or 4), or when all finish
+                       (exit 0). Run it with no id to see its options.
   tail                 Watch everything the broker records, one line per event.
                        For checking on the service itself; to follow a single
                        task, use watch.
@@ -1710,7 +1714,7 @@ struct WatchArgs {
 }
 
 fn watch_usage() -> String {
-    "usage: oga watch <taskId...> [--timeout 30m] [--all]\n  Blocks until a task asks a question, fails, is cancelled, or completes.\n  Prints JSON lines -- type \"event\" as they stream, type \"settled\" per task. Exit 0 with news, 1 on timeout, 2 on bad input.\n  By default only lifecycle events stream. --all also streams tool, command, file, and error events.".into()
+    "usage: oga watch <taskId...> [--timeout 30m] [--all]\n  Blocks until every task ends, or until one needs you.\n  Exits at once when any task asks a question, fails, or is blocked, even if others still run.\n  Prints JSON lines -- type \"event\" as they stream, type \"settled\" per task.\n  Exit codes: 0 all tasks ended (completed or cancelled), 1 timeout, 2 bad input,\n  3 a task needs input (inspect it, then reply), 4 a task failed or is blocked.\n  By default only lifecycle events stream. --all also streams tool, command, file, and error events.".into()
 }
 
 fn parse_watch_args(args: &[String]) -> CliResult<WatchArgs> {
@@ -1905,7 +1909,11 @@ async fn run_socket_watch(
         if frame.has_more {
             continue;
         }
-        settled += settle_watch_tasks(&frame.tasks, &mut pending);
+        let ended = settle_watch_tasks(&frame.tasks, &mut pending);
+        settled += ended.len();
+        if let Some(code) = attention_code(&ended) {
+            return Ok(SocketWatchResult::Complete(code));
+        }
         if pending.is_empty() {
             return Ok(SocketWatchResult::Complete(0));
         }
@@ -1994,7 +2002,12 @@ async fn run_database_watch(
         }
         if events.is_empty() {
             let tasks = load_watch_tasks(&store, &pending)?;
-            settled += settle_watch_tasks(&tasks, &mut pending);
+            let ended = settle_watch_tasks(&tasks, &mut pending);
+            settled += ended.len();
+            if let Some(code) = attention_code(&ended) {
+                let _ = store.close();
+                return Ok(code);
+            }
             if pending.is_empty() {
                 break;
             }
@@ -2005,7 +2018,12 @@ async fn run_database_watch(
     // the record once more before calling the wait a timeout.
     if !pending.is_empty() {
         let tasks = load_watch_tasks(&store, &pending)?;
-        settled += settle_watch_tasks(&tasks, &mut pending);
+        let ended = settle_watch_tasks(&tasks, &mut pending);
+        settled += ended.len();
+        if let Some(code) = attention_code(&ended) {
+            let _ = store.close();
+            return Ok(code);
+        }
     }
     let _ = store.close();
     Ok(if settled > 0 { 0 } else { 1 })
@@ -2059,17 +2077,34 @@ fn stream_event_allowed(kind: EventKind, minor: bool, all: bool) -> bool {
         }
 }
 
-fn settle_watch_tasks(tasks: &[BatchTask], pending: &mut HashSet<String>) -> usize {
-    let mut settled = 0;
+/// Prints each watched task that has ended and returns the states it saw.
+fn settle_watch_tasks(tasks: &[BatchTask], pending: &mut HashSet<String>) -> Vec<TaskState> {
+    let mut ended = Vec::new();
     for task in tasks {
         if !pending.contains(&task.id) || !task.state.settled() {
             continue;
         }
         pending.remove(&task.id);
-        settled += 1;
+        ended.push(task.state);
         println!("{}", watch_line(task));
     }
-    settled
+    ended
+}
+
+/// Exit code for a watch that must wake its caller before every task ends:
+/// `WATCH_NEEDS_INPUT` when a task asks a question, `WATCH_STOPPED` when one
+/// fails or is blocked. A question wins when both appear.
+fn attention_code(ended: &[TaskState]) -> Option<i32> {
+    if ended.contains(&TaskState::NeedsInput) {
+        Some(WATCH_NEEDS_INPUT)
+    } else if ended
+        .iter()
+        .any(|state| matches!(state, TaskState::Failed | TaskState::Blocked))
+    {
+        Some(WATCH_STOPPED)
+    } else {
+        None
+    }
 }
 
 fn watch_line(task: &BatchTask) -> String {
@@ -4711,7 +4746,7 @@ mod tests {
         };
         let mut pending = HashSet::from([String::from("task-a")]);
 
-        assert_eq!(settle_watch_tasks(&[task], &mut pending), 0);
+        assert!(settle_watch_tasks(&[task], &mut pending).is_empty());
         assert!(pending.contains("task-a"));
     }
 }

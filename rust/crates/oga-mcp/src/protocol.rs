@@ -9,7 +9,7 @@ pub const EARLIEST_PROTOCOL_VERSION: &str = "2025-06-18";
 
 const MCP_INSTRUCTIONS: &str = concat!(
     "Oga runs agent work on external provider accounts. The loop: `query` locates code in a project, `tasks` finds work already delegated so a second task is not opened on it, `delegate` starts new work, `inspect` reads what a task produced.\n",
-    "Nothing waits for a task to finish: `oga watch <taskId>` prints a line when one settles, then `inspect` reads it.\n",
+    "Nothing waits for a task to finish: `oga watch <taskId>...` exits when any task needs input or fails (exit 3: needs input; then `inspect` and `reply`), or when all end (exit 0).\n",
     "By state: `reply` answers needs_input, `steer` redirects a running task, `edit` changes one not yet started or requeues a cancelled one, `resume` continues a stopped one, `handoff` moves one to another model or account, `cancel` stops it, `archive` hides it. Every task response carries `next`: the calls that fit its state.\n",
     "Delegation sends the prompt, the directory's memories, and whatever the worker reads on disk to an external provider account. Confirm that destination and data scope with the user before the first delegate in a project, and when a task would widen it.",
 );

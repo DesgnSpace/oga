@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `oga watch` now stops as soon as any task you watch asks a question, fails, or is blocked, and names that task. Before, it kept running while a task waiting on the stuck one could never end. It exits with code 3 when a task needs input and 4 when one failed or is blocked.
 - A task moved to another model now names that model on its commits. A task that waits after it already ran picks up where it stopped, with your replies and instructions, instead of starting over from its first request. Starting a scheduled resume early now runs the instruction you gave it.
 - When a worker's account runs out of usage partway through, the task now waits and tries again instead of failing. If the account doesn't say when usage comes back, the task shows that the time is a guess and waits longer after each try that still hits the limit.
 - Moving a task to another worker now gives the new worker your request plus every reply and instruction you sent after it, in order. Before, it could miss your latest instruction.
