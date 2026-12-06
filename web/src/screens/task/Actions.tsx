@@ -18,7 +18,7 @@ import type {
 } from "@/bridge/types";
 import { MenuPanel, type MenuAction } from "@/components/menu/Menu";
 import { Modal } from "@/components/primitives/Modal";
-import { ArchiveIcon, CancelIcon, CheckIcon, ChevronIcon, RestoreIcon } from "@/ui/icons";
+import { ICON_SIZE, ArchiveIcon, CancelIcon, CheckIcon, ChevronIcon, RestoreIcon } from "@/ui/icons";
 import type { ActivitySubagent } from "@/domain/activity";
 import { MarkdownContent } from "@/domain/markdown";
 import type { TodoProgress } from "@/domain/trace";
@@ -654,7 +654,7 @@ export function TaskHeaderActions({
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen((value) => !value)}
         >
-          <ChevronIcon size={12} className="task-action-menu-chevron" />
+          <ChevronIcon size={ICON_SIZE.small} className="task-action-menu-chevron" />
         </button>
       </div>
       {menuOpen && globalThis.document !== undefined &&
@@ -739,7 +739,7 @@ function TaskDetailsView({ task, events, onBack }: { task: Task; events: TaskEve
   return (
     <div className="menu-panel task-menu-details-panel" role="menu">
       <button ref={backRef} type="button" role="menuitem" className="menu-item task-menu-back" onClick={onBack}>
-        <ChevronIcon size={12} className="task-menu-back-icon" />
+        <ChevronIcon size={ICON_SIZE.small} className="task-menu-back-icon" />
         <span className="menu-item-label">Details</span>
       </button>
       <div className="task-menu-details">

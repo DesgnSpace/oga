@@ -3,7 +3,7 @@ import { broker } from "@/bridge/client";
 import type { Task, TaskEventView, TaskTransportReason, TaskTransportView } from "@/bridge/types";
 import { copyText, shortId } from "@/lib/identifiers";
 import { toast } from "@/state/toast";
-import { CheckIcon, CopyIcon } from "@/ui/icons";
+import { ICON_SIZE, CheckIcon, CopyIcon } from "@/ui/icons";
 import { contextUsage } from "./contextUsage";
 
 const COPIED_FLASH_MS = 1_500;
@@ -54,7 +54,7 @@ function CopyableDetail({
       {showLabel && <span className="task-metadata-label">{label}</span>}
       <span className="task-metadata-value">{displayedValue}</span>
       <span className="task-metadata-copy" aria-hidden="true">
-        {copied ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
+        {copied ? <CheckIcon size={ICON_SIZE.mark} /> : <CopyIcon size={ICON_SIZE.mark} />}
       </span>
     </button>
   );

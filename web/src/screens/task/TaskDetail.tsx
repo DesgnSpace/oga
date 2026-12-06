@@ -14,7 +14,7 @@ import { absoluteTime } from "@/ui/time";
 import { copyText } from "@/lib/identifiers";
 import { projectName } from "@/state/sidebar-projection";
 import { toast } from "@/state/toast";
-import { WorktreeIcon } from "@/ui/icons";
+import { ICON_SIZE, WorktreeIcon } from "@/ui/icons";
 import { watchTaskDetail, type TaskDetailState } from "@/state/taskDetail";
 import { taskOutcomeKey, taskOutcomeViews } from "@/state/task-outcome-views";
 import type { TaskTitleBarInfo } from "@/shell/TitleBar";
@@ -159,7 +159,7 @@ function WorktreeChip({ worktree, label }: { worktree: NonNullable<NonNullable<T
       title={`${worktree.path}\nClick to copy`}
       onClick={() => void copyWorktreePath(worktree.path)}
     >
-      <WorktreeIcon size={12} />
+      <WorktreeIcon size={ICON_SIZE.small} />
       <span className="task-detail-model">{label ?? worktree.branch}</span>
     </button>
   );

@@ -120,6 +120,19 @@ navigation rows, file rows, and image previews keep their content-driven
 heights. On coarse pointers, text buttons and selects use 8px block padding
 and compact controls grow to `--control-height`, so touch targets stay large.
 
+## Icons
+
+Icon sizes come from `ICON_SIZE` in `web/src/ui/icons.tsx`. Pass a step, never a raw number.
+
+| Step | Size | Use |
+| --- | --- | --- |
+| `regular` | 20px | Default: toolbar and icon buttons, nav rows, menu items, toasts |
+| `medium` | 16px | Close buttons in small controls, chevrons in cards, turn markers |
+| `small` | 14px | Menu chevrons, composer tray marks, inline chips |
+| `mark` | 12px | A glyph inside a small box or beside small text |
+
+The task status dot is `--task-dot-size` (10px).
+
 ## Layout
 
 ### Settings rail

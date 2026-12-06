@@ -6,6 +6,7 @@ import {
   ToastInfoIcon,
   ToastPendingIcon,
   ToastSuccessIcon,
+  ICON_SIZE,
 } from "@/ui/icons";
 
 const EMPTY_TOASTS: ToastRecord[] = [];
@@ -85,7 +86,7 @@ function ToastCard({ record, onClose }: { record: ToastRecord; onClose: () => vo
         {record.action ? <button className="toast-action" type="button" onClick={record.action.onClick}>{record.action.label}</button> : null}
       </div>
       <button className="toast-close" type="button" aria-label="Dismiss notification" onClick={onClose}>
-        <CloseIcon size={14} />
+        <CloseIcon size={ICON_SIZE.medium} />
       </button>
     </article>
   );
