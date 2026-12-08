@@ -92,7 +92,7 @@
     "source": "claude",
     "type": "agent.tool_call",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Task",
     "presentation": {
@@ -117,7 +117,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Survey rust/crates directory",
     "presentation": {
@@ -143,7 +143,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Survey rust/crates directory",
     "presentation": {
@@ -169,7 +169,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Survey rust/crates directory",
     "presentation": {
@@ -195,7 +195,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Survey rust/crates directory",
     "presentation": {
@@ -221,7 +221,7 @@
     "source": "claude",
     "type": "agent.tool_call",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Task",
     "presentation": {
@@ -246,7 +246,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Survey web activity domain files",
     "presentation": {
@@ -272,7 +272,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Survey web activity domain files",
     "presentation": {
@@ -298,7 +298,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Survey web activity domain files",
     "presentation": {
@@ -324,7 +324,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Survey web activity domain files",
     "presentation": {
@@ -350,7 +350,7 @@
     "source": "claude",
     "type": "agent.tool_call",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Task",
     "presentation": {
@@ -404,7 +404,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Read CHANGELOG unreleased section",
     "presentation": {
@@ -430,7 +430,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Read CHANGELOG unreleased section",
     "presentation": {
@@ -456,7 +456,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Read CHANGELOG unreleased section",
     "presentation": {
@@ -482,7 +482,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Read CHANGELOG unreleased section",
     "presentation": {
@@ -994,7 +994,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Survey web activity domain files",
     "presentation": {
@@ -1021,7 +1021,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "completed",
     "title": "Subagent",
     "detail": "Survey web activity domain files",
     "presentation": {
@@ -1048,7 +1048,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Read CHANGELOG unreleased section",
     "presentation": {
@@ -1075,7 +1075,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "completed",
     "title": "Subagent",
     "detail": "Read CHANGELOG unreleased section",
     "presentation": {
@@ -1102,7 +1102,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "Survey rust/crates directory",
     "presentation": {
@@ -1129,7 +1129,7 @@
     "source": "claude",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "completed",
     "title": "Subagent",
     "detail": "Survey rust/crates directory",
     "presentation": {

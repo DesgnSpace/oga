@@ -90,13 +90,8 @@
     "phase": "failed",
     "title": "Error",
     "detail": "Skill descriptions were shortened to fit the skills context budget. Codex can still see every skill, but some descriptions are shorter. Disable unused skills or plugins to leave more room for the rest.",
-    "verb": "Failed",
-    "target": "Skill descriptions were shortened to fit the skills context ",
     "rawText": "{\n  \"item\": {\n    \"id\": \"item_0\",\n    \"message\": \"Skill descriptions were shortened to fit the skills context budget. Codex can still see every skill, but some descriptions are shorter. Disable unused skills or plugins to leave more room for the rest.\",\n    \"type\": \"error\"\n  },\n  \"type\": \"item.completed\"\n}",
-    "createdAt": "2026-09-24T19:15:10.558Z",
-    "actionId": "item_0",
-    "sourceId": "item_0",
-    "complete": true
+    "createdAt": "2026-09-24T19:15:10.558Z"
   },
   {
     "id": 499688,

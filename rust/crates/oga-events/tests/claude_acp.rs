@@ -1,12 +1,21 @@
 use std::{fs, path::PathBuf};
 
-use oga_domain::{Provider, TaskEvent, TaskEventView};
+use oga_domain::{EventKind, EventPhase, Provider, SubagentRole, TaskEvent, TaskEventView};
 
 /// A real Claude run over ACP, trimmed to two shell calls that open titled
 /// only "Terminal" and receive their command in a later update.
-fn views() -> Vec<TaskEventView> {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude-acp/events.jsonl");
+const TERMINAL: (&str, &str) = ("events.jsonl", "claude-acp-terminal.json");
+
+/// Real Claude calls over ACP, one of each kind: a read, a web search, a
+/// command, an edit, a new file, and a background subagent with a command of
+/// its own. Each opens with no input and receives it in later updates that do
+/// not repeat the call's kind.
+const CALLS: (&str, &str) = ("calls.jsonl", "claude-acp-calls.json");
+
+fn views(recording: &str) -> Vec<TaskEventView> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/claude-acp")
+        .join(recording);
     let events = fs::read_to_string(path)
         .unwrap()
         .lines()
@@ -20,7 +29,7 @@ fn views() -> Vec<TaskEventView> {
 
 #[test]
 fn a_finished_command_keeps_the_command_its_update_brought() {
-    let views = views();
+    let views = views(TERMINAL.0);
     let call: Vec<_> = views
         .iter()
         .filter(|view| {
@@ -45,13 +54,38 @@ fn a_finished_command_keeps_the_command_its_update_brought() {
     );
 }
 
+#[test]
+fn a_background_subagent_is_a_launch_that_has_not_reported() {
+    let views = views(CALLS.0);
+    let launch: Vec<_> = views
+        .iter()
+        .filter(|view| view.action_id.as_deref() == Some("toolu_01ECzHqAKwbzoRxHu14bJcZB"))
+        .collect();
+    let last = launch.last().unwrap();
+    assert_eq!(last.kind, EventKind::Tool);
+    assert_eq!(last.phase, EventPhase::Completed);
+    let [link] = last.subagents.as_slice() else {
+        panic!("one launch, not {:?}", last.subagents);
+    };
+    assert_eq!(link.role, SubagentRole::Launch);
+    assert_eq!(link.label.as_deref(), Some("Review group A components"));
+    // Claude's note that the subagent started is not the subagent's answer.
+    assert_eq!(link.report, None);
+}
+
 /// Rewrites the rows the web tests read: `cargo test -p oga-events --test
 /// claude_acp -- --ignored`.
 #[test]
-#[ignore = "rewrites web/src/domain/activity/fixtures/claude-acp-terminal.json"]
-fn refresh_the_web_fixture() {
-    let json = format!("{}\n", serde_json::to_string_pretty(&views()).unwrap());
-    let output = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../web/src/domain/activity/fixtures/claude-acp-terminal.json");
-    fs::write(output, json).unwrap();
+#[ignore = "rewrites web/src/domain/activity/fixtures/claude-acp-*.json"]
+fn refresh_the_web_fixtures() {
+    for (recording, rows) in [TERMINAL, CALLS] {
+        let json = format!(
+            "{}\n",
+            serde_json::to_string_pretty(&views(recording)).unwrap()
+        );
+        let output = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../web/src/domain/activity/fixtures")
+            .join(rows);
+        fs::write(output, json).unwrap();
+    }
 }

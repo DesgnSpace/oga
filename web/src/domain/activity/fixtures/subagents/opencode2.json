@@ -375,12 +375,12 @@
     "kind": "tool",
     "phase": "started",
     "title": "Search",
-    "detail": "Survey activity domain: glob",
+    "detail": "**/* in /Users/malico/desgn/oga/web/src/domain/activity",
     "verb": "Searching",
-    "target": "Survey activity domain: glob",
+    "target": "**/* in /Users/malico/desgn/oga/web/src/domain/activity",
     "presentation": {
       "type": "tool",
-      "text": "Survey activity domain: glob"
+      "text": "**/* in /Users/malico/desgn/oga/web/src/domain/activity"
     },
     "rawText": "{\n  \"_meta\": {\n    \"opencode/child-session\": {\n      \"depth\": 1,\n      \"id\": \"ses_f2b27e62bffe18XahzfwlhhYJl\",\n      \"parentID\": \"ses_f2b2811beffe5xD4vHblTuOkPr\",\n      \"title\": \"Survey activity domain\"\n    }\n  },\n  \"kind\": \"search\",\n  \"locations\": [\n    {\n      \"path\": \"/Users/malico/desgn/oga/web/src/domain/activity\"\n    }\n  ],\n  \"rawInput\": {\n    \"hidden\": true,\n    \"limit\": 100,\n    \"path\": \"/Users/malico/desgn/oga/web/src/domain/activity\",\n    \"pattern\": \"**/*\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"in_progress\",\n  \"title\": \"Survey activity domain: glob\",\n  \"toolCallId\": \"ses_f2b27e62bffe18XahzfwlhhYJl:call_function_38657qr3fd1w_1\"\n}",
     "createdAt": "2026-09-24T19:15:32.950Z",
@@ -403,13 +403,13 @@
     "kind": "tool",
     "phase": "completed",
     "title": "Search",
-    "detail": "Survey activity domain: glob",
+    "detail": "**/* in /Users/malico/desgn/oga/web/src/domain/activity",
     "verb": "Searched",
-    "target": "Survey activity domain: glob",
+    "target": "**/* in /Users/malico/desgn/oga/web/src/domain/activity",
     "result": "/Users/malico/desgn/oga/web/src/domain/activity/index.ts\n/Users/malico/desgn/oga/web/src/domain/activity/fixtures/claude",
     "presentation": {
       "type": "tool",
-      "text": "Survey activity domain: glob",
+      "text": "**/* in /Users/malico/desgn/oga/web/src/domain/activity",
       "outcome": "/Users/malico/desgn/oga/web/src/domain/activity/index.ts\n/Users/malico/desgn/oga/web/src/domain/activity/fixtures/claude"
     },
     "rawText": "{\n  \"_meta\": {\n    \"opencode/child-session\": {\n      \"depth\": 1,\n      \"id\": \"ses_f2b27e62bffe18XahzfwlhhYJl\",\n      \"parentID\": \"ses_f2b2811beffe5xD4vHblTuOkPr\",\n      \"title\": \"Survey activity domain\"\n    }\n  },\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"/Users/malico/desgn/oga/web/src/domain/activity/index.ts\\n/Users/malico/desgn/oga/web/src/domain/activity/fixtures/claude-acp-resumed.json\\n/Users/malico/desgn/oga/web/src/domain/activity/fixtures/probe-rows.json\\n/Users/malico/desgn/oga/web/src/domain/activity/fixtures/antigravity-acp-probe.json\\n/Users/malico/desgn/oga/web/src/domain/activity/fixtures/antigravity-run.jsonl\\n/Users/malico/desgn/oga/web/src/domain/activity/acp.test.ts\\n/Users/malico/desgn/oga/web/src/domain/activity/index.test.ts\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": {\n    \"metadata\": {\n      \"count\": 7,\n      \"truncated\": false\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"ses_f2b27e62bffe18XahzfwlhhYJl:call_function_38657qr3fd1w_1\"\n}",
@@ -3043,12 +3043,12 @@
     "kind": "tool",
     "phase": "started",
     "title": "Search",
-    "detail": "Survey activity domain: grep",
+    "detail": "^export\\s+(?:async\\s+)?(?:const|function|class|interface|type|enum)\\b|^export\\s*\\{ in /Users/malico/desgn/oga/web/src/domain/activity",
     "verb": "Searching",
-    "target": "Survey activity domain: grep",
+    "target": "^export\\s+(?:async\\s+)?(?:const|function|class|interface|type|enum)\\b|^export\\s*\\{ in /Users/malico/desgn/oga/web/src/domain/activity",
     "presentation": {
       "type": "tool",
-      "text": "Survey activity domain: grep"
+      "text": "^export\\s+(?:async\\s+)?(?:const|function|class|interface|type|enum)\\b|^export\\s*\\{ in /Users/malico/desgn/oga/web/src/domain/activity"
     },
     "rawText": "{\n  \"_meta\": {\n    \"opencode/child-session\": {\n      \"depth\": 1,\n      \"id\": \"ses_f2b27e62bffe18XahzfwlhhYJl\",\n      \"parentID\": \"ses_f2b2811beffe5xD4vHblTuOkPr\",\n      \"title\": \"Survey activity domain\"\n    }\n  },\n  \"kind\": \"search\",\n  \"locations\": [\n    {\n      \"path\": \"/Users/malico/desgn/oga/web/src/domain/activity\"\n    }\n  ],\n  \"rawInput\": {\n    \"caseSensitive\": true,\n    \"include\": \"index.ts\",\n    \"limit\": 200,\n    \"literal\": false,\n    \"path\": \"/Users/malico/desgn/oga/web/src/domain/activity\",\n    \"pattern\": \"^export\\\\s+(?:async\\\\s+)?(?:const|function|class|interface|type|enum)\\\\b|^export\\\\s*\\\\{\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"in_progress\",\n  \"title\": \"Survey activity domain: grep\",\n  \"toolCallId\": \"ses_f2b27e62bffe18XahzfwlhhYJl:call_function_8zhfxrh6jdle_1\"\n}",
     "createdAt": "2026-09-24T19:15:43.338Z",
@@ -3099,12 +3099,12 @@
     "kind": "tool",
     "phase": "started",
     "title": "Search",
-    "detail": "Survey activity domain: grep",
+    "detail": "^export\\s+ in /Users/malico/desgn/oga/web/src/domain/activity",
     "verb": "Searching",
-    "target": "Survey activity domain: grep",
+    "target": "^export\\s+ in /Users/malico/desgn/oga/web/src/domain/activity",
     "presentation": {
       "type": "tool",
-      "text": "Survey activity domain: grep"
+      "text": "^export\\s+ in /Users/malico/desgn/oga/web/src/domain/activity"
     },
     "rawText": "{\n  \"_meta\": {\n    \"opencode/child-session\": {\n      \"depth\": 1,\n      \"id\": \"ses_f2b27e62bffe18XahzfwlhhYJl\",\n      \"parentID\": \"ses_f2b2811beffe5xD4vHblTuOkPr\",\n      \"title\": \"Survey activity domain\"\n    }\n  },\n  \"kind\": \"search\",\n  \"locations\": [\n    {\n      \"path\": \"/Users/malico/desgn/oga/web/src/domain/activity\"\n    }\n  ],\n  \"rawInput\": {\n    \"caseSensitive\": true,\n    \"include\": \"*.ts\",\n    \"limit\": 200,\n    \"literal\": false,\n    \"path\": \"/Users/malico/desgn/oga/web/src/domain/activity\",\n    \"pattern\": \"^export\\\\s+\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"in_progress\",\n  \"title\": \"Survey activity domain: grep\",\n  \"toolCallId\": \"ses_f2b27e62bffe18XahzfwlhhYJl:call_function_8zhfxrh6jdle_3\"\n}",
     "createdAt": "2026-09-24T19:15:43.340Z",
@@ -3157,13 +3157,13 @@
     "kind": "tool",
     "phase": "completed",
     "title": "Search",
-    "detail": "Survey activity domain: grep",
+    "detail": "^export\\s+(?:async\\s+)?(?:const|function|class|interface|type|enum)\\b|^export\\s*\\{ in /Users/malico/desgn/oga/web/src/domain/activity",
     "verb": "Searched",
-    "target": "Survey activity domain: grep",
+    "target": "^export\\s+(?:async\\s+)?(?:const|function|class|interface|type|enum)\\b|^export\\s*\\{ in /Users/malico/desgn/oga/web/src/domain/activity",
     "result": "Found 29 matches\n/Users/malico/desgn/oga/web/src/domain/activity/index.ts:\n  Line 20: export interface ActivityCompositi",
     "presentation": {
       "type": "tool",
-      "text": "Survey activity domain: grep",
+      "text": "^export\\s+(?:async\\s+)?(?:const|function|class|interface|type|enum)\\b|^export\\s*\\{ in /Users/malico/desgn/oga/web/src/domain/activity",
       "outcome": "Found 29 matches\n/Users/malico/desgn/oga/web/src/domain/activity/index.ts:\n  Line 20: export interface ActivityCompositi"
     },
     "rawText": "{\n  \"_meta\": {\n    \"opencode/child-session\": {\n      \"depth\": 1,\n      \"id\": \"ses_f2b27e62bffe18XahzfwlhhYJl\",\n      \"parentID\": \"ses_f2b2811beffe5xD4vHblTuOkPr\",\n      \"title\": \"Survey activity domain\"\n    }\n  },\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"Found 29 matches\\n/Users/malico/desgn/oga/web/src/domain/activity/index.ts:\\n  Line 20: export interface ActivityComposition {\\n\\n  Line 25: export interface ActivityEnding {\\n\\n  Line 35: export interface ReasoningPulse {\\n\\n  Line 48: export type ActivityStatus = \\\"running\\\" | \\\"needs_input\\\" | \\\"failed\\\" | \\\"interrupted\\\" | \\\"done\\\";\\n\\n  Line 51: export type ActivityBlock =\\n\\n  Line 57: export interface ActivityTurn {\\n\\n  Line 73: export interface ActivitySegment {\\n\\n  Line 81: export type ActivityNode =\\n\\n  Line 89: export interface ActivityCall {\\n\\n  Line 105: export interface ActivitySubagent {\\n\\n  Line 146: export function compositionCalls(blocks: ActivityBlock[]): ActivityCall[] {\\n\\n  Line 151: export function nodesCallCount(nodes: ActivityNode[]): number {\\n\\n  Line 160: export function nodesDurationMs(nodes: ActivityNode[]): number | undefined {\\n\\n  Line 165: export function turnDurationMs(turn: ActivityTurn): number | undefined {\\n\\n  Line 169: export function callDurationMs(call: ActivityCall): number | undefined {\\n\\n  Line 181: export type HandoffBriefTier = \\\"verbatim\\\" | \\\"digest\\\";\\n\\n  Line 183: export interface HandoffBoundary {\\n\\n  Line 190: export interface HandoffRun {\\n\\n  Line 195: export interface Hop {\\n\\n  Line 234: export const ActivityStory = {\\n\\n  Line 249: export class ActivityStoryProjection {\\n\\n  Line 662: export const SUBAGENT_STARTED_TITLE = \\\"Subagent started\\\";\\n\\n  Line 663: export const SUBAGENT_FINISHED_TITLE = \\\"Subagent finished\\\";\\n\\n  Line 777: export const ACTIVITY_SKIPPED_TITLE = \\\"Some activity was not recorded\\\";\\n\\n  Line 779: export const REASONING_TITLE = \\\"Thinking\\\";\\n\\n  Line 847: export function compositionHasThinking(composition: ActivityComposition): boolean {\\n\\n  Line 942: export function withoutDuplicateHookCalls(events: TaskEventView[]): TaskEventView[] {\\n\\n  Line 963: export function normalizeAntigravityEvents(events: TaskEventView[]): TaskEventView[] {\\n\\n  Line 1495: export function deriveTurnIds(events: TaskEventView[]): TaskEventView[] {\\n\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": {\n    \"metadata\": {\n      \"matches\": 29,\n      \"truncated\": false\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"ses_f2b27e62bffe18XahzfwlhhYJl:call_function_8zhfxrh6jdle_1\"\n}",
@@ -3187,13 +3187,13 @@
     "kind": "tool",
     "phase": "completed",
     "title": "Search",
-    "detail": "Survey activity domain: grep",
+    "detail": "^export\\s+ in /Users/malico/desgn/oga/web/src/domain/activity",
     "verb": "Searched",
-    "target": "Survey activity domain: grep",
+    "target": "^export\\s+ in /Users/malico/desgn/oga/web/src/domain/activity",
     "result": "Found 29 matches\n/Users/malico/desgn/oga/web/src/domain/activity/index.ts:\n  Line 20: export interface ActivityCompositi",
     "presentation": {
       "type": "tool",
-      "text": "Survey activity domain: grep",
+      "text": "^export\\s+ in /Users/malico/desgn/oga/web/src/domain/activity",
       "outcome": "Found 29 matches\n/Users/malico/desgn/oga/web/src/domain/activity/index.ts:\n  Line 20: export interface ActivityCompositi"
     },
     "rawText": "{\n  \"_meta\": {\n    \"opencode/child-session\": {\n      \"depth\": 1,\n      \"id\": \"ses_f2b27e62bffe18XahzfwlhhYJl\",\n      \"parentID\": \"ses_f2b2811beffe5xD4vHblTuOkPr\",\n      \"title\": \"Survey activity domain\"\n    }\n  },\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"Found 29 matches\\n/Users/malico/desgn/oga/web/src/domain/activity/index.ts:\\n  Line 20: export interface ActivityComposition {\\n\\n  Line 25: export interface ActivityEnding {\\n\\n  Line 35: export interface ReasoningPulse {\\n\\n  Line 48: export type ActivityStatus = \\\"running\\\" | \\\"needs_input\\\" | \\\"failed\\\" | \\\"interrupted\\\" | \\\"done\\\";\\n\\n  Line 51: export type ActivityBlock =\\n\\n  Line 57: export interface ActivityTurn {\\n\\n  Line 73: export interface ActivitySegment {\\n\\n  Line 81: export type ActivityNode =\\n\\n  Line 89: export interface ActivityCall {\\n\\n  Line 105: export interface ActivitySubagent {\\n\\n  Line 146: export function compositionCalls(blocks: ActivityBlock[]): ActivityCall[] {\\n\\n  Line 151: export function nodesCallCount(nodes: ActivityNode[]): number {\\n\\n  Line 160: export function nodesDurationMs(nodes: ActivityNode[]): number | undefined {\\n\\n  Line 165: export function turnDurationMs(turn: ActivityTurn): number | undefined {\\n\\n  Line 169: export function callDurationMs(call: ActivityCall): number | undefined {\\n\\n  Line 181: export type HandoffBriefTier = \\\"verbatim\\\" | \\\"digest\\\";\\n\\n  Line 183: export interface HandoffBoundary {\\n\\n  Line 190: export interface HandoffRun {\\n\\n  Line 195: export interface Hop {\\n\\n  Line 234: export const ActivityStory = {\\n\\n  Line 249: export class ActivityStoryProjection {\\n\\n  Line 662: export const SUBAGENT_STARTED_TITLE = \\\"Subagent started\\\";\\n\\n  Line 663: export const SUBAGENT_FINISHED_TITLE = \\\"Subagent finished\\\";\\n\\n  Line 777: export const ACTIVITY_SKIPPED_TITLE = \\\"Some activity was not recorded\\\";\\n\\n  Line 779: export const REASONING_TITLE = \\\"Thinking\\\";\\n\\n  Line 847: export function compositionHasThinking(composition: ActivityComposition): boolean {\\n\\n  Line 942: export function withoutDuplicateHookCalls(events: TaskEventView[]): TaskEventView[] {\\n\\n  Line 963: export function normalizeAntigravityEvents(events: TaskEventView[]): TaskEventView[] {\\n\\n  Line 1495: export function deriveTurnIds(events: TaskEventView[]): TaskEventView[] {\\n\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": {\n    \"metadata\": {\n      \"matches\": 29,\n      \"truncated\": false\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"ses_f2b27e62bffe18XahzfwlhhYJl:call_function_8zhfxrh6jdle_3\"\n}",
