@@ -39,6 +39,19 @@ describe("Transcript", () => {
     }
   });
 
+  it("says what a live Claude run is doing, and names the file once opened", async () => {
+    const recording = new URL("../../domain/activity/fixtures/claude-acp-calls.json", import.meta.url);
+    // SAFETY: the fixture is `event_views` output, serialized from `TaskEventView`.
+    const events = (await Bun.file(recording).json()) as TaskEventView[];
+    const edit = events.filter((event) => event.actionId === "toolu_01AnMUMdXTh6dLS7PZdi8QAJ" && event.phase === "started");
+    const composition = ActivityStory.composeWithState(edit, false, undefined);
+    render(<Transcript items={[{ type: "work", segment: { id: 1, composition, cwd: "/repo", live: true, startsExpanded: true } }]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Editing a file…" }));
+
+    expect(screen.getByText("src/components/docs/LiveExample.astro")).toBeTruthy();
+  });
+
   function work(id: number, startsExpanded: boolean): TranscriptItem {
     const event: TaskEventView = {
       id,

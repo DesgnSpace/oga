@@ -7,6 +7,7 @@
 // file it wrote) still gets exactly one row for it.
 
 import type { SubagentLink, TaskEventPresentation, TaskEventView, TaskState } from "@/bridge/types";
+import { fileChangeFromRaw } from "@/domain/changes";
 import {
   ogaCall,
   ogaResultSummary,
@@ -744,15 +745,23 @@ function markInterrupted(nodes: ActivityNode[]): ActivityNode[] {
   });
   return nodes.map((node) => {
     if (node.type === "subagents") {
-      const subagents = node.subagents.map((subagent) => ({
-        ...subagent,
-        status: subagent.status === "running" ? ("interrupted" as const) : subagent.status,
-        nodes: markInterrupted(subagent.nodes),
-      }));
+      const subagents = node.subagents.map((subagent) => {
+        const nodes = markInterrupted(subagent.nodes);
+        const status = subagent.status === "running" ? closedSubagentStatus(subagent, nodes) : subagent.status;
+        return { ...subagent, status, nodes };
+      });
       return { ...node, subagents };
     }
     return node.type === "call" ? { type: "call", call: call(node.call) } : node;
   });
+}
+
+/** Claude never reports a background subagent's end, so calls that all ended are the only sign of it. */
+function closedSubagentStatus(subagent: ActivitySubagent, nodes: ActivityNode[]): ActivityStatus {
+  const accepted = subagent.events.some((event) => event.phase === "completed");
+  const calls = nodes.filter((node) => node.type === "call");
+  const ended = calls.length > 0 && calls.every((node) => node.call.status !== "interrupted");
+  return accepted && ended ? "done" : "interrupted";
 }
 
 // ---------------------------------------------------------------------------
@@ -1483,12 +1492,36 @@ function settleAction(first: TaskEventView, later: TaskEventView): TaskEventView
 /**
  * Whether an update brought the call's diff, output, or result along, or only
  * moved its status: a status-only update must not replace the payload the
- * row expands into.
+ * row expands into. A file change can be sized from input sent earlier, so it
+ * counts only when the update holds the change itself.
  */
 function carriesPayload(update: TaskEventView): boolean {
-  return update.result !== undefined
-    || update.presentation?.change !== undefined
-    || update.presentation?.outcome !== undefined;
+  if (update.result !== undefined || update.presentation?.outcome !== undefined) return true;
+  if (update.presentation?.change === undefined) return false;
+  return update.rawText !== undefined && fileChangeFromRaw(update.rawText) !== undefined;
+}
+
+/**
+ * Claude opens a call before it has the input, titled only "Read File", so the
+ * first update that brings the file or the tool's readable name names the row.
+ */
+function namedAgentCall(first: TaskEventView, later: TaskEventView): TaskEventView {
+  const bringsFile = first.presentation?.path === undefined && later.presentation?.path !== undefined;
+  const bringsName = namedByAgentTitle(first) && !namedByAgentTitle(later) && later.presentation?.text !== undefined;
+  if (!bringsFile && !bringsName) return first;
+  return {
+    ...first,
+    kind: later.kind,
+    title: later.title,
+    verb: later.verb,
+    target: later.target,
+    detail: later.detail,
+    presentation: later.presentation,
+  };
+}
+
+function namedByAgentTitle(event: TaskEventView): boolean {
+  return event.presentation?.type === "tool" && event.presentation.text === event.title;
 }
 
 /** How an ACP call row reads once it finishes, by how it read while running. */
@@ -1502,15 +1535,19 @@ const SETTLED_AGENT_VERBS = new Map([
   ["Using", "Used"],
 ]);
 
+function settledVerb(first: TaskEventView, later: TaskEventView): string | undefined {
+  if (first.title === later.title && later.verb !== undefined) return later.verb;
+  return first.verb && (SETTLED_AGENT_VERBS.get(first.verb) ?? first.verb);
+}
+
 /**
  * An ACP update carries only the fields that changed, so one that does not
  * name the call's kind leaves the call what it already was: it moves the row
  * on and reports how it went, and the kind, file, and input stay.
  */
-function settleAgentCall(first: TaskEventView, later: TaskEventView): TaskEventView {
-  const verb = later.complete === true && first.verb !== undefined
-    ? (SETTLED_AGENT_VERBS.get(first.verb) ?? first.verb)
-    : first.verb;
+function settleAgentCall(opened: TaskEventView, later: TaskEventView): TaskEventView {
+  const first = namedAgentCall(opened, later);
+  const verb = later.complete === true && first.verb !== undefined ? settledVerb(first, later) : first.verb;
   // An update that says nothing about how the call is going leaves it where it
   // was; a call that already finished never goes back to running.
   const settled = first.phase === "completed" || first.phase === "failed";

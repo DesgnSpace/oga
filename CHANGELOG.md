@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- While a Claude worker runs, you can now see which file it is reading or editing and what it is searching for, and open each step to see the file or the changes. Before, these steps only said "Read File" or "Edit".
+- Subagents that a Claude worker starts now show as their own rows with their work under them, instead of being hidden as thinking.
+- The line above a group of steps now says what is happening, like "Editing a file…", instead of "Using a tool…".
 - On a narrow window or at high zoom, the changed files panel now opens over the whole task instead of squeezing the conversation into a thin column. Close it to get back to the conversation.
 - Words with underscores in replies, like `snake_case_name`, now show as written instead of turning part of the word into italics.
 - Icons across the app are a step larger, so they are easier to spot in the sidebar, task list, task page, menus and buttons. Task status dots are larger too.
