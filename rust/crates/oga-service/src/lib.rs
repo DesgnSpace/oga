@@ -25,6 +25,7 @@ pub mod reconcile;
 pub mod reply;
 pub mod resume;
 pub mod schedule;
+mod shell_scope;
 pub mod steer;
 pub mod transport;
 pub mod waiting;

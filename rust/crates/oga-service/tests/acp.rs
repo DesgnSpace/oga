@@ -40,7 +40,13 @@ fn harness(mode: &str) -> Harness {
 }
 
 fn harness_with(mode: &str, agent: &str) -> Harness {
-    let directory = tempfile::tempdir().expect("temporary directory");
+    let directory = if mode == "shell-scope" {
+        let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.oga_tmp");
+        fs::create_dir_all(&temporary).expect("temporary parent directory");
+        tempfile::tempdir_in(temporary).expect("temporary directory")
+    } else {
+        tempfile::tempdir().expect("temporary directory")
+    };
     let cwd = directory.path().join("project");
     let bin = directory.path().join("bin");
     fs::create_dir_all(cwd.join("src")).expect("project");
@@ -1020,6 +1026,279 @@ async fn permission_answers_follow_the_tasks_scope() {
         .map(|event| event.payload["allowed"].as_bool().expect("allowed"))
         .collect();
     assert_eq!(answers, [true, false]);
+}
+
+const FIELD_SCRIPTS_COMMAND: &str = "cd /Users/malico/tinkerbin/design-cm/src/components/cmr; ls phone-number id-number money-amount; cat phone-number/phone-number.js id-number/id-number.js money-amount/money-amount.js; ls ../../lib ../../scripts 2>/dev/null";
+
+fn shell_scope_fixture(harness: &Harness, command: &str, reported: &Path) -> DispatchRequest {
+    let input = serde_json::json!({
+        "command": command,
+        "locations": [{"path": reported}],
+    });
+    DispatchRequest::new("work", input.to_string(), &harness.cwd).scope(src_only())
+}
+
+fn shell_scope_harness() -> Harness {
+    let mut harness = harness("shell-scope");
+    harness.cwd = fs::canonicalize(&harness.cwd).expect("canonical project folder");
+    harness
+}
+
+#[tokio::test]
+async fn shell_scope_follows_cd_before_reading_the_field_scripts() {
+    let harness = shell_scope_harness();
+    fs::create_dir_all(harness.cwd.join("src/components/cmr")).expect("component directory");
+    let command = FIELD_SCRIPTS_COMMAND.replace(
+        "/Users/malico/tinkerbin/design-cm",
+        &harness.cwd.display().to_string(),
+    );
+    let reported = harness.cwd.join("../../lib");
+    let dispatched = harness
+        .dispatcher
+        .dispatch(shell_scope_fixture(&harness, &command, &reported))
+        .await
+        .expect("dispatched");
+    let task = harness.settle(&dispatched.task.id).await;
+    assert_eq!(task.state, TaskState::Completed, "{task:?}");
+    assert!(task.output.contains("step: allow"), "{}", task.output);
+    assert!(
+        !harness
+            .events(&task.id)
+            .iter()
+            .any(|event| event.kind == "permission_asked"),
+        "an in-scope command must not wait on the owner"
+    );
+    assert_eq!(task.scope, src_only(), "checking must not widen scope");
+}
+
+#[tokio::test]
+async fn shell_scope_still_parks_a_cd_that_leaves_the_project() {
+    let harness = shell_scope_harness();
+    let command = "cd ..; cat private.txt";
+    let reported = harness.cwd.join("private.txt");
+    let dispatched = harness
+        .dispatcher
+        .dispatch(shell_scope_fixture(&harness, command, &reported))
+        .await
+        .expect("dispatched");
+    let asked = harness.await_question(&dispatched.task.id).await;
+    assert!(
+        asked
+            .question
+            .as_deref()
+            .is_some_and(|question| question.contains(
+                &harness
+                    .cwd
+                    .parent()
+                    .expect("parent")
+                    .join("private.txt")
+                    .display()
+                    .to_string()
+            )),
+        "{asked:?}"
+    );
+    reply(&harness.dispatcher, ReplyRequest::new(&asked.id, "refuse"))
+        .await
+        .expect("replied");
+    let task = harness.settle(&asked.id).await;
+    assert!(task.output.contains("step: reject"), "{}", task.output);
+    assert_eq!(task.scope, src_only(), "refusal must not widen scope");
+}
+
+#[tokio::test]
+async fn shell_scope_keeps_conditional_directories_and_unknown_shell_syntax_safe() {
+    for (command, reported, allowed) in [
+        (
+            "cd ./src/components/cmr && cat ../../lib",
+            "../../lib",
+            true,
+        ),
+        (
+            "false || cd ./src/components/cmr; cat ../../lib",
+            "../../lib",
+            true,
+        ),
+        (
+            "cd ./src/components/cmr || cd ..; cat ../../lib",
+            "../../lib",
+            true,
+        ),
+        (
+            "cd ./missing || cd ./src/components/cmr; cat ../../lib",
+            "../../lib",
+            true,
+        ),
+        ("true || cd ..; cat src/lib.rs", "src/lib.rs", true),
+        (
+            "false && cd ./src/components/cmr; cat ../private.txt",
+            "../private.txt",
+            false,
+        ),
+        ("cd ./missing; cat ../private.txt", "../private.txt", false),
+        ("cd \"./src/with spaces\"; cat ../lib.rs", "../lib.rs", true),
+        (
+            "cd './src/components/cmr'; cat ../../lib",
+            "../../lib",
+            true,
+        ),
+        ("cd \"$VAR\"; cat ../../lib", "../../lib", false),
+        ("cd src/components/cmr; cat ../../lib", "../../lib", false),
+        ("cd ..; cat private.txt", "../private.txt", false),
+        ("cd $(pwd); cat ../../lib", "../../lib", false),
+        (
+            "(cd ./src/components/cmr); cat ../../lib",
+            "../../lib",
+            false,
+        ),
+        (
+            "cd ./src/components/cmr & cat ../../lib",
+            "../../lib",
+            false,
+        ),
+        (
+            "cd ./src/components/cmr; eval 'cat ../../lib'",
+            "../../lib",
+            false,
+        ),
+        (
+            "cd ./src/components/cmr; cat ../../lib /outside/private.txt",
+            "/outside/private.txt",
+            false,
+        ),
+        (
+            "cd ./src/components/cmr; cat ../../lib",
+            "/outside/provider-blocked.txt",
+            false,
+        ),
+    ] {
+        let harness = shell_scope_harness();
+        fs::create_dir_all(harness.cwd.join("src/components/cmr")).expect("component directory");
+        fs::create_dir_all(harness.cwd.join("src/with spaces")).expect("quoted directory");
+        let dispatched = harness
+            .dispatcher
+            .dispatch(shell_scope_fixture(
+                &harness,
+                command,
+                &harness.cwd.join(reported),
+            ))
+            .await
+            .expect("dispatched");
+        if !allowed {
+            let asked = harness.await_question(&dispatched.task.id).await;
+            reply(&harness.dispatcher, ReplyRequest::new(&asked.id, "refuse"))
+                .await
+                .expect("replied");
+        }
+        let task = harness.settle(&dispatched.task.id).await;
+        assert_eq!(task.state, TaskState::Completed, "{command}: {task:?}");
+        let decision = if allowed {
+            "step: allow"
+        } else {
+            "step: reject"
+        };
+        assert!(task.output.contains(decision), "{command}: {}", task.output);
+        assert_eq!(task.scope, src_only(), "{command}: scope changed");
+    }
+}
+
+#[tokio::test]
+async fn shell_scope_does_not_hide_a_symlink_escape_after_cd() {
+    let harness = shell_scope_harness();
+    fs::create_dir_all(harness.cwd.join("src/components/cmr")).expect("component directory");
+    std::os::unix::fs::symlink(
+        harness.cwd.parent().expect("parent"),
+        harness.cwd.join("src/lib"),
+    )
+    .expect("symlink");
+    let dispatched = harness
+        .dispatcher
+        .dispatch(shell_scope_fixture(
+            &harness,
+            "cd ./src/components/cmr; cat ../../lib/private.txt",
+            &harness.cwd.join("../../lib/private.txt"),
+        ))
+        .await
+        .expect("dispatched");
+    let asked = harness.await_question(&dispatched.task.id).await;
+    reply(&harness.dispatcher, ReplyRequest::new(&asked.id, "refuse"))
+        .await
+        .expect("replied");
+    let task = harness.settle(&asked.id).await;
+    assert!(task.output.contains("step: reject"), "{}", task.output);
+    assert_eq!(task.scope, src_only(), "refusal must not widen scope");
+}
+
+#[tokio::test]
+async fn shell_scope_does_not_reinterpret_paths_in_options_or_after_a_failed_redirection() {
+    for command in [
+        "cd ./src; grep --file=ROOT/private.txt private.txt",
+        "cd ./src 999999>/dev/null; cat private.txt",
+        "cd ./src; true 999999>/dev/null || cd ..; cat private.txt",
+    ] {
+        let harness = shell_scope_harness();
+        let command = command.replace("ROOT", &harness.cwd.display().to_string());
+        let scope = TaskScope {
+            read: vec!["src/**".into()],
+            write: vec!["src/**".into()],
+        };
+        let request = shell_scope_fixture(&harness, &command, &harness.cwd.join("private.txt"))
+            .scope(scope.clone());
+        let dispatched = harness
+            .dispatcher
+            .dispatch(request)
+            .await
+            .expect("dispatched");
+        let task = harness.settle(&dispatched.task.id).await;
+        assert_eq!(task.state, TaskState::NeedsInput, "{command}: {task:?}");
+        reply(&harness.dispatcher, ReplyRequest::new(&task.id, "refuse"))
+            .await
+            .expect("replied");
+        let task = harness.settle(&task.id).await;
+        assert!(
+            task.output.contains("step: reject"),
+            "{command}: {}",
+            task.output
+        );
+        assert_eq!(task.scope, scope, "refusal must not widen scope");
+    }
+}
+
+#[tokio::test]
+async fn shell_scope_keeps_approval_when_the_tool_selects_its_own_folder_or_shell() {
+    for field in ["cwd", "workdir", "directory", "working_directory", "shell"] {
+        let harness = shell_scope_harness();
+        let command = "cd ./src; cat private.txt";
+        let mut raw_input = serde_json::json!({"command": command});
+        raw_input[field] = serde_json::json!("/somewhere/else");
+        let input = serde_json::json!({
+            "command": command,
+            "rawInput": raw_input,
+            "locations": [{"path": harness.cwd.join("private.txt")}],
+        });
+        let scope = TaskScope {
+            read: vec!["src/**".into()],
+            write: vec!["src/**".into()],
+        };
+        let request =
+            DispatchRequest::new("work", input.to_string(), &harness.cwd).scope(scope.clone());
+        let dispatched = harness
+            .dispatcher
+            .dispatch(request)
+            .await
+            .expect("dispatched");
+        let task = harness.settle(&dispatched.task.id).await;
+        assert_eq!(task.state, TaskState::NeedsInput, "{field}: {task:?}");
+        reply(&harness.dispatcher, ReplyRequest::new(&task.id, "refuse"))
+            .await
+            .expect("replied");
+        let task = harness.settle(&task.id).await;
+        assert!(
+            task.output.contains("step: reject"),
+            "{field}: {}",
+            task.output
+        );
+        assert_eq!(task.scope, scope, "refusal must not widen scope");
+    }
 }
 
 #[tokio::test]
