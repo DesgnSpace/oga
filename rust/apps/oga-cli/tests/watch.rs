@@ -98,9 +98,11 @@ fn socket_that_goes_quiet(path: &Path) -> thread::JoinHandle<()> {
     })
 }
 
-fn watch(home: &Path, socket: &Path, timeout: &str) -> Output {
+fn watch(home: &Path, socket: &Path, task_ids: &[&str], timeout: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_oga-cli"))
-        .args(["watch", TASK_ID, "--timeout", timeout])
+        .arg("watch")
+        .args(task_ids)
+        .args(["--timeout", timeout])
         .env("HOME", home)
         .env("OGA_DB", home.join("oga.db"))
         .env("OGA_SOCK", socket)
@@ -122,7 +124,7 @@ fn watch_keeps_following_a_task_after_the_event_socket_drops() {
         store
     });
 
-    let output = watch(home.path(), &socket, "30s");
+    let output = watch(home.path(), &socket, &[TASK_ID], "30s");
     hung_up.join().expect("socket thread");
     let _store = finisher.join().expect("finisher thread");
 
@@ -147,7 +149,7 @@ fn watch_that_runs_out_of_time_says_so_instead_of_blaming_the_socket() {
     let socket = home.path().join("e.sock");
     let silent = socket_that_goes_quiet(&socket);
 
-    let output = watch(home.path(), &socket, "1s");
+    let output = watch(home.path(), &socket, &[TASK_ID], "1s");
     silent.join().expect("socket thread");
 
     assert_eq!(output.status.code(), Some(1));
@@ -166,7 +168,7 @@ fn watch_reports_a_task_that_ended_while_the_event_socket_said_nothing() {
     let silent = socket_that_goes_quiet(&socket);
     complete(&store);
 
-    let output = watch(home.path(), &socket, "1s");
+    let output = watch(home.path(), &socket, &[TASK_ID], "1s");
     silent.join().expect("socket thread");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -219,14 +221,7 @@ fn watch_exits_when_one_task_needs_input_while_another_still_waits_on_it() {
         store
     });
 
-    let output = Command::new(env!("CARGO_BIN_EXE_oga-cli"))
-        .args(["watch", TASK_ID, SECOND_ID, "--timeout", "20s"])
-        .env("HOME", home.path())
-        .env("OGA_DB", home.path().join("oga.db"))
-        .env("OGA_SOCK", &socket)
-        .env_remove("OGA_TASK_ID")
-        .output()
-        .expect("oga ran");
+    let output = watch(home.path(), &socket, &[TASK_ID, SECOND_ID], "20s");
     hung_up.join().expect("socket thread");
     let _store = parker.join().expect("parker thread");
 
@@ -241,4 +236,101 @@ fn watch_exits_when_one_task_needs_input_while_another_still_waits_on_it() {
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+const CHAIN: [&str; 3] = [
+    TASK_ID,
+    "2c4f1a90-0000-4000-8000-000000000000",
+    "3d5e2b01-0000-4000-8000-000000000000",
+];
+
+/// The first task runs; each later one is pending on the one before it.
+fn seed_chain(database: &Path) -> Store {
+    let store = seed_running_task(database);
+    let mut task = store
+        .repositories()
+        .tasks()
+        .get(TASK_ID)
+        .expect("read")
+        .expect("task");
+    task.state = TaskState::Pending;
+    for pair in CHAIN.windows(2) {
+        task.id = pair[1].into();
+        store.repositories().tasks().insert(&task).expect("task");
+        store
+            .transaction(|tx| {
+                tx.execute(
+                    "INSERT INTO task_dependencies(task_id,blocker_id) VALUES(?,?)",
+                    [pair[1], pair[0]],
+                )?;
+                Ok(())
+            })
+            .expect("dependency");
+    }
+    store
+}
+
+/// Completes `count` tasks one at a time and starts the next, as a released
+/// dependency does.
+fn settle_chain(store: Store, count: usize) -> thread::JoinHandle<Store> {
+    thread::spawn(move || {
+        for (index, id) in CHAIN.iter().enumerate().take(count) {
+            thread::sleep(Duration::from_millis(400));
+            store
+                .transaction(|tx| {
+                    tx.execute("UPDATE tasks SET state='completed' WHERE id=?", [id])?;
+                    if let Some(next) = CHAIN.get(index + 1) {
+                        tx.execute("UPDATE tasks SET state='running' WHERE id=?", [next])?;
+                    }
+                    Ok(())
+                })
+                .expect("chain step");
+        }
+        store
+    })
+}
+
+/// Guards against a timeout exiting 0 ("all ended") because some tasks settled
+/// while later ones in the chain still run or wait.
+#[test]
+fn watch_that_times_out_mid_chain_does_not_report_the_chain_done() {
+    let home = TempDir::new().expect("temporary home");
+    let store = seed_chain(&home.path().join("oga.db"));
+    let socket = home.path().join("e.sock");
+    let hung_up = socket_that_hangs_up(&socket);
+    let settler = settle_chain(store, 2);
+
+    let output = watch(home.path(), &socket, &CHAIN, "3s");
+    hung_up.join().expect("socket thread");
+    let _store = settler.join().expect("settler thread");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout.matches(r#""type":"settled""#).count(),
+        2,
+        "the first 2 tasks ended, the last still runs: {stdout:?}"
+    );
+    assert_eq!(output.status.code(), Some(1), "stdout: {stdout}");
+}
+
+/// Guards against a task pending on a dependency counting as ended.
+#[test]
+fn watch_on_a_chain_exits_once_the_last_task_settles() {
+    let home = TempDir::new().expect("temporary home");
+    let store = seed_chain(&home.path().join("oga.db"));
+    let socket = home.path().join("e.sock");
+    let hung_up = socket_that_hangs_up(&socket);
+    let settler = settle_chain(store, CHAIN.len());
+
+    let output = watch(home.path(), &socket, &CHAIN, "20s");
+    hung_up.join().expect("socket thread");
+    let _store = settler.join().expect("settler thread");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let last = stdout.lines().last().unwrap_or_default();
+    assert!(
+        last.contains(r#""type":"settled""#) && last.contains(CHAIN[2]),
+        "the watch ends on the last task's settle: {stdout:?}"
+    );
+    assert_eq!(output.status.code(), Some(0), "stdout: {stdout}");
 }
