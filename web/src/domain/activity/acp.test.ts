@@ -3,7 +3,7 @@
 import { describe, expect, it } from "bun:test";
 import type { TaskEventView } from "@/bridge/types";
 import { ActivityStory, compositionCalls, normalizeAntigravityEvents, withoutDuplicateHookCalls } from "./index";
-import { TraceVisibility, expansionFromEvent, type TraceRow } from "@/domain/trace";
+import { TraceVisibility, expansionFromEvent, withoutThinking, type TraceRow } from "@/domain/trace";
 
 /** The settled row of every call a composition holds, in the order they opened. */
 function callRows(events: TaskEventView[]): TaskEventView[] {
@@ -565,5 +565,72 @@ describe("a Claude shell call titled only \"Terminal\"", () => {
 
     expect(row?.target).toBe("Terminal");
     expect(row?.expansion?.type === "command" ? row.expansion.command : undefined).toBe("Terminal");
+  });
+});
+
+// Rows the events crate made from real Claude calls, one of each kind. Claude
+// opens every call with no input, then sends it in updates that do not repeat
+// the call's kind.
+describe("a Claude run while it works", () => {
+  const read = "toolu_01HqQLrjjERFcRxb2a58ugj7";
+  const search = "toolu_01FVDVjRpRD4UN6z2SEczLZB";
+  const command = "toolu_01QPjfGKem9fxK4NcxTTKUTz";
+  const edit = "toolu_01AnMUMdXTh6dLS7PZdi8QAJ";
+  const write = "toolu_01QDXywP3vMkCHVUTyKQY3Tr";
+  const launch = "toolu_01ECzHqAKwbzoRxHu14bJcZB";
+
+  async function recorded(): Promise<TaskEventView[]> {
+    // SAFETY: the fixture is `event_views` output, serialized from `TaskEventView`.
+    return (await Bun.file(new URL("./fixtures/claude-acp-calls.json", import.meta.url)).json()) as TaskEventView[];
+  }
+
+  /** The panel's rows while the run is live, from the events so far. */
+  function liveRows(events: TaskEventView[]): TraceRow[] {
+    const composition = ActivityStory.composeWithState(events, false, undefined);
+    return withoutThinking(TraceVisibility.interleavedRows(composition, "/repo", true).filter((row) => !row.isTechnical));
+  }
+
+  function summary(row: TraceRow | undefined) {
+    return row && { title: row.event?.title, verb: row.verb, target: row.target, state: row.state, opens: row.expansion?.type };
+  }
+
+  it("names each call's target while the call is still running", async () => {
+    const events = await recorded();
+    const whileRunning = (callId: string) => {
+      const own = events.filter((event) => event.actionId === callId && event.phase === "started");
+      return summary(liveRows(own).find((row) => row.event?.actionId === callId));
+    };
+
+    expect(whileRunning(read)).toMatchObject({ title: "Read file", target: "src/page.go", state: "running" });
+    expect(whileRunning(search)).toMatchObject({ target: "bun test timeout flag", state: "running" });
+    expect(whileRunning(command)).toMatchObject({ title: "Run command", target: "rg -n 'viewportDevice' src/components | head", state: "running" });
+    expect(whileRunning(edit)).toMatchObject({ title: "Edit file", target: "src/components/docs/LiveExample.astro", state: "running", opens: "changes" });
+    expect(whileRunning(write)).toMatchObject({ title: "Edit file", target: "src/components/docs/CodeText.astro", state: "running", opens: "changes" });
+  });
+
+  it("keeps the target and opens onto a preview once the call ends", async () => {
+    const rows = liveRows(await recorded());
+    const ended = (callId: string) => summary(rows.find((row) => row.event?.actionId === callId));
+
+    expect(ended(read)).toMatchObject({ verb: "Read", target: "src/page.go", state: "done", opens: "content" });
+    expect(ended(search)).toMatchObject({ verb: "Searched", target: "bun test timeout flag", state: "done", opens: "content" });
+    expect(ended(command)).toMatchObject({ verb: "Ran", state: "done", opens: "command" });
+    expect(ended(edit)).toMatchObject({ target: "src/components/docs/LiveExample.astro", state: "done", opens: "changes" });
+    expect(ended(write)).toMatchObject({ target: "src/components/docs/CodeText.astro", state: "done", opens: "changes" });
+  });
+
+  it("shows a background subagent as running, with its own calls under it", async () => {
+    const row = liveRows(await recorded()).find((candidate) => candidate.nodeId === `subagent:${launch}`);
+
+    expect(row).toMatchObject({ target: "Subagent · Review group A components", state: "running" });
+    expect(row?.children.map((child) => child.verb)).toEqual(["Ran"]);
+  });
+
+  it("does not call a background subagent interrupted when its work all ended", async () => {
+    const composition = ActivityStory.composeWithState(await recorded(), true, undefined);
+    const row = TraceVisibility.interleavedRows(composition, "/repo", false)
+      .find((candidate) => candidate.nodeId === `subagent:${launch}`);
+
+    expect(row?.state).toBe("done");
   });
 });

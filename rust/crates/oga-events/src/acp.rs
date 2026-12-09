@@ -965,7 +965,7 @@ fn tool_presentation(
     let raw_input = payload.get("rawInput").and_then(Value::as_object);
     let diff = diff_content(payload);
     let located = || {
-        if cursor {
+        if matches!(provider, Provider::Cursor | Provider::Claude) {
             location_file(payload)
         } else {
             location_path(payload)
@@ -1224,8 +1224,8 @@ fn read_range(title: &str) -> Option<String> {
     Some(format!("lines {from}\u{2013}{to}"))
 }
 
-/// A file call's path without a line: Cursor counts lines from zero, and the
-/// range it read is already in the call's title.
+/// A file call's path without a line. Cursor counts lines from zero, and
+/// Claude sends line 1 for a whole file, so neither line says where to look.
 fn location_file(payload: &BTreeMap<String, Value>) -> Option<String> {
     let first = payload.get("locations")?.as_array()?.first()?;
     text_value(first.get("path")).map(str::to_owned)

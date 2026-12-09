@@ -1,0 +1,863 @@
+[
+  {
+    "id": 1,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Read file",
+    "detail": "Read File",
+    "verb": "Read",
+    "target": "Read File",
+    "presentation": {
+      "type": "tool",
+      "text": "Read File"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Read\"\n    }\n  },\n  \"kind\": \"read\",\n  \"name\": \"Read\",\n  \"rawInput\": {},\n  \"sessionUpdate\": \"tool_call\",\n  \"title\": \"Read File\",\n  \"toolCallId\": \"toolu_01HqQLrjjERFcRxb2a58ugj7\"\n}",
+    "createdAt": "2026-12-08T21:07:05.256Z",
+    "turnId": 1,
+    "actionId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "sourceId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "complete": false
+  },
+  {
+    "id": 2,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Read file",
+    "detail": "/repo/src/page.go",
+    "verb": "Read",
+    "target": "/repo/src/page.go",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/page.go"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Read\"\n    }\n  },\n  \"locations\": [\n    {\n      \"line\": 1,\n      \"path\": \"/repo/src/page.go\"\n    }\n  ],\n  \"rawInput\": {\n    \"file_path\": \"/repo/src/page.go\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"title\": \"Read src/page.go\",\n  \"toolCallId\": \"toolu_01HqQLrjjERFcRxb2a58ugj7\"\n}",
+    "createdAt": "2026-12-08T21:07:05.755Z",
+    "turnId": 1,
+    "actionId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "sourceId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "complete": false
+  },
+  {
+    "id": 3,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Read file",
+    "detail": "/repo/src/page.go",
+    "verb": "Read",
+    "target": "/repo/src/page.go",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/page.go"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Read\"\n    }\n  },\n  \"rawInput\": {\n    \"file_path\": \"/repo/src/page.go\",\n    \"limit\": 20\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"title\": \"Read src/page.go (1 - 20)\",\n  \"toolCallId\": \"toolu_01HqQLrjjERFcRxb2a58ugj7\"\n}",
+    "createdAt": "2026-12-08T21:07:05.911Z",
+    "turnId": 1,
+    "actionId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "sourceId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "complete": false
+  },
+  {
+    "id": 4,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Read file",
+    "detail": "/repo/src/page.go",
+    "verb": "Read",
+    "target": "/repo/src/page.go",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/page.go"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Read\"\n    }\n  },\n  \"rawInput\": {\n    \"file_path\": \"/repo/src/page.go\",\n    \"limit\": 20,\n    \"offset\": 1\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01HqQLrjjERFcRxb2a58ugj7\"\n}",
+    "createdAt": "2026-12-08T21:07:06.056Z",
+    "turnId": 1,
+    "actionId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "sourceId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "complete": false
+  },
+  {
+    "id": 5,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Read file",
+    "detail": "/repo/src/page.go",
+    "verb": "Read",
+    "target": "/repo/src/page.go",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/page.go"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Read\",\n      \"toolResponse\": {\n        \"file\": {\n          \"content\": \"package handlers\\n\\nimport (\\n\",\n          \"filePath\": \"/repo/src/page.go\",\n          \"numLines\": 20,\n          \"startLine\": 1,\n          \"totalLines\": 287\n        },\n        \"type\": \"text\"\n      }\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01HqQLrjjERFcRxb2a58ugj7\"\n}",
+    "createdAt": "2026-12-08T21:07:06.087Z",
+    "turnId": 1,
+    "actionId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "sourceId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "complete": false
+  },
+  {
+    "id": 6,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "completed",
+    "title": "Read file",
+    "detail": "/repo/src/page.go",
+    "verb": "Read",
+    "target": "/repo/src/page.go",
+    "result": "```\n1\tpackage handlers\n2\t\n3\timport (\n```",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/page.go",
+      "outcome": "```\n1\tpackage handlers\n2\t\n3\timport (\n```"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Read\"\n    }\n  },\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"```\\n1\\tpackage handlers\\n2\\t\\n3\\timport (\\n```\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": \"1\\tpackage handlers\\n2\\t\\n3\\timport (\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"toolu_01HqQLrjjERFcRxb2a58ugj7\"\n}",
+    "createdAt": "2026-12-08T21:07:06.089Z",
+    "turnId": 1,
+    "actionId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "sourceId": "toolu_01HqQLrjjERFcRxb2a58ugj7",
+    "complete": true
+  },
+  {
+    "id": 7,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Web search",
+    "verb": "Searching",
+    "presentation": {
+      "type": "tool"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"WebSearch\"\n    }\n  },\n  \"kind\": \"fetch\",\n  \"name\": \"WebSearch\",\n  \"rawInput\": {},\n  \"sessionUpdate\": \"tool_call\",\n  \"title\": \"Web search\",\n  \"toolCallId\": \"toolu_01FVDVjRpRD4UN6z2SEczLZB\"\n}",
+    "createdAt": "2026-12-08T11:59:06.532Z",
+    "turnId": 1,
+    "actionId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "sourceId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "complete": false
+  },
+  {
+    "id": 8,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Web search",
+    "detail": "bun test timeout flag",
+    "verb": "Searching",
+    "target": "bun test timeout flag",
+    "presentation": {
+      "type": "tool",
+      "text": "bun test timeout flag"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"WebSearch\"\n    }\n  },\n  \"rawInput\": {\n    \"query\": \"bun test timeout flag\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"title\": \"Search \\\"bun test timeout flag\\\"\",\n  \"toolCallId\": \"toolu_01FVDVjRpRD4UN6z2SEczLZB\"\n}",
+    "createdAt": "2026-12-08T11:59:07.001Z",
+    "turnId": 1,
+    "actionId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "sourceId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "complete": false
+  },
+  {
+    "id": 9,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Web search",
+    "detail": "bun test timeout flag",
+    "verb": "Searching",
+    "target": "bun test timeout flag",
+    "presentation": {
+      "type": "tool",
+      "text": "bun test timeout flag"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"WebSearch\"\n    }\n  },\n  \"rawInput\": {\n    \"mode\": \"standard\",\n    \"query\": \"bun test timeout flag\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01FVDVjRpRD4UN6z2SEczLZB\"\n}",
+    "createdAt": "2026-12-08T11:59:07.211Z",
+    "turnId": 1,
+    "actionId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "sourceId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "complete": false
+  },
+  {
+    "id": 10,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Web search",
+    "detail": "bun test timeout flag",
+    "verb": "Searching",
+    "target": "bun test timeout flag",
+    "presentation": {
+      "type": "tool",
+      "text": "bun test timeout flag"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"WebSearch\"\n    }\n  },\n  \"rawInput\": {\n    \"allowed_domains\": [\n      \"bun.sh\",\n      \"bun.sh\",\n      \"bun.sh\"\n    ],\n    \"mode\": \"standard\",\n    \"query\": \"bun test timeout flag\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01FVDVjRpRD4UN6z2SEczLZB\"\n}",
+    "createdAt": "2026-12-08T11:59:07.634Z",
+    "turnId": 1,
+    "actionId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "sourceId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "complete": false
+  },
+  {
+    "id": 11,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Web search",
+    "detail": "bun test timeout flag",
+    "verb": "Searching",
+    "target": "bun test timeout flag",
+    "presentation": {
+      "type": "tool",
+      "text": "bun test timeout flag"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"WebSearch\",\n      \"toolResponse\": {\n        \"durationSeconds\": 7.501738500000007,\n        \"query\": \"bun test timeout flag\",\n        \"searchCount\": 1\n      }\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01FVDVjRpRD4UN6z2SEczLZB\"\n}",
+    "createdAt": "2026-12-08T11:59:15.143Z",
+    "turnId": 1,
+    "actionId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "sourceId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "complete": false
+  },
+  {
+    "id": 12,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "tool",
+    "phase": "completed",
+    "title": "Web search",
+    "detail": "bun test timeout flag",
+    "verb": "Searched",
+    "target": "bun test timeout flag",
+    "result": "bun test (https://bun.sh/docs/cli/test)",
+    "presentation": {
+      "type": "tool",
+      "text": "bun test timeout flag",
+      "outcome": "bun test (https://bun.sh/docs/cli/test)"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"WebSearch\"\n    }\n  },\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"bun test (https://bun.sh/docs/cli/test)\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": \"bun test (https://bun.sh/docs/cli/test)\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"toolu_01FVDVjRpRD4UN6z2SEczLZB\"\n}",
+    "createdAt": "2026-12-08T11:59:15.145Z",
+    "turnId": 1,
+    "actionId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "sourceId": "toolu_01FVDVjRpRD4UN6z2SEczLZB",
+    "complete": true
+  },
+  {
+    "id": 13,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call",
+    "kind": "command",
+    "phase": "started",
+    "title": "Run command",
+    "detail": "Terminal",
+    "verb": "Running",
+    "target": "Terminal",
+    "presentation": {
+      "type": "command",
+      "command": "Terminal",
+      "text": "Terminal"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Bash\"\n    }\n  },\n  \"kind\": \"execute\",\n  \"name\": \"Bash\",\n  \"rawInput\": {},\n  \"sessionUpdate\": \"tool_call\",\n  \"title\": \"Terminal\",\n  \"toolCallId\": \"toolu_01QPjfGKem9fxK4NcxTTKUTz\"\n}",
+    "createdAt": "2026-12-08T14:24:48.143Z",
+    "turnId": 1,
+    "actionId": "toolu_01QPjfGKem9fxK4NcxTTKUTz",
+    "sourceId": "toolu_01QPjfGKem9fxK4NcxTTKUTz",
+    "complete": false
+  },
+  {
+    "id": 14,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "command",
+    "phase": "started",
+    "title": "Run command",
+    "detail": "rg -n 'viewportDevice' src/components | head",
+    "verb": "Running",
+    "target": "rg -n 'viewportDevice' src/components | head",
+    "presentation": {
+      "type": "command",
+      "command": "rg -n 'viewportDevice' src/components | head",
+      "text": "rg -n 'viewportDevice' src/components | head"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Bash\"\n    }\n  },\n  \"rawInput\": {\n    \"command\": \"rg -n 'viewportDevice' src/components | head\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"title\": \"rg -n 'viewportDevice' src/components | head\",\n  \"toolCallId\": \"toolu_01QPjfGKem9fxK4NcxTTKUTz\"\n}",
+    "createdAt": "2026-12-08T14:24:48.514Z",
+    "turnId": 1,
+    "actionId": "toolu_01QPjfGKem9fxK4NcxTTKUTz",
+    "sourceId": "toolu_01QPjfGKem9fxK4NcxTTKUTz",
+    "complete": false
+  },
+  {
+    "id": 15,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "command",
+    "phase": "started",
+    "title": "Run command",
+    "detail": "rg -n 'viewportDevice' src/components | head",
+    "verb": "Running",
+    "target": "rg -n 'viewportDevice' src/components | head",
+    "presentation": {
+      "type": "command",
+      "command": "rg -n 'viewportDevice' src/components | head",
+      "text": "rg -n 'viewportDevice' src/components | head"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Bash\",\n      \"toolResponse\": {\n        \"interrupted\": false,\n        \"isImage\": false,\n        \"noOutputExpected\": false,\n        \"stderr\": \"\",\n        \"stdout\": \"src/components/docs/Stage.astro:12:\\tviewportDevice?: Device;\"\n      }\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01QPjfGKem9fxK4NcxTTKUTz\"\n}",
+    "createdAt": "2026-12-08T14:24:48.667Z",
+    "turnId": 1,
+    "actionId": "toolu_01QPjfGKem9fxK4NcxTTKUTz",
+    "sourceId": "toolu_01QPjfGKem9fxK4NcxTTKUTz",
+    "complete": false
+  },
+  {
+    "id": 16,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "command",
+    "phase": "completed",
+    "title": "Run command",
+    "detail": "rg -n 'viewportDevice' src/components | head",
+    "verb": "Ran",
+    "target": "rg -n 'viewportDevice' src/components | head",
+    "result": "```console\nsrc/components/docs/Stage.astro:12:\tviewportDevice?: Device;\n```",
+    "presentation": {
+      "type": "command",
+      "command": "rg -n 'viewportDevice' src/components | head",
+      "text": "rg -n 'viewportDevice' src/components | head",
+      "outcome": "```console\nsrc/components/docs/Stage.astro:12:\tviewportDevice?: Device;\n```"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Bash\"\n    }\n  },\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"```console\\nsrc/components/docs/Stage.astro:12:\\tviewportDevice?: Device;\\n```\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": \"src/components/docs/Stage.astro:12:\\tviewportDevice?: Device;\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"toolu_01QPjfGKem9fxK4NcxTTKUTz\"\n}",
+    "createdAt": "2026-12-08T14:24:48.668Z",
+    "turnId": 1,
+    "actionId": "toolu_01QPjfGKem9fxK4NcxTTKUTz",
+    "sourceId": "toolu_01QPjfGKem9fxK4NcxTTKUTz",
+    "complete": true
+  },
+  {
+    "id": 17,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Edit file",
+    "detail": "Edit",
+    "verb": "Edited",
+    "target": "Edit",
+    "presentation": {
+      "type": "tool",
+      "text": "Edit"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Edit\"\n    }\n  },\n  \"kind\": \"edit\",\n  \"name\": \"Edit\",\n  \"rawInput\": {},\n  \"sessionUpdate\": \"tool_call\",\n  \"title\": \"Edit\",\n  \"toolCallId\": \"toolu_01AnMUMdXTh6dLS7PZdi8QAJ\"\n}",
+    "createdAt": "2026-12-08T20:13:44.634Z",
+    "turnId": 1,
+    "actionId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "sourceId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "complete": false
+  },
+  {
+    "id": 18,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Edit file",
+    "detail": "/repo/src/components/docs/LiveExample.astro",
+    "verb": "Edited",
+    "target": "/repo/src/components/docs/LiveExample.astro",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/components/docs/LiveExample.astro"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Edit\"\n    }\n  },\n  \"locations\": [\n    {\n      \"path\": \"/repo/src/components/docs/LiveExample.astro\"\n    }\n  ],\n  \"rawInput\": {\n    \"file_path\": \"/repo/src/components/docs/LiveExample.astro\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"title\": \"Edit src/components/docs/LiveExample.astro\",\n  \"toolCallId\": \"toolu_01AnMUMdXTh6dLS7PZdi8QAJ\"\n}",
+    "createdAt": "2026-12-08T20:13:45.084Z",
+    "turnId": 1,
+    "actionId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "sourceId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "complete": false
+  },
+  {
+    "id": 19,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Edit file",
+    "detail": "/repo/src/components/docs/LiveExample.astro",
+    "verb": "Edited",
+    "target": "/repo/src/components/docs/LiveExample.astro",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/components/docs/LiveExample.astro"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Edit\"\n    }\n  },\n  \"rawInput\": {\n    \"file_path\": \"/repo/src/components/docs/LiveExample.astro\",\n    \"old_string\": \"\\t.cmr-docs-live-example__stage {\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01AnMUMdXTh6dLS7PZdi8QAJ\"\n}",
+    "createdAt": "2026-12-08T20:13:45.285Z",
+    "turnId": 1,
+    "actionId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "sourceId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "complete": false
+  },
+  {
+    "id": 20,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Edit file",
+    "detail": "/repo/src/components/docs/LiveExample.astro · .cmr-docs-live-example__stage { → /* The stage, device preview and code block carry their own border, so the",
+    "verb": "Edited",
+    "target": "/repo/src/components/docs/LiveExample.astro",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/components/docs/LiveExample.astro",
+      "change": ".cmr-docs-live-example__stage { → /* The stage, device preview and code block carry their own border, so the"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Edit\"\n    }\n  },\n  \"content\": [\n    {\n      \"newText\": \"\\t/* The stage, device preview and code block carry their own border, so the\\n\\t * panel adds none and they line up with the text column. */\\n\\t:global(.cmr-docs-live-example) > .cmr-docs-live-example__panel {\\n\\t\\tpadding: var(--cmr-spacing-100) 0 0;\\n\\t\\tborder: 0;\\n\\t\\tbackground: transparent;\\n\\t}\\n\\n\\t.cmr-docs-live-example__stage {\",\n      \"oldText\": \"\\t.cmr-docs-live-example__stage {\",\n      \"path\": \"/repo/src/components/docs/LiveExample.astro\",\n      \"type\": \"diff\"\n    }\n  ],\n  \"rawInput\": {\n    \"file_path\": \"/repo/src/components/docs/LiveExample.astro\",\n    \"new_string\": \"\\t/* The stage, device preview and code block carry their own border, so the\\n\\t * panel adds none and they line up with the text column. */\\n\\t:global(.cmr-docs-live-example) > .cmr-docs-live-example__panel {\\n\\t\\tpadding: var(--cmr-spacing-100) 0 0;\\n\\t\\tborder: 0;\\n\\t\\tbackground: transparent;\\n\\t}\\n\\n\\t.cmr-docs-live-example__stage {\",\n    \"old_string\": \"\\t.cmr-docs-live-example__stage {\",\n    \"replace_all\": false\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01AnMUMdXTh6dLS7PZdi8QAJ\"\n}",
+    "createdAt": "2026-12-08T20:13:46.483Z",
+    "turnId": 1,
+    "actionId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "sourceId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "complete": false
+  },
+  {
+    "id": 21,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Edit file",
+    "detail": "/repo/src/components/docs/LiveExample.astro · margin-block: var(--cmr-spacing-200); → margin-block: var(--cmr-spacing-200);",
+    "verb": "Edited",
+    "target": "/repo/src/components/docs/LiveExample.astro",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/components/docs/LiveExample.astro",
+      "change": "margin-block: var(--cmr-spacing-200); → margin-block: var(--cmr-spacing-200);"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Edit\",\n      \"toolResponse\": {\n        \"contentNotInModelContext\": true,\n        \"filePath\": \"/repo/src/components/docs/LiveExample.astro\",\n        \"newString\": \"\\t/* The stage, device preview and code block carry their own border, so the\\n\\t * panel adds none and they line up with the text column. */\\n\\t:global(.cmr-docs-live-example) > .cmr-docs-live-example__panel {\\n\\t\\tpadding: var(--cmr-spacing-100) 0 0;\\n\\t\\tborder: 0;\\n\\t\\tbackground: transparent;\\n\\t}\\n\\n\\t.cmr-docs-live-example__stage {\",\n        \"oldString\": \"\\t.cmr-docs-live-example__stage {\",\n        \"replaceAll\": false,\n        \"userModified\": false\n      }\n    }\n  },\n  \"content\": [\n    {\n      \"newText\": \"    margin-block: var(--cmr-spacing-200);\\n  }\\n\\n  /* The stage, device preview and code block carry their own border, so the\\n   * panel adds none and they line up with the text column. */\\n  :global(.cmr-docs-live-example) > .cmr-docs-live-example__panel {\\n    padding: var(--cmr-spacing-100) 0 0;\\n    border: 0;\\n    background: transparent;\\n  }\\n\\n  .cmr-docs-live-example__stage {\\n    min-width: 0;\\n    max-width: 100%;\",\n      \"oldText\": \"    margin-block: var(--cmr-spacing-200);\\n  }\\n\\n  .cmr-docs-live-example__stage {\\n    min-width: 0;\\n    max-width: 100%;\",\n      \"path\": \"/repo/src/components/docs/LiveExample.astro\",\n      \"type\": \"diff\"\n    }\n  ],\n  \"locations\": [\n    {\n      \"line\": 86,\n      \"path\": \"/repo/src/components/docs/LiveExample.astro\"\n    }\n  ],\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01AnMUMdXTh6dLS7PZdi8QAJ\"\n}",
+    "createdAt": "2026-12-08T20:13:51.273Z",
+    "turnId": 1,
+    "actionId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "sourceId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "complete": false
+  },
+  {
+    "id": 22,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "completed",
+    "title": "Edit file",
+    "detail": "/repo/src/components/docs/LiveExample.astro",
+    "verb": "Edited",
+    "target": "/repo/src/components/docs/LiveExample.astro",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/components/docs/LiveExample.astro"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Edit\"\n    }\n  },\n  \"rawOutput\": \"The file /repo/src/components/docs/LiveExample.astro has been updated successfully.\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"toolu_01AnMUMdXTh6dLS7PZdi8QAJ\"\n}",
+    "createdAt": "2026-12-08T20:13:51.276Z",
+    "turnId": 1,
+    "actionId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "sourceId": "toolu_01AnMUMdXTh6dLS7PZdi8QAJ",
+    "complete": true
+  },
+  {
+    "id": 23,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Edit file",
+    "detail": "Preparing file…",
+    "verb": "Edited",
+    "target": "Preparing file…",
+    "presentation": {
+      "type": "tool",
+      "text": "Preparing file…"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Write\"\n    }\n  },\n  \"kind\": \"edit\",\n  \"name\": \"Write\",\n  \"rawInput\": {},\n  \"sessionUpdate\": \"tool_call\",\n  \"title\": \"Preparing file…\",\n  \"toolCallId\": \"toolu_01QDXywP3vMkCHVUTyKQY3Tr\"\n}",
+    "createdAt": "2026-12-08T14:09:38.106Z",
+    "turnId": 1,
+    "actionId": "toolu_01QDXywP3vMkCHVUTyKQY3Tr",
+    "sourceId": "toolu_01QDXywP3vMkCHVUTyKQY3Tr",
+    "complete": false
+  },
+  {
+    "id": 24,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Edit file",
+    "detail": "/repo/src/components/docs/CodeText.astro",
+    "verb": "Edited",
+    "target": "/repo/src/components/docs/CodeText.astro",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/components/docs/CodeText.astro"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Write\"\n    }\n  },\n  \"locations\": [\n    {\n      \"path\": \"/repo/src/components/docs/CodeText.astro\"\n    }\n  ],\n  \"rawInput\": {\n    \"file_path\": \"/repo/src/components/docs/CodeText.astro\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"title\": \"Write src/components/docs/CodeText.astro\",\n  \"toolCallId\": \"toolu_01QDXywP3vMkCHVUTyKQY3Tr\"\n}",
+    "createdAt": "2026-12-08T14:09:38.644Z",
+    "turnId": 1,
+    "actionId": "toolu_01QDXywP3vMkCHVUTyKQY3Tr",
+    "sourceId": "toolu_01QDXywP3vMkCHVUTyKQY3Tr",
+    "complete": false
+  },
+  {
+    "id": 25,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Edit file",
+    "detail": "/repo/src/components/docs/CodeText.astro · 12 lines",
+    "verb": "Edited",
+    "target": "/repo/src/components/docs/CodeText.astro",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/components/docs/CodeText.astro",
+      "change": "12 lines"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Write\"\n    }\n  },\n  \"content\": [\n    {\n      \"newText\": \"---\\nimport { codeSegments } from './strings';\\n\\ninterface Props {\\n\\t/** Plain text where authors mark code with backticks, such as \\\"Pass `lang`\\\". */\\n\\ttext: string;\\n}\\n\\nconst { text } = Astro.props;\\n---\\n\\n{codeSegments(text).map((segment) => (segment.code ? <code>{segment.text}</code> : segment.text))}\\n\",\n      \"path\": \"/repo/src/components/docs/CodeText.astro\",\n      \"type\": \"diff\"\n    }\n  ],\n  \"rawInput\": {\n    \"content\": \"---\\nimport { codeSegments } from './strings';\\n\\ninterface Props {\\n\\t/** Plain text where authors mark code with backticks, such as \\\"Pass `lang`\\\". */\\n\\ttext: string;\\n}\\n\\nconst { text } = Astro.props;\\n---\\n\\n{codeSegments(text).map((segment) => (segment.code ? <code>{segment.text}</code> : segment.text))}\\n\",\n    \"file_path\": \"/repo/src/components/docs/CodeText.astro\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01QDXywP3vMkCHVUTyKQY3Tr\"\n}",
+    "createdAt": "2026-12-08T14:09:39.652Z",
+    "turnId": 1,
+    "actionId": "toolu_01QDXywP3vMkCHVUTyKQY3Tr",
+    "sourceId": "toolu_01QDXywP3vMkCHVUTyKQY3Tr",
+    "complete": false
+  },
+  {
+    "id": 26,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "started",
+    "title": "Edit file",
+    "detail": "/repo/src/components/docs/CodeText.astro · 12 lines",
+    "verb": "Edited",
+    "target": "/repo/src/components/docs/CodeText.astro",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/components/docs/CodeText.astro",
+      "change": "12 lines"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Write\",\n      \"toolResponse\": {\n        \"content\": \"---\\nimport { codeSegments } from './strings';\\n\\ninterface Props {\\n\\t/** Plain text where authors mark code with backticks, such as \\\"Pass `lang`\\\". */\\n\\ttext: string;\\n}\\n\\nconst { text } = Astro.props;\\n---\\n\\n{codeSegments(text).map((segment) => (segment.code ? <code>{segment.text}</code> : segment.text))}\\n\",\n        \"filePath\": \"/repo/src/components/docs/CodeText.astro\",\n        \"type\": \"create\",\n        \"userModified\": false\n      }\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01QDXywP3vMkCHVUTyKQY3Tr\"\n}",
+    "createdAt": "2026-12-08T14:09:39.685Z",
+    "turnId": 1,
+    "actionId": "toolu_01QDXywP3vMkCHVUTyKQY3Tr",
+    "sourceId": "toolu_01QDXywP3vMkCHVUTyKQY3Tr",
+    "complete": false
+  },
+  {
+    "id": 27,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "file",
+    "phase": "completed",
+    "title": "Edit file",
+    "detail": "/repo/src/components/docs/CodeText.astro · 12 lines",
+    "verb": "Edited",
+    "target": "/repo/src/components/docs/CodeText.astro",
+    "presentation": {
+      "type": "file",
+      "path": "/repo/src/components/docs/CodeText.astro",
+      "change": "12 lines"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Write\"\n    }\n  },\n  \"rawOutput\": \"File created successfully at: /repo/src/components/docs/CodeText.astro (file state is current in your context — no need to Read it back)\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"toolu_01QDXywP3vMkCHVUTyKQY3Tr\"\n}",
+    "createdAt": "2026-12-08T14:09:39.687Z",
+    "turnId": 1,
+    "actionId": "toolu_01QDXywP3vMkCHVUTyKQY3Tr",
+    "sourceId": "toolu_01QDXywP3vMkCHVUTyKQY3Tr",
+    "complete": true
+  },
+  {
+    "id": 28,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Subagent",
+    "detail": "Task",
+    "presentation": {
+      "type": "message",
+      "text": "Task"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Agent\"\n    }\n  },\n  \"kind\": \"think\",\n  \"name\": \"Agent\",\n  \"rawInput\": {},\n  \"sessionUpdate\": \"tool_call\",\n  \"title\": \"Task\",\n  \"toolCallId\": \"toolu_01ECzHqAKwbzoRxHu14bJcZB\"\n}",
+    "createdAt": "2026-12-08T14:02:10.304Z",
+    "turnId": 1,
+    "actionId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "sourceId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "complete": false,
+    "subagents": [
+      {
+        "id": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+        "role": "launch"
+      }
+    ]
+  },
+  {
+    "id": 29,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Subagent",
+    "detail": "Review group A components",
+    "presentation": {
+      "type": "message",
+      "text": "Review group A components"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Agent\"\n    }\n  },\n  \"rawInput\": {\n    \"description\": \"Review group A components\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"title\": \"Review group A components\",\n  \"toolCallId\": \"toolu_01ECzHqAKwbzoRxHu14bJcZB\"\n}",
+    "createdAt": "2026-12-08T14:02:10.601Z",
+    "turnId": 1,
+    "actionId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "sourceId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "complete": false,
+    "subagents": [
+      {
+        "id": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+        "role": "launch",
+        "label": "Review group A components"
+      }
+    ]
+  },
+  {
+    "id": 30,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Subagent",
+    "detail": "Review group A components",
+    "presentation": {
+      "type": "message",
+      "text": "Review group A components"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Agent\"\n    }\n  },\n  \"rawInput\": {\n    \"description\": \"Review group A components\",\n    \"subagent_type\": \"fork\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01ECzHqAKwbzoRxHu14bJcZB\"\n}",
+    "createdAt": "2026-12-08T14:02:10.751Z",
+    "turnId": 1,
+    "actionId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "sourceId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "complete": false,
+    "subagents": [
+      {
+        "id": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+        "role": "launch",
+        "label": "Review group A components"
+      }
+    ]
+  },
+  {
+    "id": 31,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Subagent",
+    "detail": "Review group A components",
+    "presentation": {
+      "type": "message",
+      "text": "Review group A components"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Agent\"\n    }\n  },\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"Review the components in group A.\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawInput\": {\n    \"description\": \"Review group A components\",\n    \"prompt\": \"Review the components in group A.\",\n    \"subagent_type\": \"fork\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01ECzHqAKwbzoRxHu14bJcZB\"\n}",
+    "createdAt": "2026-12-08T14:02:18.298Z",
+    "turnId": 1,
+    "actionId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "sourceId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "complete": false,
+    "subagents": [
+      {
+        "id": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+        "role": "launch",
+        "label": "Review group A components"
+      }
+    ]
+  },
+  {
+    "id": 32,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "tool",
+    "phase": "started",
+    "title": "Subagent",
+    "detail": "Review group A components",
+    "presentation": {
+      "type": "message",
+      "text": "Review group A components"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Agent\",\n      \"toolResponse\": {\n        \"agentId\": \"a719755dcd0a95c4c\",\n        \"builtInFork\": true,\n        \"canContinueAgent\": true,\n        \"canReadOutputFile\": true,\n        \"description\": \"Review group A components\",\n        \"isAsync\": true,\n        \"prompt\": \"Review the components in group A.\",\n        \"resolvedModel\": \"claude-opus-5-5\",\n        \"status\": \"async_launched\"\n      }\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01ECzHqAKwbzoRxHu14bJcZB\"\n}",
+    "createdAt": "2026-12-08T14:02:31.554Z",
+    "turnId": 1,
+    "actionId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "sourceId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "complete": false,
+    "subagents": [
+      {
+        "id": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+        "role": "launch",
+        "label": "Review group A components"
+      }
+    ]
+  },
+  {
+    "id": 33,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "tool",
+    "phase": "completed",
+    "title": "Subagent",
+    "detail": "Review group A components",
+    "presentation": {
+      "type": "message",
+      "text": "Review group A components"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"toolName\": \"Agent\"\n    }\n  },\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": [\n    {\n      \"text\": \"Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\",\n      \"type\": \"text\"\n    }\n  ],\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"toolu_01ECzHqAKwbzoRxHu14bJcZB\"\n}",
+    "createdAt": "2026-12-08T14:02:31.581Z",
+    "turnId": 1,
+    "actionId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "sourceId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "complete": true,
+    "subagents": [
+      {
+        "id": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+        "role": "launch",
+        "label": "Review group A components"
+      }
+    ]
+  },
+  {
+    "id": 34,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call",
+    "kind": "command",
+    "phase": "started",
+    "title": "Run command",
+    "detail": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+    "verb": "Running",
+    "target": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+    "result": "Read accordion and alert source",
+    "presentation": {
+      "type": "command",
+      "command": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+      "text": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+      "outcome": "Read accordion and alert source"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"parentToolUseId\": \"toolu_01ECzHqAKwbzoRxHu14bJcZB\",\n      \"toolName\": \"Bash\"\n    }\n  },\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"Read accordion and alert source\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"kind\": \"execute\",\n  \"name\": \"Bash\",\n  \"rawInput\": {\n    \"command\": \"cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \\\"=== $f\\\"; cat -n $f; done\",\n    \"description\": \"Read accordion and alert source\"\n  },\n  \"sessionUpdate\": \"tool_call\",\n  \"title\": \"cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \\\"=== $f\\\"; cat -n $f; done\",\n  \"toolCallId\": \"toolu_01KmGhUmb6JK6qPbS2CS9VzL\"\n}",
+    "createdAt": "2026-12-08T14:02:34.696Z",
+    "parentActionId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "turnId": 1,
+    "actionId": "toolu_01KmGhUmb6JK6qPbS2CS9VzL",
+    "sourceId": "toolu_01KmGhUmb6JK6qPbS2CS9VzL",
+    "complete": false,
+    "subagents": [
+      {
+        "id": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+        "role": "member"
+      }
+    ]
+  },
+  {
+    "id": 35,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "command",
+    "phase": "started",
+    "title": "Run command",
+    "detail": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+    "verb": "Running",
+    "target": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+    "presentation": {
+      "type": "command",
+      "command": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+      "text": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"parentToolUseId\": \"toolu_01ECzHqAKwbzoRxHu14bJcZB\",\n      \"toolName\": \"Bash\",\n      \"toolResponse\": {\n        \"bashEditDiff\": {\n          \"files\": [],\n          \"moreFiles\": 0,\n          \"shared\": true\n        },\n        \"interrupted\": false,\n        \"isImage\": false,\n        \"noOutputExpected\": false,\n        \"stderr\": \"\",\n        \"stdout\": \"=== accordion/Accordion.astro\\n     1\\t---\\n     2\\timport type { HTMLAttributes } from 'astro/types';\"\n      }\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"toolCallId\": \"toolu_01KmGhUmb6JK6qPbS2CS9VzL\"\n}",
+    "createdAt": "2026-12-08T14:02:35.122Z",
+    "parentActionId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "turnId": 1,
+    "actionId": "toolu_01KmGhUmb6JK6qPbS2CS9VzL",
+    "sourceId": "toolu_01KmGhUmb6JK6qPbS2CS9VzL",
+    "complete": false,
+    "subagents": [
+      {
+        "id": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+        "role": "member"
+      }
+    ]
+  },
+  {
+    "id": 36,
+    "taskId": "claude-acp-fixture",
+    "source": "claude",
+    "type": "agent.tool_call_update",
+    "kind": "command",
+    "phase": "completed",
+    "title": "Run command",
+    "detail": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+    "verb": "Ran",
+    "target": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+    "result": "```console\n=== accordion/Accordion.astro\n     1\t---\n     2\timport type { HTMLAttributes } from 'astro/types';\n```",
+    "presentation": {
+      "type": "command",
+      "command": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+      "text": "cd /repo/src/components/cmr; for f in accordion/* alert/*; do echo \"=== $f\"; cat -n $f; done",
+      "outcome": "```console\n=== accordion/Accordion.astro\n     1\t---\n     2\timport type { HTMLAttributes } from 'astro/types';\n```"
+    },
+    "rawText": "{\n  \"_meta\": {\n    \"claudeCode\": {\n      \"parentToolUseId\": \"toolu_01ECzHqAKwbzoRxHu14bJcZB\",\n      \"toolName\": \"Bash\"\n    }\n  },\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"```console\\n=== accordion/Accordion.astro\\n     1\\t---\\n     2\\timport type { HTMLAttributes } from 'astro/types';\\n```\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": \"=== accordion/Accordion.astro\\n     1\\t---\\n     2\\timport type { HTMLAttributes } from 'astro/types';\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"toolu_01KmGhUmb6JK6qPbS2CS9VzL\"\n}",
+    "createdAt": "2026-12-08T14:02:35.124Z",
+    "parentActionId": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+    "turnId": 1,
+    "actionId": "toolu_01KmGhUmb6JK6qPbS2CS9VzL",
+    "sourceId": "toolu_01KmGhUmb6JK6qPbS2CS9VzL",
+    "complete": true,
+    "subagents": [
+      {
+        "id": "toolu_01ECzHqAKwbzoRxHu14bJcZB",
+        "role": "member"
+      }
+    ]
+  }
+]

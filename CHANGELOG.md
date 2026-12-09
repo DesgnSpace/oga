@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- While a Claude worker runs, you can now see which file it is reading or editing and what it is searching for, and open each step to see the file or the changes. Before, these steps only said "Read File" or "Edit".
+- Subagents that a Claude worker starts now show as their own rows with their work under them, instead of being hidden as thinking.
+- The line above a group of steps now says what is happening, like "Editing a file…", instead of "Using a tool…".
 - `oga watch` no longer reports success when its time runs out while some tasks are still running or waiting. It exits with code 1, the timeout code, until every task you watch has ended.
 - Workers that build new files on a branch and then switch back to `main` now save every place they worked, so later searches still find that code. SVG, HTML, shell and other text files can be saved too.
 - On a narrow window or at high zoom, the changed files panel now opens over the whole task instead of squeezing the conversation into a thin column. Close it to get back to the conversation.
