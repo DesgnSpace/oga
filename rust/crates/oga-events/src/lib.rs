@@ -709,8 +709,14 @@ struct ReadState {
     calls: acp::AcpCalls,
     ended: HashMap<String, Option<i64>>,
     claude_stream_subagents: HashMap<String, String>,
-    claude_acp_subagents: HashMap<String, SubagentLink>,
+    claude_acp_subagents: HashMap<String, ClaudeLaunch>,
     turn: Option<i64>,
+}
+
+struct ClaudeLaunch {
+    link: SubagentLink,
+    /// The launching call's result only says the subagent started.
+    background: bool,
 }
 
 fn annotate_subagents(
@@ -718,7 +724,7 @@ fn annotate_subagents(
     event: &TaskEvent,
     provider: Provider,
     claude_stream_subagents: &mut HashMap<String, String>,
-    claude_acp_subagents: &mut HashMap<String, SubagentLink>,
+    claude_acp_subagents: &mut HashMap<String, ClaudeLaunch>,
 ) {
     let payload = &event.payload;
     let is_acp = payload.contains_key("sessionUpdate");
@@ -963,41 +969,52 @@ fn annotate_claude_acp_subagent(
     view: &mut TaskEventView,
     event: &TaskEvent,
     payload: &BTreeMap<String, Value>,
-    claude_acp_subagents: &mut HashMap<String, SubagentLink>,
+    claude_acp_subagents: &mut HashMap<String, ClaudeLaunch>,
 ) {
     let claude = payload.get("_meta").and_then(|meta| meta.get("claudeCode"));
-    let is_subagent = claude
-        .and_then(|meta| meta.get("subagent"))
-        .and_then(Value::as_bool)
-        == Some(true);
-    let tool_response = claude
+    // Some adapter versions flag the call; others only name the tool.
+    let launches = claude.is_some_and(|meta| {
+        meta.get("subagent").and_then(Value::as_bool) == Some(true)
+            || matches!(text_value(meta.get("toolName")), Some("Agent" | "Task"))
+    });
+    let response = claude
         .and_then(|meta| meta.get("toolResponse"))
-        .and_then(Value::as_object)
-        .filter(|response| {
-            text_value(response.get("status")) == Some("completed")
-                && string_value(response, &["agentId"]).is_some()
-                && string_value(response, &["agentType"]).is_some()
-        });
+        .and_then(Value::as_object);
+    let finished = response.filter(|response| {
+        text_value(response.get("status")) == Some("completed")
+            && string_value(response, &["agentId"]).is_some()
+            && string_value(response, &["agentType"]).is_some()
+    });
     let id = tree_value(payload, &["toolCallId"]);
     let existing = id.as_ref().and_then(|id| claude_acp_subagents.get(id));
-    if (is_subagent || tool_response.is_some() || existing.is_some())
+    if (launches || finished.is_some() || existing.is_some())
         && let Some(id) = id
     {
         view.kind = EventKind::Tool;
         view.title = "Subagent".into();
+        view.phase = match text_value(payload.get("status")) {
+            Some("failed") => EventPhase::Failed,
+            Some("completed") => EventPhase::Completed,
+            _ => EventPhase::Started,
+        };
+        let background = existing.is_some_and(|launch| launch.background)
+            || response.is_some_and(|response| {
+                text_value(response.get("status")) == Some("async_launched")
+            });
+        let known = existing.map(|launch| &launch.link);
         let raw_input = payload.get("rawInput").and_then(Value::as_object);
         let label = subagent_label(raw_input)
-            .or_else(|| existing.and_then(|link| link.label.clone()))
+            .or_else(|| known.and_then(|link| link.label.clone()))
             .or_else(|| {
-                tool_response
+                finished
                     .and_then(|response| string_value(response, &["agentType"]))
                     .and_then(one_line)
             });
-        let report = tool_response
+        let report = finished
             .and_then(claude_tool_response_report)
-            .or_else(|| existing.and_then(|link| link.report.clone()))
+            .or_else(|| known.and_then(|link| link.report.clone()))
             .or_else(|| {
-                completed(event, payload)
+                (!background && completed(event, payload))
                     .then(|| acp_content_text(payload))
                     .flatten()
             });
@@ -1007,7 +1024,13 @@ fn annotate_claude_acp_subagent(
             label,
             report,
         };
-        claude_acp_subagents.insert(id, link.clone());
+        claude_acp_subagents.insert(
+            id,
+            ClaudeLaunch {
+                link: link.clone(),
+                background,
+            },
+        );
         view.subagents.push(link);
     }
     if let Some(id) = claude

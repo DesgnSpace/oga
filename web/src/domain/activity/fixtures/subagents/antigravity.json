@@ -637,12 +637,12 @@
     "kind": "tool",
     "phase": "started",
     "title": "Search",
-    "detail": "Running search_directory",
+    "detail": "^export\\s+",
     "verb": "Searching",
-    "target": "Running search_directory",
+    "target": "^export\\s+",
     "presentation": {
       "type": "tool",
-      "text": "Running search_directory"
+      "text": "^export\\s+"
     },
     "rawText": "{\n  \"kind\": \"search\",\n  \"locations\": [\n    {\n      \"path\": \"/Users/malico/desgn/oga/web/src/domain/activity/index.ts\"\n    }\n  ],\n  \"rawInput\": {\n    \"directory_path\": \"/Users/malico/desgn/oga/web/src/domain/activity/index.ts\",\n    \"num_results\": 0,\n    \"query\": \"^export\\\\s+\"\n  },\n  \"sessionUpdate\": \"tool_call\",\n  \"status\": \"in_progress\",\n  \"title\": \"Running search_directory\",\n  \"toolCallId\": \"86fe1f3b-8810-42d0-95e2-558f67fea4b2:3\"\n}",
     "createdAt": "2026-09-24T19:16:08.772Z",
@@ -675,12 +675,12 @@
     "kind": "tool",
     "phase": "completed",
     "title": "Search",
-    "detail": "Running search_directory",
+    "detail": "^export\\s+",
     "verb": "Searched",
-    "target": "Running search_directory",
+    "target": "^export\\s+",
     "presentation": {
       "type": "tool",
-      "text": "Running search_directory"
+      "text": "^export\\s+"
     },
     "rawText": "{\n  \"rawOutput\": \"Grep search exports in index.ts\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"86fe1f3b-8810-42d0-95e2-558f67fea4b2:3\"\n}",
     "createdAt": "2026-09-24T19:16:11.060Z",
@@ -864,12 +864,12 @@
     "kind": "tool",
     "phase": "started",
     "title": "Search",
-    "detail": "Running search_directory",
+    "detail": "^export\\s+",
     "verb": "Searching",
-    "target": "Running search_directory",
+    "target": "^export\\s+",
     "presentation": {
       "type": "tool",
-      "text": "Running search_directory"
+      "text": "^export\\s+"
     },
     "rawText": "{\n  \"kind\": \"search\",\n  \"locations\": [\n    {\n      \"path\": \"/Users/malico/desgn/oga/web/src/domain/activity/acp.test.ts\"\n    }\n  ],\n  \"rawInput\": {\n    \"directory_path\": \"/Users/malico/desgn/oga/web/src/domain/activity/acp.test.ts\",\n    \"num_results\": 0,\n    \"query\": \"^export\\\\s+\"\n  },\n  \"sessionUpdate\": \"tool_call\",\n  \"status\": \"in_progress\",\n  \"title\": \"Running search_directory\",\n  \"toolCallId\": \"86fe1f3b-8810-42d0-95e2-558f67fea4b2:4\"\n}",
     "createdAt": "2026-09-24T19:16:19.825Z",
@@ -885,12 +885,12 @@
     "kind": "tool",
     "phase": "completed",
     "title": "Search",
-    "detail": "Running search_directory",
+    "detail": "^export\\s+",
     "verb": "Searched",
-    "target": "Running search_directory",
+    "target": "^export\\s+",
     "presentation": {
       "type": "tool",
-      "text": "Running search_directory"
+      "text": "^export\\s+"
     },
     "rawText": "{\n  \"rawOutput\": \"Grep search exports in acp.test.ts\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"86fe1f3b-8810-42d0-95e2-558f67fea4b2:4\"\n}",
     "createdAt": "2026-09-24T19:16:19.835Z",
@@ -1615,12 +1615,12 @@
     "kind": "tool",
     "phase": "started",
     "title": "Search",
-    "detail": "Running search_directory",
+    "detail": "^export\\s+",
     "verb": "Searching",
-    "target": "Running search_directory",
+    "target": "^export\\s+",
     "presentation": {
       "type": "tool",
-      "text": "Running search_directory"
+      "text": "^export\\s+"
     },
     "rawText": "{\n  \"kind\": \"search\",\n  \"locations\": [\n    {\n      \"path\": \"/Users/malico/desgn/oga/web/src/domain/activity/index.test.ts\"\n    }\n  ],\n  \"rawInput\": {\n    \"directory_path\": \"/Users/malico/desgn/oga/web/src/domain/activity/index.test.ts\",\n    \"num_results\": 0,\n    \"query\": \"^export\\\\s+\"\n  },\n  \"sessionUpdate\": \"tool_call\",\n  \"status\": \"in_progress\",\n  \"title\": \"Running search_directory\",\n  \"toolCallId\": \"86fe1f3b-8810-42d0-95e2-558f67fea4b2:5\"\n}",
     "createdAt": "2026-09-24T19:16:28.634Z",
@@ -1636,12 +1636,12 @@
     "kind": "tool",
     "phase": "completed",
     "title": "Search",
-    "detail": "Running search_directory",
+    "detail": "^export\\s+",
     "verb": "Searched",
-    "target": "Running search_directory",
+    "target": "^export\\s+",
     "presentation": {
       "type": "tool",
-      "text": "Running search_directory"
+      "text": "^export\\s+"
     },
     "rawText": "{\n  \"rawOutput\": \"Grep search exports in index.test.ts\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"86fe1f3b-8810-42d0-95e2-558f67fea4b2:5\"\n}",
     "createdAt": "2026-09-24T19:16:28.649Z",
@@ -1673,12 +1673,12 @@
     "kind": "tool",
     "phase": "started",
     "title": "Search",
-    "detail": "Running search_directory",
+    "detail": "export",
     "verb": "Searching",
-    "target": "Running search_directory",
+    "target": "export",
     "presentation": {
       "type": "tool",
-      "text": "Running search_directory"
+      "text": "export"
     },
     "rawText": "{\n  \"kind\": \"search\",\n  \"locations\": [\n    {\n      \"path\": \"/Users/malico/desgn/oga/web/src/domain/activity/index.ts\"\n    }\n  ],\n  \"rawInput\": {\n    \"directory_path\": \"/Users/malico/desgn/oga/web/src/domain/activity/index.ts\",\n    \"num_results\": 0,\n    \"query\": \"export\"\n  },\n  \"sessionUpdate\": \"tool_call\",\n  \"status\": \"in_progress\",\n  \"title\": \"Running search_directory\",\n  \"toolCallId\": \"86fe1f3b-8810-42d0-95e2-558f67fea4b2:6\"\n}",
     "createdAt": "2026-09-24T19:16:38.060Z",
@@ -1694,12 +1694,12 @@
     "kind": "tool",
     "phase": "completed",
     "title": "Search",
-    "detail": "Running search_directory",
+    "detail": "export",
     "verb": "Searched",
-    "target": "Running search_directory",
+    "target": "export",
     "presentation": {
       "type": "tool",
-      "text": "Running search_directory"
+      "text": "export"
     },
     "rawText": "{\n  \"rawOutput\": \"Grep all export lines in index.ts\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"86fe1f3b-8810-42d0-95e2-558f67fea4b2:6\"\n}",
     "createdAt": "2026-09-24T19:16:38.073Z",

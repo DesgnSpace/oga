@@ -295,6 +295,162 @@ fn a_route_outlives_a_branch_that_dropped_its_target() {
     );
 }
 
+/// A task running in `checkout` that started before any of its commits.
+fn task_in(checkout: &Checkout) -> Task {
+    Task {
+        id: "task-relearn".into(),
+        profile_id: "profile-relearn".into(),
+        model: "model-relearn".into(),
+        cwd: checkout.path().display().to_string(),
+        scope: everything(),
+        created_at: "2000-01-01T00:00:00.000Z".into(),
+        ..Task::default()
+    }
+}
+
+/// Routes into a branch the worker committed and left still save. Another
+/// worktree's branch, and commits from before the task, are refused.
+#[test]
+fn routes_into_a_branch_left_for_main_still_save() {
+    let checkout = Checkout::new(ON_MAIN);
+    let elsewhere = tempdir().expect("worktree directory is creatable");
+    let other = elsewhere.path().join("other");
+    checkout.git(&[
+        "worktree",
+        "add",
+        "--quiet",
+        "-b",
+        "other",
+        other.to_str().expect("utf-8 path"),
+    ]);
+    fs::create_dir_all(other.join("src")).expect("source directory is creatable");
+    fs::write(other.join("src/payouts.ts"), ON_BRANCH).expect("fixture file writes");
+    for args in [
+        &["add", "--all"][..],
+        &["commit", "--quiet", "-m", "payouts"],
+    ] {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&other)
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {args:?} failed");
+    }
+    checkout.git(&["switch", "--quiet", "--create", "refunds"]);
+    checkout.write("src/refunds.ts", ON_BRANCH);
+    checkout.write("src/billing.ts", &format!("{ON_MAIN}{ON_BRANCH}"));
+    checkout.commit("refunds");
+    checkout.git(&["switch", "--quiet", "main"]);
+    let (_database, store) = store();
+    let index = ContextIndex::new(&store);
+
+    let result = index
+        .learn_routes(
+            &task_in(&checkout),
+            &[
+                LearnRouteProposal {
+                    hints: vec!["refund file".into()],
+                    path: "src/refunds.ts".into(),
+                    symbol: None,
+                },
+                LearnRouteProposal {
+                    hints: vec!["money back".into()],
+                    path: "src/refunds.ts".into(),
+                    symbol: Some("refundCard".into()),
+                },
+                LearnRouteProposal {
+                    hints: vec!["billing refund".into()],
+                    path: "src/billing.ts".into(),
+                    symbol: Some("refundCard".into()),
+                },
+                LearnRouteProposal {
+                    hints: vec!["never written".into()],
+                    path: "src/ghost.ts".into(),
+                    symbol: None,
+                },
+                LearnRouteProposal {
+                    hints: vec!["payouts".into()],
+                    path: "src/payouts.ts".into(),
+                    symbol: None,
+                },
+            ],
+        )
+        .expect("relearn runs");
+    assert_eq!(result.accepted, 3, "{:?}", result.rejected);
+    assert_eq!(
+        result.rejected.iter().map(|r| r.index).collect::<Vec<_>>(),
+        [3, 4],
+        "a file no commit holds, or only another worktree's branch, is refused"
+    );
+
+    let later = Task {
+        created_at: "2090-01-01T00:00:00.000Z".into(),
+        ..task_in(&checkout)
+    };
+    let stale = index
+        .learn_routes(
+            &later,
+            &[LearnRouteProposal {
+                hints: vec!["refund file".into()],
+                path: "src/refunds.ts".into(),
+                symbol: None,
+            }],
+        )
+        .expect("relearn runs");
+    assert_eq!(
+        stale.accepted, 0,
+        "a commit from before the task started is not read"
+    );
+
+    checkout.git(&["switch", "--quiet", "refunds"]);
+    index
+        .build(checkout.path(), BuildOptions::default())
+        .expect("the checkout indexes");
+    let found = anchors(&index, &checkout.target(), "money back");
+    assert_eq!(
+        found.first().map(String::as_str),
+        Some("src/refunds.ts#refundCard"),
+        "{found:?}"
+    );
+}
+
+/// A text file the index has no grammar for, like `.svg`, saves as a whole
+/// file, but not with a symbol.
+#[test]
+fn a_whole_file_route_into_an_svg_saves() {
+    let checkout = Checkout::new(ON_MAIN);
+    checkout.write(
+        "app/icon.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n",
+    );
+    let (_database, store) = store();
+    let index = ContextIndex::new(&store);
+    let proposal = |symbol: Option<&str>| LearnRouteProposal {
+        hints: vec!["app icon".into()],
+        path: "app/icon.svg".into(),
+        symbol: symbol.map(str::to_owned),
+    };
+
+    let result = index
+        .learn_routes(
+            &task_in(&checkout),
+            &[proposal(None), proposal(Some("svg"))],
+        )
+        .expect("relearn runs");
+    assert_eq!(result.accepted, 1, "{:?}", result.rejected);
+    assert_eq!(
+        result.rejected.len(),
+        1,
+        "a symbol in an svg cannot be checked"
+    );
+    let found = anchors(&index, &checkout.target(), "app icon");
+    assert_eq!(
+        found.first().map(String::as_str),
+        Some("app/icon.svg"),
+        "{found:?}"
+    );
+}
+
 /// An index left behind by an older layout is rebuilt, not merged into. A
 /// merge would write today's rows beside yesterday's and then stamp the whole
 /// thing as current.

@@ -214,10 +214,6 @@ function appendCallEntry(entries: WorkEntry[], row: TraceRow): void {
 type CallKind = "command" | "file-read" | "file-edit" | "search" | "tool";
 
 function callKind(row: TraceRow): CallKind {
-  if (row.state === "running") {
-    if (row.event?.kind === "command") return "command";
-    return "tool";
-  }
   if (row.event?.kind === "command") return "command";
   if (row.event?.kind === "file") {
     const verb = row.verb?.toLowerCase();
