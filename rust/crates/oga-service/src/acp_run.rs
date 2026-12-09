@@ -8,7 +8,7 @@
 
 use std::{
     collections::HashMap,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -48,6 +48,7 @@ use crate::{
         record_profile_outcome, settle_task, worker_env,
     },
     prompt::{WorkerOutcome, classify_failure, interpret_worker_outcome, rate_limit_reset_at},
+    shell_scope::normalize,
     transport::{self, AcpStart},
 };
 
@@ -1280,11 +1281,32 @@ impl TaskPolicy {
         fields: &oga_acp::schema::ToolCallUpdateFields,
         writes: bool,
     ) -> Vec<String> {
-        fields
+        let reported: Vec<PathBuf> = fields
             .locations
             .iter()
             .flatten()
-            .map(|location| location.path.as_path())
+            .map(|location| location.path.clone())
+            .collect();
+        let paths = fields
+            .raw_input
+            .as_ref()
+            .and_then(Value::as_object)
+            .filter(|input| {
+                input.keys().all(|field| {
+                    matches!(
+                        field.as_str(),
+                        "command" | "description" | "timeout" | "run_in_background"
+                    )
+                })
+            })
+            .and_then(|input| input.get("command"))
+            .and_then(Value::as_str)
+            .filter(|_| fields.kind == Some(ToolKind::Execute))
+            .and_then(|command| crate::shell_scope::locations(&self.cwd, command, &reported))
+            .unwrap_or(reported);
+        paths
+            .iter()
+            .map(PathBuf::as_path)
             .filter(|path| !self.scope.covers(&self.cwd, writes, path))
             .filter(|path| {
                 writes
@@ -1498,22 +1520,6 @@ fn relative_inside(cwd: &Path, path: &Path) -> Option<String> {
             .ok()
             .map(|relative| relative.to_string_lossy().replace('\\', "/"))
     })
-}
-
-fn normalize(path: &Path) -> Option<PathBuf> {
-    let mut normal = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !normal.pop() {
-                    return None;
-                }
-            }
-            other => normal.push(other),
-        }
-    }
-    Some(normal)
 }
 
 #[cfg(test)]

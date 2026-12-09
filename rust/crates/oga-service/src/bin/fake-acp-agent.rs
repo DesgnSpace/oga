@@ -705,6 +705,46 @@ fn prompt(
                 &format!("confirmed: {answer}\nOGA_RESULT: completed"),
             );
         }
+        "shell-scope" => {
+            let input: Value = params["prompt"]
+                .as_array()
+                .expect("prompt")
+                .iter()
+                .filter_map(|block| block["text"].as_str())
+                .flat_map(str::lines)
+                .find_map(|line| serde_json::from_str::<Value>(line).ok())
+                .expect("shell permission fixture");
+            emit(&json!({
+                "jsonrpc": "2.0",
+                "id": 9004,
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": session,
+                    "toolCall": {
+                        "toolCallId": "shell-9004",
+                        "title": input["command"],
+                        "kind": "execute",
+                        "rawInput": input.get("rawInput").cloned().unwrap_or_else(|| json!({"command": input["command"]})),
+                        "locations": input["locations"],
+                    },
+                    "options": [
+                        {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                        {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+                    ],
+                },
+            }));
+            for line in lines.by_ref() {
+                let message: Value = serde_json::from_str(&line).expect("message");
+                log(log_path, &json!({"received": message}));
+                if message["id"] == 9004 {
+                    let answer = message["result"]["outcome"]["optionId"]
+                        .as_str()
+                        .unwrap_or("no answer");
+                    chunk(&session, &format!("step: {answer}\nOGA_RESULT: completed"));
+                    break;
+                }
+            }
+        }
         "permission" => {
             let cwd = env::current_dir().expect("cwd").display().to_string();
             let inside = ask_permission(

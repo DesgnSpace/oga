@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Workers reading files after a plain `cd` in a command no longer stop to ask about paths that are still inside the approved area.
 - On a narrow window or at high zoom, the changed files panel now opens over the whole task instead of squeezing the conversation into a thin column. Close it to get back to the conversation.
 - Words with underscores in replies, like `snake_case_name`, now show as written instead of turning part of the word into italics.
 - Icons across the app are a step larger, so they are easier to spot in the sidebar, task list, task page, menus and buttons. Task status dots are larger too.
