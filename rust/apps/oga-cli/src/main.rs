@@ -47,6 +47,8 @@ use tokio::{
 const DEFAULT_PORT: u16 = 7331;
 const WAL_CHECKPOINT_INTERVAL: Duration = Duration::from_secs(30);
 const DEFAULT_WATCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// Watch exit code: the deadline passed before every watched task ended.
+const WATCH_TIMED_OUT: i32 = 1;
 /// Watch exit code: a watched task asks a question.
 const WATCH_NEEDS_INPUT: i32 = 3;
 /// Watch exit code: a watched task failed or is blocked.
@@ -1794,13 +1796,12 @@ async fn run_watch(args: &[String]) -> CliResult<i32> {
         SocketWatchResult::Fallback {
             cursor,
             pending,
-            settled,
             reason,
         } => {
             if reason == "event socket closed" {
                 eprintln!("event socket lost: {reason}; falling back to database");
             }
-            run_database_watch(&parsed, deadline, cursor, pending, settled).await
+            run_database_watch(&parsed, deadline, cursor, pending).await
         }
     }
 }
@@ -1810,7 +1811,6 @@ enum SocketWatchResult {
     Fallback {
         cursor: i64,
         pending: HashSet<String>,
-        settled: usize,
         reason: String,
     },
 }
@@ -1827,7 +1827,6 @@ async fn run_socket_watch(
         return Ok(SocketWatchResult::Fallback {
             cursor: 0,
             pending: args.task_ids.iter().cloned().collect(),
-            settled: 0,
             reason: "the deadline expired before connecting".into(),
         });
     }
@@ -1837,7 +1836,6 @@ async fn run_socket_watch(
             return Ok(SocketWatchResult::Fallback {
                 cursor: 0,
                 pending: args.task_ids.iter().cloned().collect(),
-                settled: 0,
                 reason: format!("{}: {error}", path.display()),
             });
         }
@@ -1845,7 +1843,6 @@ async fn run_socket_watch(
             return Ok(SocketWatchResult::Fallback {
                 cursor: 0,
                 pending: args.task_ids.iter().cloned().collect(),
-                settled: 0,
                 reason: format!("connecting to {} outlasted the deadline", path.display()),
             });
         }
@@ -1866,7 +1863,6 @@ async fn run_socket_watch(
             return Ok(SocketWatchResult::Fallback {
                 cursor: 0,
                 pending: args.task_ids.iter().cloned().collect(),
-                settled: 0,
                 reason: "event socket closed before hello".into(),
             });
         }
@@ -1880,7 +1876,6 @@ async fn run_socket_watch(
         .map_err(|error| CliError::new(format!("invalid event socket hello: {error}")))?;
     let mut cursor = hello.hello.initial_cursor.unwrap_or(0);
     let mut pending = args.task_ids.iter().cloned().collect::<HashSet<_>>();
-    let mut settled = 0;
 
     loop {
         let Some(line) = read_line_until(&mut reader, deadline).await? else {
@@ -1894,7 +1889,6 @@ async fn run_socket_watch(
             return Ok(SocketWatchResult::Fallback {
                 cursor,
                 pending,
-                settled,
                 reason: reason.into(),
             });
         };
@@ -1910,7 +1904,6 @@ async fn run_socket_watch(
             continue;
         }
         let ended = settle_watch_tasks(&frame.tasks, &mut pending);
-        settled += ended.len();
         if let Some(code) = attention_code(&ended) {
             return Ok(SocketWatchResult::Complete(code));
         }
@@ -1945,7 +1938,6 @@ async fn run_database_watch(
     deadline: tokio::time::Instant,
     mut cursor: i64,
     mut pending: HashSet<String>,
-    mut settled: usize,
 ) -> CliResult<i32> {
     let store = match Store::open_observe(database_path()) {
         Ok(store) => store,
@@ -2003,7 +1995,6 @@ async fn run_database_watch(
         if events.is_empty() {
             let tasks = load_watch_tasks(&store, &pending)?;
             let ended = settle_watch_tasks(&tasks, &mut pending);
-            settled += ended.len();
             if let Some(code) = attention_code(&ended) {
                 let _ = store.close();
                 return Ok(code);
@@ -2019,14 +2010,17 @@ async fn run_database_watch(
     if !pending.is_empty() {
         let tasks = load_watch_tasks(&store, &pending)?;
         let ended = settle_watch_tasks(&tasks, &mut pending);
-        settled += ended.len();
         if let Some(code) = attention_code(&ended) {
             let _ = store.close();
             return Ok(code);
         }
     }
     let _ = store.close();
-    Ok(if settled > 0 { 0 } else { 1 })
+    Ok(if pending.is_empty() {
+        0
+    } else {
+        WATCH_TIMED_OUT
+    })
 }
 
 #[derive(Debug)]
