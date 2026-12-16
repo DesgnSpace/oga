@@ -179,12 +179,12 @@ pub fn render_template(template: &str, values: &[(&str, String)]) -> String {
 fn memories_section(memories: &[MemoryEntry]) -> String {
     let facts = memories
         .iter()
-        .map(|memory| format!("- {}: {}", memory.key, memory.value))
+        .map(|memory| format!("- [{}] {}: {}", memory.scope(), memory.key, memory.value))
         .collect::<Vec<_>>()
         .join("\n");
     [
         "## Memories".to_owned(),
-        "Treat these project facts as shared context. If one conflicts with the task or current files, report the conflict.".to_owned(),
+        "Treat these global and project facts as shared context. If one conflicts with the task or current files, report the conflict.".to_owned(),
         facts,
     ]
     .join("\n")

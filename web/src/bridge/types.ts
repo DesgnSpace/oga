@@ -348,6 +348,10 @@ export interface ProfileView {
   command?: string[];
 }
 
+export type GlobalMemoryChange =
+  | { action: "set"; key: string; value: string; expectedVersion: number }
+  | { action: "remove"; key: string; expectedVersion: number };
+
 export interface MemoryEntry {
   cwd: string;
   key: string;
@@ -773,6 +777,8 @@ export type BrokerCall =
   | { call: "taskBranch"; taskId: string }
   | { call: "taskBranches"; taskId: string }
   | { call: "openTaskFile"; taskId: string; path: string }
+  | { call: "globalMemories" }
+  | { call: "changeGlobalMemory"; request: GlobalMemoryChange }
   | { call: "memories"; cwd: string }
   | { call: "callerPrompt" }
   | { call: "modelSettings"; refresh?: boolean }
@@ -814,6 +820,8 @@ export interface BrokerCallResult {
   taskBranch: { branch?: string; source: "checkout" | "recorded" };
   taskBranches: TaskBranches;
   openTaskFile: void;
+  globalMemories: MemoryEntry[];
+  changeGlobalMemory: MemoryEntry[];
   memories: MemoryEntry[];
   callerPrompt: PromptConfig;
   modelSettings: ModelSettingsSnapshot;

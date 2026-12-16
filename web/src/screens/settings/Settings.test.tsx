@@ -330,8 +330,21 @@ describe("connections tab", () => {
 });
 
 describe("settings navigation", () => {
-  it("filters the rail by user-facing section labels", async () => {
-    setTransport(makeTransport());
+  it("keeps unsaved edits after a conflict and reloads the latest memory on cancel", async () => {
+    const transport = makeTransport();
+    let value = "original";
+    setTransport({
+      ...transport,
+      async invoke<T>(command: string, args?: Record<string, unknown>) {
+        const call = args?.call as BrokerCall;
+        if (call.call === "globalMemories") return [{key: "style", value, version: 1}] as T;
+        if (call.call === "changeGlobalMemory") {
+          value = "newer value";
+          throw new Error("memory revision conflict");
+        }
+        return transport.invoke<T>(command, args);
+      },
+    });
     render(<SettingsPage />);
 
     await screen.findByRole("tab", { name: "Workers" });
@@ -342,7 +355,15 @@ describe("settings navigation", () => {
     expect(screen.queryByRole("tab", { name: "Brief rules" })).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: "Memories" }));
-    expect(await screen.findByRole("heading", { name: "Project memories" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "All projects" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const field = screen.getByRole("textbox", {name: "Memory for all projects"}) as HTMLTextAreaElement;
+    fireEvent.change(field, {target: {value: "my edits"}});
+    fireEvent.click(screen.getByRole("button", {name: "Save memory"}));
+    await screen.findByRole("alert");
+    expect(field.value).toBe("my edits");
+    fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+    expect(await screen.findByText("newer value")).toBeTruthy();
   });
 });
 

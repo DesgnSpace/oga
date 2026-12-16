@@ -57,8 +57,10 @@ async function brokerCall(call: Record<string, unknown>): Promise<unknown> {
       return get(`/api/tasks/${id}/branch`);
     case "taskBranches":
       return get(`/api/tasks/${id}/branches`);
+    case "globalMemories":
+      return get("/api/memories/global");
     case "memories":
-      return get(`/api/memories?cwd=${enc(call.cwd)}`);
+      return (await get<{ memories: unknown[] }>(`/api/memories?cwd=${enc(call.cwd)}`)).memories;
     case "callerPrompt":
       return get("/api/caller-prompts");
     case "modelSettings":

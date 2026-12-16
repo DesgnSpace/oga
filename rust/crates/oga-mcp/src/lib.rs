@@ -23,7 +23,7 @@ use oga_service::{
     FollowUpQueue, HandoffRequest, ReplyRequest, ResumeRequest, SteerRequest,
     WorktreeRemoveRequest,
 };
-use rusqlite::{OptionalExtension, params};
+
 use serde_json::{Value, json};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -482,81 +482,23 @@ impl McpServer {
     }
 
     fn memory(&self, args: &Value) -> Result<(Value, Option<String>), McpError> {
-        let action = required_string(args, "action")?;
-        let cwd = required_string(args, "cwd")?;
-        let key = optional_string(args, "key");
-        let service = self.state.store.repositories().memories();
-        match action.as_str() {
-            "list" => Ok((json!(service.list(&cwd)?), Some(cwd))),
-            "get" => {
-                let key = key.ok_or_else(|| McpError::Message("memory get requires key".into()))?;
-                Ok((
-                    json!(
-                        service
-                            .list(&cwd)?
-                            .into_iter()
-                            .find(|entry| entry.key == key)
-                    ),
-                    Some(cwd),
-                ))
+        use oga_service::memory::Memory;
+        let cwd = match args.get("scope").map(Value::as_str) {
+            None | Some(Some("project")) => Some(required_string(args, "cwd")?),
+            Some(Some("global")) => None,
+            _ => {
+                return Err(McpError::InvalidParams(
+                    "scope must be project or global".into(),
+                ));
             }
-            "set" => {
-                let key = key.ok_or_else(|| McpError::Message("memory set requires key".into()))?;
-                let value = args
-                    .get("value")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| McpError::Message("memory set requires value".into()))?;
-                if value.trim().is_empty() {
-                    return Err(McpError::Message("memory value must not be empty".into()));
-                }
-                let current = service
-                    .list(&cwd)?
-                    .into_iter()
-                    .find(|entry| entry.key == key);
-                let entry = oga_domain::MemoryEntry {
-                    cwd: cwd.clone(),
-                    key,
-                    value: value.trim().into(),
-                    version: current.as_ref().map_or(1, |entry| entry.version),
-                    created_at: current.as_ref().map_or_else(
-                        || Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
-                        |entry| entry.created_at.clone(),
-                    ),
-                    updated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
-                };
-                let expected = optional_u64(args, "expectedVersion")?;
-                Ok((json!(service.upsert(&entry, expected)?), Some(cwd)))
-            }
-            "remove" => {
-                let key =
-                    key.ok_or_else(|| McpError::Message("memory remove requires key".into()))?;
-                let expected = optional_u64(args, "expectedVersion")?;
-                let removed = self.state.store.transaction(|tx| {
-                    if let Some(expected) = expected {
-                        let current: Option<u64> = tx
-                            .query_row(
-                                "SELECT version FROM memories WHERE cwd=? AND key=?",
-                                params![cwd, key],
-                                |row| row.get(0),
-                            )
-                            .optional()?;
-                        if current != Some(expected) {
-                            return Err(oga_store::StoreError::Refusal(
-                                "memory revision conflict".into(),
-                            ));
-                        }
-                    }
-                    Ok(tx.execute(
-                        "DELETE FROM memories WHERE cwd=? AND key=?",
-                        params![cwd, key],
-                    )? != 0)
-                })?;
-                Ok((json!({ "removed": removed }), Some(cwd)))
-            }
-            _ => Err(McpError::InvalidParams(format!(
-                "unknown memory action: {action}"
-            ))),
-        }
+        };
+        let memory = match &cwd {
+            Some(path) => Memory::project(&self.state.store, path)?,
+            None => Memory::global(&self.state.store),
+        };
+        let action = serde_json::from_value(args.clone())
+            .map_err(|err| McpError::InvalidParams(err.to_string()))?;
+        Ok((json!(memory.run(action)?), cwd))
     }
 
     fn query(&self, args: &Value) -> Result<(Value, Option<String>), McpError> {

@@ -1,3 +1,5 @@
+mod memory;
+
 use std::{
     collections::{BTreeMap, HashSet},
     env,
@@ -142,7 +144,15 @@ async fn run(args: Vec<String>) -> CliResult<i32> {
         return Ok(0);
     };
 
-    if asks_for_help(&args[1..])
+    let options = if command == "memory" {
+        args[1..]
+            .split(|arg| arg == "--")
+            .next()
+            .unwrap_or_default()
+    } else {
+        &args[1..]
+    };
+    if asks_for_help(options)
         && let Some(usage) = command_usage(command)
     {
         println!("{usage}");
@@ -158,6 +168,7 @@ async fn run(args: Vec<String>) -> CliResult<i32> {
         "tail" => run_tail(&args[1..]).await,
         "query" => run_query(&args[1..]).await,
         "relearn" => run_relearn(&args[1..]).await,
+        "memory" => memory::run(&args[1..]),
         "love" => run_love(&args[1..]).await,
         "inflight" => run_inflight(),
         "delegate" => run_delegate(&args[1..]).await,
@@ -781,6 +792,8 @@ Usage: oga <command> [options]
                        answers come back; --limit N changes that. --in PATH
                        answers only from that folder or file; repeat it for
                        more than one.
+  memory <action>      List, get, set or remove project memories. Use --global
+                       for facts that apply in every project. Add --json for agents.
   love [worker:model[:effort]]...  Send work that names no model to the first
                         destination that can take it. Add
                         --when ui,review to send only those kinds of
@@ -851,6 +864,7 @@ fn asks_for_help(args: &[String]) -> bool {
 fn command_usage(command: &str) -> Option<String> {
     match command {
         "delegate" | "love" | "query" | "relearn" | "help" | "--help" | "-h" | "--stdio" => None,
+        "memory" => Some(memory::USAGE.to_owned()),
         "watch" => Some(watch_usage()),
         "tail" => Some(tail_usage().to_owned()),
         "cleanup" => Some(cleanup_usage().to_owned()),

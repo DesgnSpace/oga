@@ -63,6 +63,10 @@ pub enum BrokerCall {
         channel: Option<String>,
         limit: Option<u64>,
     },
+    GlobalMemories,
+    ChangeGlobalMemory {
+        request: oga_domain::MemoryAction,
+    },
     Memories {
         cwd: String,
     },
@@ -307,6 +311,10 @@ mod native {
                     self.consumer_inbox(&consumer_id, channel.as_deref(), limit)
                         .await,
                 ),
+                BrokerCall::GlobalMemories => encode(self.global_memories(None).await),
+                BrokerCall::ChangeGlobalMemory { request } => {
+                    encode(self.global_memories(Some(&request)).await)
+                }
                 BrokerCall::Memories { cwd } => encode(self.memories(&cwd).await),
                 BrokerCall::CallerPrompt => encode(self.caller_prompt().await),
                 BrokerCall::ModelSettings { refresh } => {

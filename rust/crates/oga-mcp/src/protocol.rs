@@ -11,7 +11,7 @@ const MCP_INSTRUCTIONS: &str = concat!(
     "Oga runs agent work on external provider accounts. The loop: `query` locates code in a project, `tasks` finds work already delegated so a second task is not opened on it, `delegate` starts new work, `inspect` reads what a task produced.\n",
     "Nothing waits for a task to finish: `oga watch <taskId>...` exits when any task needs input or fails (exit 3: needs input; then `inspect` and `reply`), or when all end (exit 0).\n",
     "By state: `reply` answers needs_input, `steer` redirects a running task, `edit` changes one not yet started or requeues a cancelled one, `resume` continues a stopped one, `handoff` moves one to another model or account, `cancel` stops it, `archive` hides it. Every task response carries `next`: the calls that fit its state.\n",
-    "Delegation sends the prompt, the directory's memories, and whatever the worker reads on disk to an external provider account. Confirm that destination and data scope with the user before the first delegate in a project, and when a task would widen it.",
+    "Delegation sends the prompt, global and project memories, and whatever the worker reads on disk to an external provider account. Confirm that destination and data scope with the user before the first delegate in a project, and when a task would widen it.",
 );
 
 const DELEGATE_DESCRIPTION: &str = concat!(
@@ -40,8 +40,9 @@ const TASKS_DESCRIPTION: &str = concat!(
 );
 
 const MEMORY_DESCRIPTION: &str = concat!(
-    "Read and write durable facts for one project directory: decisions, conventions, constraints. Every later worker there gets them in its prompt, so keep secrets and running-task state out. ",
-    "`set` raises the key's version; pass `expectedVersion` so a change made in between is not overwritten.",
+    "Use global for facts true in every project. Otherwise use project (default). ",
+    "Project list includes both scopes. Project keys win. Other actions target one scope. ",
+    "Workers receive these facts. Omit secrets.",
 );
 
 const QUERY_DESCRIPTION: &str = concat!(
@@ -614,39 +615,40 @@ fn shared_tools() -> Vec<Value> {
                     "action".into(),
                     described(
                         json!({ "type": "string", "enum": ["list", "get", "set", "remove"] }),
-                        "What to do: read every entry for the directory, read one by key, write one, or delete one.",
+                        "Operation.",
+                    ),
+                ),
+                (
+                    "scope".into(),
+                    described(
+                        json!({ "type": "string", "enum": ["project", "global"] }),
+                        "Only project requires cwd.",
                     ),
                 ),
                 (
                     "cwd".into(),
                     described(
                         json!({ "type": "string", "minLength": 1 }),
-                        "Absolute project directory, matched exactly. Use the cwd delegate runs work in.",
+                        "Exact project directory.",
                     ),
                 ),
                 (
                     "key".into(),
-                    described(
-                        json!({ "type": "string" }),
-                        "Name of the fact, unique in the directory. Required by get, set and remove.",
-                    ),
+                    described(json!({ "type": "string" }), "Required except for list."),
                 ),
                 (
                     "value".into(),
-                    described(
-                        json!({ "type": "string" }),
-                        "The fact in plain text. Required by set; replaces what the key held.",
-                    ),
+                    described(json!({ "type": "string" }), "Required for set."),
                 ),
                 (
                     "expectedVersion".into(),
                     described(
                         json!({ "type": "integer", "minimum": 0, "maximum": MAX_SAFE_INTEGER }),
-                        "The version last read. A different stored version refuses the write. Omitted, it overwrites.",
+                        "Pass on set and remove to reject stale changes.",
                     ),
                 ),
             ]),
-            &["action", "cwd"],
+            &["action"],
         ),
     ));
 
