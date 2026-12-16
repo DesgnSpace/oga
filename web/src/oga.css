@@ -163,8 +163,7 @@ body {
     height: 100%;
     min-width: 320px;
     margin: 0;
-    /* clip rather than hidden: focus and scrollIntoView cannot scroll a
-       clipped box, so the window itself never moves. */
+    /* Unlike hidden, clip cannot be scrolled by focus or scrollIntoView. */
     overflow: clip;
     overscroll-behavior: none;
     background: var(--color-bg);
@@ -180,8 +179,7 @@ body {
     -webkit-user-select: none;
 }
 
-/* Mac controls keep the arrow; only a link to somewhere else shows the
-   pointing hand. */
+/* Mac controls keep the arrow; only links show the pointing hand. */
 a[href] {
     cursor: pointer;
 }
@@ -516,8 +514,6 @@ a {
     .toast-icon-pending svg { animation: none; }
 }
 
-/* Takes the place of a screen that failed to draw: the whole window at
-   startup, or one pane while the rest of the app keeps working. */
 .app-error {
     display: grid;
     flex: 1 1 auto;

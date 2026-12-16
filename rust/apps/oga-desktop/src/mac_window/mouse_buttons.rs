@@ -1,10 +1,5 @@
-//! The side buttons many mice have go back and forward, as they do in a
-//! browser.
-//!
-//! macOS gives those buttons to the window rather than the page, so they are
-//! watched for here and sent to the page as the Back and Forward menu
-//! commands. With no driver they arrive as buttons 3 and 4; drivers such as
-//! Logi Options+ send them as a swipe instead, back as a swipe to the right.
+//! macOS sends mouse side buttons to the window, not the page. Without a
+//! driver they are buttons 3 and 4; Logi Options+ sends a swipe, back to the right.
 
 use block2::RcBlock;
 use objc2::runtime::AnyObject;
@@ -13,13 +8,12 @@ use tauri::Emitter;
 
 use crate::commands::{MENU_EVENT, MenuCommand};
 
-/// `NSEventMaskOtherMouseDown` and `NSEventMaskOtherMouseUp`: a button other
-/// than left and right pressed or let go. Both are kept from the web view, so
-/// it never sees a press without its release.
+/// `NSEventMaskOtherMouseDown` and `NSEventMaskOtherMouseUp`. Side-button presses
+/// are swallowed too, so the web view never sees a press without its release.
 const OTHER_PRESSES: u64 = 1 << 25;
 const OTHER_RELEASES: u64 = 1 << 26;
-/// `NSEventTypeOtherMouseUp`: the release is the one that moves.
-const OTHER_RELEASE: usize = 26;
+/// `NSEventTypeOtherMouseDown`.
+const OTHER_PRESS: usize = 25;
 /// `NSEventMaskSwipe`, and the `NSEventTypeSwipe` it watches for.
 const SWIPES: u64 = 1 << 31;
 const SWIPE: usize = 31;
@@ -63,8 +57,7 @@ pub fn go_back_and_forward<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) 
             return event;
         }
         let kind: usize = unsafe { msg_send![event, type] };
-        let is_press = kind != SWIPE && kind != OTHER_RELEASE;
-        if is_press {
+        if kind == OTHER_PRESS {
             return if is_side_button(event) {
                 std::ptr::null_mut()
             } else {

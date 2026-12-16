@@ -11,7 +11,6 @@ interface State {
   failedAt: string | null;
 }
 
-/** One pane that fails to draw shows what went wrong in its place; the rest of the window keeps working. */
 export class ScreenErrorBoundary extends Component<Props, State> {
   state: State = { error: null, failedAt: null };
 

@@ -1,9 +1,5 @@
-//! Starts a window drag from the press itself.
-//!
-//! A drag region asks for the drag from the page, which takes a moment. By
-//! then the pointer has usually moved, or the app has just come to the front,
-//! so the "current event" Tauri hands to macOS is no longer the press, and
-//! macOS does nothing.
+//! Starts window drags from the press. By the time the page asks for a drag,
+//! macOS's current event is no longer the press, and it ignores the request.
 
 use std::cell::RefCell;
 
@@ -22,8 +18,7 @@ thread_local! {
 
 extern "C-unwind" fn drag_from_the_press(this: &AnyObject, _: Sel, current: *mut AnyObject) {
     unsafe {
-        // A click can be over before the request arrives, and a drag started
-        // then would have nothing to end it.
+        // A drag started after the click ended would have nothing to end it.
         let held: usize = msg_send![class!(NSEvent), pressedMouseButtons];
         if held & LEFT_BUTTON == 0 {
             return;
@@ -36,7 +31,6 @@ extern "C-unwind" fn drag_from_the_press(this: &AnyObject, _: Sel, current: *mut
     }
 }
 
-/// Patches the main window's own class, as the windowing library makes it.
 pub fn start_drags_from_the_press<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     let Ok(ns_window) = window.ns_window() else {
         return;
@@ -50,8 +44,7 @@ pub fn start_drags_from_the_press<R: tauri::Runtime>(window: &tauri::WebviewWind
             std::mem::transmute::<*const (), Imp>(hook as *const ()),
             c"v@:@".as_ptr(),
         );
-        // The window class already defining the method means drags from the
-        // press are off, most likely after a windowing library upgrade.
+        // NO means the class already has the method, e.g. after a tao upgrade.
         if !added.as_bool() {
             eprintln!("window drags from the press are not installed");
         }

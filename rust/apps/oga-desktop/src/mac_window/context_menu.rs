@@ -4,8 +4,7 @@ use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{class, ffi, msg_send, sel};
 use objc2_foundation::NSString;
 
-/// Reload would restart the app's screens, and there is no page history or
-/// frame for the others to act on.
+/// Reload would restart the app's screens; there is no page history or frame.
 const BROWSER_ITEMS: [&str; 4] = [
     "WKMenuItemIdentifierReload",
     "WKMenuItemIdentifierOpenFrameInNewWindow",
@@ -59,8 +58,7 @@ extern "C-unwind" fn will_open_menu(
     }
 }
 
-/// Every web view shares one class, so the method is added once to the class
-/// of the real view, whose name changes between library versions.
+/// All web views share one class, whose name changes between wry versions.
 pub fn remove_browser_items<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     let _ = window.with_webview(|view| unsafe {
         let web_view = view.inner().cast::<AnyObject>();
@@ -73,8 +71,7 @@ pub fn remove_browser_items<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>)
             std::mem::transmute::<*const (), Imp>(hook as *const ()),
             c"v@:@@".as_ptr(),
         );
-        // The web view class already defining the method means browser items
-        // stay in the menu, most likely after a web view library upgrade.
+        // NO means the class already has the method, e.g. after a wry upgrade.
         if !added.as_bool() {
             eprintln!("right-click menu clean-up is not installed");
         }

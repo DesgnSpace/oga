@@ -1,6 +1,4 @@
-//! macOS window behaviour the web view does not give on its own: drags that
-//! start on the first press, a right-click menu without browser items, and
-//! the mouse's side buttons moving back and forward.
+//! macOS window behaviour the web view lacks.
 
 mod context_menu;
 mod mouse_buttons;

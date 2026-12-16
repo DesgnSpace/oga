@@ -52,8 +52,7 @@ pub fn window_state_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
-/// The page's own background, shown before its first paint so the window
-/// never flashes white in dark mode. Matches `--color-bg` in `web/src/oga.css`.
+/// Shown before the page's first paint; matches `--color-bg` in `web/src/oga.css`.
 fn background_for(theme: tauri::Theme) -> tauri::window::Color {
     match theme {
         tauri::Theme::Dark => tauri::window::Color(0x1c, 0x1c, 0x1c, 0xff),
