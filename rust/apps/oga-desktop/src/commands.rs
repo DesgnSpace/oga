@@ -80,11 +80,11 @@ impl MenuCommand {
 pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 
-    let settings = MenuItemBuilder::with_id(MENU_SETTINGS, "Settings...")
+    let settings = MenuItemBuilder::with_id(MENU_SETTINGS, "Settings…")
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
     let check_for_updates =
-        MenuItemBuilder::with_id(MENU_CHECK_FOR_UPDATES, "Check for Updates...").build(app)?;
+        MenuItemBuilder::with_id(MENU_CHECK_FOR_UPDATES, "Check for Updates…").build(app)?;
     let app_submenu = SubmenuBuilder::new(app, "Oga")
         .about_with_text("About Oga", None)
         .separator()
@@ -109,6 +109,8 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Me
             "Search Tasks",
             "CmdOrCtrl+K",
         )?)
+        .separator()
+        .item(&PredefinedMenuItem::close_window(app, None)?)
         .build()?;
 
     let view_submenu = SubmenuBuilder::new(app, "View")
@@ -202,7 +204,7 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Me
         .item(&PredefinedMenuItem::minimize(app, None)?)
         .item(&PredefinedMenuItem::maximize(app, Some("Zoom"))?)
         .separator()
-        .item(&PredefinedMenuItem::close_window(app, None)?)
+        .item(&PredefinedMenuItem::bring_all_to_front(app, None)?)
         .build()?;
 
     let help_submenu = SubmenuBuilder::new(app, "Help")

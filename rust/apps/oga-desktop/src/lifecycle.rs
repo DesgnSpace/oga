@@ -52,9 +52,22 @@ pub fn window_state_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
+/// Shown before the page's first paint; matches `--color-bg` in `web/src/oga.css`.
+fn background_for(theme: tauri::Theme) -> tauri::window::Color {
+    match theme {
+        tauri::Theme::Dark => tauri::window::Color(0x1c, 0x1c, 0x1c, 0xff),
+        _ => tauri::window::Color(0xff, 0xff, 0xff, 0xff),
+    }
+}
+
 pub fn configure_window<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
-    app.get_webview_window(MAIN_WINDOW_LABEL)
+    let window = app
+        .get_webview_window(MAIN_WINDOW_LABEL)
         .ok_or_else(|| tauri::Error::WindowNotFound)?;
+    let theme = window.theme().unwrap_or(tauri::Theme::Light);
+    let _ = window.set_background_color(Some(background_for(theme)));
+    #[cfg(target_os = "macos")]
+    crate::mac_window::install(&window);
     Ok(())
 }
 
@@ -116,6 +129,9 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
 pub fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     if window.label() != MAIN_WINDOW_LABEL {
         return;
+    }
+    if let WindowEvent::ThemeChanged(theme) = event {
+        let _ = window.set_background_color(Some(background_for(*theme)));
     }
     if let WindowEvent::CloseRequested { api, .. } = event
         && close_behavior() == CloseBehavior::HideToTray
