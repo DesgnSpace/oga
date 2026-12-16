@@ -91,6 +91,11 @@ provider, default model, and environment variables; secret-like values
 
 ## Command line
 
+The `oga` command is the main way to use Oga, for people and agents alike.
+Every MCP tool is also an `oga` command, backed by the same code, so the two
+cannot drift. Commands print readable lines by default; add `--json` to get
+exactly what the MCP tool answers. Run `oga <command> --help` for every option.
+
 `make install` links the compiled binary onto your PATH as `oga`, replacing any
 earlier link — after a source build, `oga` is the Oga (local) build. It carries
 its own runtime, so every command below works with no Bun and no checkout.
@@ -98,14 +103,27 @@ its own runtime, so every command below works with no Bun and no checkout.
 | Command | What it does |
 | --- | --- |
 | `oga` | Print help — what Oga is, the commands, and a first run. |
-| `oga serve` | Run Oga's local service. The menu-bar app starts it for you. |
-| `oga delegate "<task>"` | Hand a task to a worker and print its id. Pass `-` to read the task from standard input. `--worker`, `--model`, and `--kind` choose who runs it; `--effort` sets how hard it thinks; `--worktree` runs it in its own checkout; `--cwd` runs it elsewhere. |
-| `oga watch <task-id>...` | Wait for a task; prints one line when it settles. |
-| `oga inflight` | List the tasks still running, so you know what a restart interrupts. |
-| `oga tasks --query <text>` | Search active task history by title, summary, or prompt. |
-| `oga config [cwd]` | Print the effective config for a directory — profiles, models, routes, brief rules — and which file each setting came from. |
+| `oga delegate "<task>"` | Hand a task to a worker and print its id. Pass `-` to read the task from standard input. `--worker`, `--model`, and `--kind` choose who runs it; `--read` and `--write` limit what it may touch; `--worktree` runs it in its own checkout; `--depends-on` and `--start-at` make it wait. |
+| `oga tasks` | List today's tasks. `--query <text>` searches all of them. |
+| `oga inspect <task-id>` | Show one task: where it stands, what it said, and what to do next. |
+| `oga watch <task-id>...` | Wait for tasks; exits when one needs you or all settle. |
+| `oga reply <task-id> -m "<answer>"` | Answer a task that stopped to ask a question. |
+| `oga steer <task-id> -m "<text>"` | Correct a running task without stopping it. |
+| `oga resume <task-id>` | Continue a stopped task. `-m` adds an instruction; `--queue` holds it until the current run ends. |
+| `oga handoff <task-id>` | Move a task to another worker or model. |
+| `oga edit <task-id>` | Change a task that has not started, or rearm one that ended. |
+| `oga cancel`, `oga complete`, `oga archive`, `oga restore` | Stop, record as done, hide, or bring back tasks. |
+| `oga query "<question>"` | Find code by asking in plain words. |
+| `oga memory <action>` | List, get, set, or remove the facts workers are given. |
+| `oga models` | List each worker's models and how much of each account is used. |
 | `oga love [worker:model[:effort]]` | Show or set the model used for work that names no model. Add `--clear` to return to per-task selection or `--global` to apply the choice to every project. |
-| `oga version` | Print which build this is. |
+| `oga config [cwd]` | Print the effective config for a directory — profiles, models, routes, brief rules — and which file each setting came from. |
+| `oga worktree remove` | Remove a task's checkout, or every settled checkout of a project. |
+| `oga cleanup` | Free the disk old finished work holds. |
+| `oga serve` | Run Oga's local service. The menu-bar app starts it for you. |
+| `oga health` | Check the running service and its build. |
+| `oga inflight` | List the tasks still running, so you know what a restart interrupts. |
+| `oga version` | Print which build of the command this is. |
 
 ## Set up workers
 
@@ -174,7 +192,8 @@ Read [docs/oga.md](docs/oga.md) for the maintained command reference.
 
 ## Tool surface
 
-Every tool is available over MCP (`http://127.0.0.1:7331/mcp`) and the REST API.
+Every tool is an `oga` command (`worktree-remove` is `oga worktree remove`) and
+is also available over MCP (`http://127.0.0.1:7331/mcp`).
 
 | Tool | What it does |
 | --- | --- |

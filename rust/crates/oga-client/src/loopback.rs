@@ -55,6 +55,16 @@ pub enum ClientError {
     Sse(String),
 }
 
+/// Why a tool call gave no result.
+#[derive(Debug, Error)]
+pub enum ToolError {
+    #[error(transparent)]
+    Client(#[from] Box<ClientError>),
+    /// The tool ran and refused; `next` names the tools that fit instead.
+    #[error("{message}")]
+    Failed { message: String, next: Vec<Value> },
+}
+
 impl ClientError {
     pub fn status(&self) -> Option<StatusCode> {
         match self {
@@ -213,6 +223,60 @@ impl LoopbackClient {
 
     pub fn base_url(&self) -> &Url {
         &self.base_url
+    }
+
+    /// Runs one Oga tool through the broker, the same code MCP's
+    /// `tools/call` runs. `caller` names the task making the call, so a
+    /// worker gets the rules its task allows.
+    pub async fn call_tool(
+        &self,
+        name: &str,
+        args: &Value,
+        caller: Option<&str>,
+    ) -> Result<Value, ToolError> {
+        let url = self.endpoint(&["tools", name]);
+        let mut request = self.http.post(url.clone()).json(args);
+        if let Some(caller) = caller {
+            request = request.header("x-oga-task-id", caller);
+        }
+        let transport = |source| ClientError::Transport {
+            method: Method::POST.as_str().to_owned(),
+            url: url.clone(),
+            source,
+        };
+        let response = request
+            .send()
+            .await
+            .map_err(|error| Box::new(transport(error)))?;
+        let status = response.status();
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| Box::new(transport(error)))?;
+        if status.is_success() {
+            return serde_json::from_slice(&bytes).map_err(|source| {
+                ToolError::Client(Box::new(ClientError::Decode {
+                    method: Method::POST.as_str().to_owned(),
+                    url,
+                    source,
+                }))
+            });
+        }
+        let body = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+        // A broker built before the tool route answers its router's bare 404.
+        let route_missing = status == StatusCode::NOT_FOUND && body.get("error").is_none();
+        if route_missing {
+            return Err(ToolError::Failed {
+                message: "the running broker is older than this oga command; restart it \
+                          ('oga serve', or quit and reopen the Oga app)"
+                    .into(),
+                next: Vec::new(),
+            });
+        }
+        Err(ToolError::Failed {
+            message: error_message(&bytes, status),
+            next: body["next"].as_array().cloned().unwrap_or_default(),
+        })
     }
 
     pub async fn health(&self) -> Result<HealthReport, ClientError> {

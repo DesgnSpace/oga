@@ -455,3 +455,31 @@ async fn models_report_usage_once_per_profile_and_cap_the_rows() {
     assert_eq!(all["models"].as_array().expect("rows").len(), 3);
     assert!(all.get("moreRows").is_none());
 }
+
+async fn post_tool_with(server: &McpServer, content_type: &str) -> axum::http::StatusCode {
+    router(server.state().clone())
+        .oneshot(
+            axum::http::Request::post("/tools/health")
+                .header("content-type", content_type)
+                .body(Body::from("{}"))
+                .expect("request"),
+        )
+        .await
+        .expect("response")
+        .status()
+}
+
+/// Bug caught: a web page posts a plain form to the CLI's tool route, which
+/// needs no CORS preflight, and runs a tool on the user's machine.
+#[tokio::test]
+async fn tool_route_refuses_bodies_a_web_page_can_send_without_a_preflight() {
+    let (_directory, server) = test_server();
+
+    let plain = post_tool_with(&server, "text/plain").await;
+    let form = post_tool_with(&server, "application/x-www-form-urlencoded").await;
+    let json = post_tool_with(&server, "application/json").await;
+
+    assert_eq!(plain, axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(form, axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(json, axum::http::StatusCode::OK);
+}
