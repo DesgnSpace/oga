@@ -312,7 +312,7 @@ export default function SettingsPage({
         </nav>
       </aside>
 
-      <div className="settings-content">
+      <div className={tabHasOwnPanes(activeTab) ? "settings-content settings-content-fill" : "settings-content"}>
         <div className="page-column">
           {state.error ? (
             <div className="settings-message settings-message-error" role="alert">
@@ -460,6 +460,11 @@ export default function SettingsPage({
       </div>
     </div>
   );
+}
+
+/** Memories lists projects beside their memories, and each list scrolls on its own. */
+function tabHasOwnPanes(tab: SettingsTab): boolean {
+  return tab === "memories";
 }
 
 function TabIcon({ tab }: { tab: SettingsTab }) {

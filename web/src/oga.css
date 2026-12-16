@@ -30,7 +30,10 @@
     --text-base: 0.8125rem; /* 13px */
     --text-row: 0.875rem; /* 14px */
     --text-lg: 1rem; /* 16px */
+    --text-heading: 1.25rem; /* 20px */
     --text-title: 1.5rem; /* 24px */
+    /* Large type sets tighter, as macOS titles do. */
+    --tracking-title: -0.022em;
     /* Mono sets wider than sans. Inline code scales by this factor to sit level
        with the words around it; blocks of code use the 12px step. */
     --mono-scale: 0.88;
@@ -81,11 +84,11 @@
        composer, and empty states all size to this. */
     --content-max: 50rem;
     /* Settings reads as a narrow form, so its column is tighter. */
-    --settings-max: 42rem;
+    --settings-max: 39rem;
     /* Home's list stops at a readable width. */
     --home-list-max: 64rem;
     --trace-card-max-height: 24rem;
-    --nav-item-height: 32px;
+    --nav-item-height: 36px;
     /* A rounded element inside another takes the outer radius minus the gap
        between them, so corners stay concentric (docs/design.md, Radii). */
     --radius-chip: 4px;
@@ -95,14 +98,16 @@
     --radius-window: 20px;
     --radius-full: 999px;
     --control-height: 28px;
-    --topbar-height: 40px;
+    --topbar-height: 44px;
+    /* A settings or detail row: one line of text with room for a control. */
+    --row-height: 44px;
     --control-height-small: 24px;
     --task-dot-size: 10px;
     --control-padding-block: var(--space-1);
     --control-padding-inline: var(--space-3);
     --control-padding-inline-small: var(--space-2);
     --control-line-height: 1.3;
-    --macos-titlebar-inset: 92px;
+    --macos-titlebar-inset: 84px;
     /* Overlay order, top first: notifications stay legible above the dim,
        the modal owns the rest of the page, body-portalled menus sit below
        it, in-page popovers below those. Bare z-index values elsewhere are
@@ -1466,8 +1471,9 @@ h1 {
 }
 
 .home-title {
-    font-size: var(--text-lg);
+    font-size: var(--text-heading);
     font-weight: 600;
+    letter-spacing: var(--tracking-title);
     line-height: 1.3;
 }
 
@@ -5136,9 +5142,10 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 /* Page layout; the rules and spacing scale are in docs/design.md. */
 .page-column {
     width: 100%;
-    max-width: calc(var(--settings-max) + var(--space-7) * 2);
+    max-width: calc(var(--settings-max) + var(--space-5) * 2);
     margin-inline: auto;
-    padding: var(--space-7) var(--space-7) var(--space-8);
+    /* The first line sits below a band as tall as the window's top bar. */
+    padding: var(--topbar-height) var(--space-5) var(--space-7);
 }
 
 .page-header {
@@ -5168,8 +5175,9 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 .page-title {
     margin: 0;
     font-size: var(--text-title);
-    font-weight: 600;
+    font-weight: 650;
     line-height: 1.2;
+    letter-spacing: var(--tracking-title);
 }
 
 .page-description,
@@ -5234,8 +5242,9 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     justify-content: space-between;
     gap: var(--space-3) var(--space-5);
     min-width: 0;
+    min-height: var(--row-height);
     margin: 0;
-    padding: var(--space-3) var(--space-4);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
 }
 
 /* Hairlines between rows run the full card width. */
@@ -5286,7 +5295,7 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 
 .settings-page {
     display: grid;
-    grid-template-columns: 15rem minmax(0, 1fr);
+    grid-template-columns: 14.5rem minmax(0, 1fr);
     height: 100%;
     min-height: 0;
     flex: 1 1 auto;
@@ -5385,7 +5394,7 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     background: transparent;
     color: var(--color-text);
     font: inherit;
-    font-size: var(--text-base);
+    font-size: var(--text-row);
     text-align: left;
     cursor: pointer;
 }
@@ -5956,6 +5965,48 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     align-content: start;
 }
 
+/* A tab whose content has panes of its own fills the dialog instead of
+   scrolling as one page, so each pane scrolls on its own and the header
+   stays in place. */
+.settings-content-fill {
+    display: flex;
+    overflow: clip;
+}
+
+.settings-content-fill > .page-column {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    padding-bottom: 0;
+}
+
+.settings-content-fill [role="tabpanel"]:not([hidden]),
+.settings-content-fill [role="tabpanel"]:not([hidden]) > .section {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    flex-direction: column;
+}
+
+.settings-content-fill .settings-memory-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+}
+
+.settings-content-fill .settings-memory-projects,
+.settings-content-fill .settings-memory-detail {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.settings-content-fill .settings-memory-detail {
+    align-content: start;
+    padding-bottom: var(--space-7);
+}
+
 .settings-memory-project {
     width: 100%;
     border: 0;
@@ -6308,6 +6359,10 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 
     .settings-memory-layout {
         grid-template-columns: 1fr;
+    }
+
+    .settings-content-fill .settings-memory-layout {
+        grid-template-rows: auto minmax(0, 1fr);
     }
 
     .settings-memory-projects {
