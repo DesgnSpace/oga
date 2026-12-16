@@ -1,4 +1,5 @@
 mod memory;
+mod tools;
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -9,10 +10,8 @@ use std::{
     time::Duration,
 };
 
-use chrono::{Local, SecondsFormat, TimeZone, Utc};
 use oga_client::{
-    CompletionRequest, DispatchRequest, EditRequest, EventFrame, EventStreamQuery, HandoffRequest,
-    LoopbackClient, QueryInitRequest, QueryRequest, ResumeRequest, StateQuery,
+    EventFrame, EventStreamQuery, LoopbackClient, QueryInitRequest, QueryRequest, StateQuery,
 };
 use oga_config::{
     CALLER_PROMPTS_KEY, LoveDestination, ResolvedProfiles, canonical_cwd, global_cwd,
@@ -23,8 +22,7 @@ use oga_context::{ContextIndex, LearnRouteProposal};
 use oga_domain::{
     ArchivedFilter, BatchFrame, BatchTask, CleanupPlan, CleanupResult, CleanupSettings, EventKind,
     HelloPayload, InFlightTask, MCP_CONTRACT_VERSION, ModelInfo, ModelInfoSource, ModelQuery,
-    OnBlockerFailure, Profile, Provider, Task, TaskEvent, TaskListQuery, TaskState, TaskSummary,
-    TaskWorktree, VERSION, WorkKind, WorktreeOption,
+    Profile, Provider, Task, TaskEvent, TaskState, TaskWorktree, VERSION, WorkKind,
 };
 use oga_events::{EventSocketOptions, SocketError, event_socket_path, start_event_socket};
 use oga_http::HttpState;
@@ -41,7 +39,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, UnixStream},
     time::{sleep, timeout},
 };
@@ -67,7 +65,6 @@ const HOLD_SWEEP_INTERVAL: Duration = Duration::from_secs(30);
 /// How often the broker checks whether the host was suspended under it.
 const WAKE_WATCH_INTERVAL: Duration = Duration::from_secs(30);
 const LOVE_USAGE: &str = "Usage: oga love                                   what this project sends unnamed work to\n       oga love <worker>:<model>                  send all of it there from now on\n       oga love <worker>:<model>:<effort>         also choose reasoning effort\n       oga love <first> <second> ...              try each destination in order, moving on when one cannot take the work\n       oga love <worker>:<model> --when <kinds>   send only those kinds of work there\n       oga love --clear                           go back to choosing per task\n       oga love --clear --when <kinds>            drop the rule for those kinds\n       oga love ... --global                      the same, for every project\n\nEach destination is worker:model:effort with the model or the effort left out: 'claude' alone means its default model, 'claude:high' means that effort on it.\nKinds are context, mechanical, build, reasoning, general, ui, ux, backend, database, docs, tests, review, research, refactor, comma-separated.";
-const DELEGATE_USAGE: &str = "Usage: oga delegate \"<task>\" [options]\n       oga delegate -                             read the task from standard input\n\n  --worker <profile>     Run it on this account. Omit to let Oga choose.\n  --model <id>           Run it on this model.\n  --kind <kind>          Name the kind of work: context, mechanical, build, reasoning, general, ui, ux, backend, database, docs, tests, review, research, refactor.\n  --effort <level>       minimal, low, medium, high, xhigh, or max. Omit to let a loved model's own setting or its default decide.\n  --worktree             Run it in its own checkout instead of this directory.\n  --cwd <dir>            Run it in another directory.\n  --json                 Print the task record instead of a line.";
 type CliResult<T> = Result<T, CliError>;
 
 #[derive(Debug, Error)]
@@ -144,6 +141,16 @@ async fn run(args: Vec<String>) -> CliResult<i32> {
         return Ok(0);
     };
 
+    if let Some((tool_command, words)) = tools::find(&args)
+        && tool_command.runner == tools::Runner::Broker
+    {
+        if asks_for_help(words) {
+            println!("{}", tools::usage(tool_command));
+            return Ok(0);
+        }
+        return tools::run(tool_command, words).await;
+    }
+
     let options = if command == "memory" {
         args[1..]
             .split(|arg| arg == "--")
@@ -171,18 +178,9 @@ async fn run(args: Vec<String>) -> CliResult<i32> {
         "memory" => memory::run(&args[1..]),
         "love" => run_love(&args[1..]).await,
         "inflight" => run_inflight(),
-        "delegate" => run_delegate(&args[1..]).await,
-        "tasks" => run_tasks(&args[1..]).await,
-        "inspect" => run_inspect(&args[1..]).await,
-        "archive" => run_archive(&args[1..], true).await,
-        "restore" => run_archive(&args[1..], false).await,
-        "cancel" => run_cancel(&args[1..]).await,
-        "resume" => run_resume(&args[1..]).await,
-        "handoff" => run_handoff(&args[1..]).await,
-        "edit" => run_edit(&args[1..]).await,
-        "complete" => run_complete(&args[1..]).await,
         "cleanup" => run_cleanup(&args[1..]).await,
         "config" => run_config(&args[1..]).await,
+        "worktree" => Err(CliError::new(worktree_usage())),
         "version" => run_version(),
         "help" | "--help" | "-h" => {
             println!("{}", help_text());
@@ -395,14 +393,20 @@ fn run_version() -> CliResult<i32> {
 
 async fn run_query(args: &[String]) -> CliResult<i32> {
     if asks_for_help(args) {
+        let (command, _) = tools::find(&["query".into()]).expect("query is a tool command");
         println!(
-            "Usage: oga query [--in PATH]... [--limit N] [--code] \"<question>\" | oga query --init [--force]"
+            "{}\n  --init [--force]  Index the folder now; --force reads it again from scratch.",
+            tools::usage(command)
         );
         return Ok(0);
     }
 
     let init = args.iter().any(|arg| arg == "--init");
-    let cwd = canonical_cwd(env::current_dir()?);
+    let (options, question_parts) = parse_query_options(args)?;
+    let cwd = canonical_cwd(match &options.cwd {
+        Some(cwd) => env::current_dir()?.join(cwd),
+        None => env::current_dir()?,
+    });
     let client = broker_client()?;
     if init {
         let force = args.iter().any(|arg| arg == "--force");
@@ -431,7 +435,6 @@ async fn run_query(args: &[String]) -> CliResult<i32> {
         return Ok(0);
     }
 
-    let (options, question_parts) = parse_query_options(args)?;
     let question = question_parts.join(" ").trim().to_owned();
     if question.is_empty() {
         return Err(CliError::new("usage: oga query \"<question>\""));
@@ -462,6 +465,10 @@ async fn run_query(args: &[String]) -> CliResult<i32> {
         request = request.task(task_id);
     }
     match client.query(&request).await {
+        Ok(markdown) if options.json => {
+            println!("{}", serde_json::to_string(&markdown)?);
+            Ok(0)
+        }
         Ok(markdown) => {
             println!("{markdown}");
             Ok(0)
@@ -478,6 +485,8 @@ async fn run_query(args: &[String]) -> CliResult<i32> {
 
 #[derive(Debug, Default)]
 struct QueryCliOptions {
+    json: bool,
+    cwd: Option<String>,
     limit: Option<u64>,
     code: Option<bool>,
     paths: Vec<String>,
@@ -500,6 +509,19 @@ fn parse_query_options(args: &[String]) -> CliResult<(QueryCliOptions, Vec<Strin
             }
             value if value.starts_with("--limit=") => {
                 options.limit = Some(parse_limit(value.trim_start_matches("--limit="))?);
+            }
+            "--init" | "--force" => {}
+            "--json" => options.json = true,
+            "--cwd" => {
+                index += 1;
+                options.cwd = Some(
+                    args.get(index)
+                        .ok_or_else(|| CliError::new("--cwd needs a folder"))?
+                        .clone(),
+                );
+            }
+            value if value.starts_with("--cwd=") => {
+                options.cwd = Some(value.trim_start_matches("--cwd=").to_owned());
             }
             "--in" => {
                 index += 1;
@@ -774,85 +796,82 @@ fn append_task_event(store: &Store, task: &Task, kind: &str, payload: Value) -> 
 fn help_text() -> &'static str {
     r#"Oga hands a task to one of your other AI accounts, runs it in the background
 with only the files you allow, and tells you the moment it needs you or finishes.
+Every command here does what the matching MCP tool does; add --json to get the
+tool's answer as JSON. Run 'oga <command> --help' for a command's options.
 
 Usage: oga <command> [options]
 
-  serve                Run the broker: the background service your coding
-                       agents and the Oga app talk to. The app starts it for
-                       you, so you rarely type this.
+Hand off and follow work:
+  delegate "<task>"    Hand a task to a worker and print its id. Pass - to read
+                       the task from standard input.
+  tasks                List today's tasks. --query searches all of them.
+  inspect <task-id>    Show one task: where it stands, what it said, and what
+                       to do next.
   watch <task-id>...   Follow tasks. Exits the moment one asks a
                        question or fails (exit 3 or 4), or when all finish
                        (exit 0). Run it with no id to see its options.
-  tail                 Watch everything the broker records, one line per event.
-                       For checking on the service itself; to follow a single
-                       task, use watch.
+  reply <task-id>      Answer a task that stopped to ask a question.
+  steer <task-id>      Correct a running task's course without stopping it.
+  resume <task-id>     Continue a stopped task, keeping its id and history.
+  handoff <task-id>    Move a task to another worker or model, keeping its id
+                       and place in line.
+  edit <task-id>       Change a task that has not started, or put an ended one
+                       back in line.
+  cancel <task-id>...  Stop tasks.
+  complete <task-id>   Record a task as completed when its work landed but the
+                       run did not say so.
+  archive <task-id>... Hide tasks from the active lists. Their history stays.
+  restore <task-id>... Bring archived tasks back.
+
+Find code and keep facts:
   query "<question>"   Ask in plain words and get the file, line, and name that
-                       answer it. Paste a path, or path#name, to go straight
-                       there. Add --code for the source under each one. Seven
-                       answers come back; --limit N changes that. --in PATH
-                       answers only from that folder or file; repeat it for
-                       more than one.
-  memory <action>      List, get, set or remove project memories. Use --global
-                       for facts that apply in every project. Add --json for agents.
-  love [worker:model[:effort]]...  Send work that names no model to the first
-                        destination that can take it. Add
-                        --when ui,review to send only those kinds of
-                        work there. Run it bare to see this project's rules,
-                        --clear to go back to choosing per task, --global for
-                        every project.
+                       answer it.
   relearn              Pick up what changed on disk so query stays current, or
                        teach it where something lives. Add --force to read the
                        project again from scratch.
-  inflight             List the tasks still running, so you know what stopping
-                        the service would interrupt.
-  delegate "<task>"    Hand a task to a worker and print its id. Pass - to read
-                       the task from standard input. Add --worker, --model,
-                       or --kind to choose who runs it, --effort for how hard
-                       it thinks, --worktree to run it in its own checkout,
-                       --cwd to run it elsewhere.
-  tasks [options]      List today's tasks. Add --query or -q to search history,
-                       --state to list one state, --archived for archived
-                       tasks, --limit N for at most N rows, --json for JSON.
-  inspect <task-id>    Show one task record, as JSON.
-  archive <task-id>... Archive tasks. Add --delete-branch to remove each
-                        worktree's local branch safely.
-  restore <task-id>... Bring archived tasks back.
-  cancel <task-id>...  Cancel tasks.
-  resume <task-id>     Resume a task, optionally with -m instruction. Add
-                       --start-at 4h (or an exact time) to have it start later
-                       instead of now.
-  handoff <task-id>    Move a task to another worker or model, keeping its id,
-                       request, and place in line. Add --worker, --model, or
-                       --effort. Works before it starts and while it runs.
-  edit <task-id>       Change a task that hasn't started: what it waits on,
-                       its worker or model, or add an instruction.
-                       --depends-on ID replaces what it waits on (repeat it;
-                       --depends-on none clears), --add-dep and --remove-dep
-                       change one at a time, --on-blocker-failure hold|run
-                       says what happens if one fails. Also --worker, --model,
-                       --effort, --parent, --timeout 2h, and -m to add an
-                       instruction. --requeue puts a cancelled one back to
-                       waiting. --rearm puts one that ended back to waiting
-                       on what it waits on: it runs again, in its own
-                       session, once each of those completes again. -m adds
-                       an instruction to that run. --no-rearm undoes it.
-  complete <task-id>   Mark a task complete.
+  memory <action>      List, get, set, or remove the facts every worker in a
+                       project is given. --global for facts that apply in
+                       every project.
+
+Choose models:
+  models               List the models each worker can run, and how much of
+                       each account is used.
+  love [worker:model[:effort]]...  Send work that names no model to the first
+                       destination that can take it. Add --when ui,review to
+                       send only those kinds of work there. Run it bare to see
+                       this project's rules, --clear to go back to choosing per
+                       task, --global for every project.
+  config [cwd]         Print the effective config for a folder (profiles,
+                       models, routes, worker rules) and which file each
+                       setting came from.
+
+Free disk:
+  worktree remove      Remove a task's checkout, or every settled checkout of
+                       a project.
   cleanup              Free the disk that old finished work is holding. Shows
                        what would go and deletes nothing until you say so.
-  config [cwd]         Print the effective config for a directory — profiles,
-                       models, routes, worker rules — and which file each
-                       setting came from. Defaults to the current directory.
-  version              Print which build of Oga this is.
+
+Run the service:
+  serve                Run the broker: the background service the commands
+                       above, your coding agents, and the Oga app talk to.
+                       The app starts it for you, so you rarely type this.
+  health               Check that the broker is running, and which build it is.
+  tail                 Watch everything the broker records, one line per event.
+                       For checking on the service itself; to follow a single
+                       task, use watch.
+  inflight             List the tasks still running, so you know what stopping
+                       the service would interrupt.
+  version              Print which build of this oga command is installed.
   help                 Print this.
 
 First run:
 
   1. oga serve &  — unless the Oga app is already running it.
-  2. Connect your coding agent to http://127.0.0.1:7331/mcp. Connect tools,
+  2. oga delegate "<task>", then follow it with oga watch <task-id>.
+  3. To let a coding agent delegate too, connect it to
+     http://127.0.0.1:7331/mcp, or let it run these commands. Connect tools,
      in the Oga app's Settings → Connections, does this for every client it
-     finds.
-  3. Ask your agent to delegate a task, then follow it:
-     oga watch <task-id> &"#
+     finds."#
 }
 
 fn asks_for_help(args: &[String]) -> bool {
@@ -863,7 +882,8 @@ fn asks_for_help(args: &[String]) -> bool {
 /// disagree. `None` for commands that answer `--help` themselves.
 fn command_usage(command: &str) -> Option<String> {
     match command {
-        "delegate" | "love" | "query" | "relearn" | "help" | "--help" | "-h" | "--stdio" => None,
+        "love" | "query" | "relearn" | "help" | "--help" | "-h" | "--stdio" => None,
+        "worktree" => Some(worktree_usage()),
         "memory" => Some(memory::USAGE.to_owned()),
         "watch" => Some(watch_usage()),
         "tail" => Some(tail_usage().to_owned()),
@@ -888,98 +908,26 @@ fn help_entry(command: &str) -> Option<String> {
     Some(usage)
 }
 
+/// Commands the CLI runs itself, beside the tool commands.
+const OWN_COMMANDS: &[&str] = &[
+    "watch", "relearn", "love", "config", "cleanup", "serve", "tail", "inflight", "version", "help",
+];
+
 fn unknown_command_message(command: &str) -> String {
+    let tools = tools::TOOL_COMMANDS.iter().map(|command| command.name());
+    let commands = tools
+        .chain(OWN_COMMANDS.iter().map(|name| (*name).to_owned()))
+        .collect::<Vec<_>>()
+        .join(", ");
     format!(
-        "unknown command '{command}'\nCommands: serve, watch, tail, query, relearn, love, inflight, delegate, tasks, inspect, archive, restore, cancel, resume, handoff, edit, complete, cleanup, config, version, help. Run 'oga help' for what each one does."
+        "unknown command '{command}'\nCommands: {commands}. Run 'oga help' for what each one does."
     )
 }
 
-#[derive(Debug, Default)]
-struct TaskCliOptions {
-    json: bool,
-    state: Option<TaskState>,
-    archived: bool,
-    delete_branch: bool,
-    limit: Option<u64>,
-    instruction: Option<String>,
-    start_at: Option<String>,
-    query: Option<String>,
-}
-
-fn parse_task_options(args: &[String]) -> CliResult<(TaskCliOptions, Vec<String>)> {
-    let mut options = TaskCliOptions::default();
-    let mut values = Vec::new();
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--json" => options.json = true,
-            "--archived" => options.archived = true,
-            "--delete-branch" => options.delete_branch = true,
-            "--state" => {
-                index += 1;
-                options.state = Some(cli_parse_task_state(
-                    args.get(index)
-                        .ok_or_else(|| CliError::new("--state needs a value"))?,
-                )?);
-            }
-            value if value.starts_with("--state=") => {
-                options.state = Some(cli_parse_task_state(value.trim_start_matches("--state="))?);
-            }
-            "--limit" => {
-                index += 1;
-                options.limit = Some(parse_limit(
-                    args.get(index)
-                        .ok_or_else(|| CliError::new("--limit needs a value"))?,
-                )?);
-            }
-            "--query" | "-q" => {
-                index += 1;
-                options.query = Some(
-                    args.get(index)
-                        .ok_or_else(|| CliError::new("--query needs a value"))?
-                        .clone(),
-                );
-            }
-            value if value.starts_with("--query=") => {
-                options.query = Some(value.trim_start_matches("--query=").to_owned());
-            }
-            "-m" => {
-                index += 1;
-                options.instruction = Some(
-                    args.get(index)
-                        .ok_or_else(|| CliError::new("-m needs a value"))?
-                        .clone(),
-                );
-            }
-            "--start-at" => {
-                index += 1;
-                options.start_at = Some(
-                    args.get(index)
-                        .ok_or_else(|| CliError::new("--start-at needs a value"))?
-                        .clone(),
-                );
-            }
-            value if value.starts_with("--start-at=") => {
-                options.start_at = Some(value.trim_start_matches("--start-at=").to_owned());
-            }
-            value if value.starts_with("--limit=") => {
-                options.limit = Some(parse_limit(value.trim_start_matches("--limit="))?);
-            }
-            value if value.starts_with('-') => {
-                return Err(CliError::new(format!("unknown option: {value}")));
-            }
-            value => values.push(value.to_owned()),
-        }
-        index += 1;
-    }
-    Ok((options, values))
-}
-
-fn reject_delete_branch(options: &TaskCliOptions) -> CliResult<()> {
-    if options.delete_branch {
-        return Err(CliError::new("--delete-branch only applies to archive"));
-    }
-    Ok(())
+fn worktree_usage() -> String {
+    let (command, _) = tools::find(&["worktree".into(), "remove".into()])
+        .expect("worktree remove is a tool command");
+    tools::usage(command)
 }
 
 fn parse_limit(value: &str) -> CliResult<u64> {
@@ -988,299 +936,6 @@ fn parse_limit(value: &str) -> CliResult<u64> {
         .ok()
         .filter(|value| *value > 0)
         .ok_or_else(|| CliError::new("limit must be a positive number"))
-}
-
-fn cli_parse_task_state(value: &str) -> CliResult<TaskState> {
-    serde_json::from_value(json!(value))
-        .map_err(|_| CliError::new(format!("unknown task state: {value}")))
-}
-
-fn task_title(task: &Task) -> &str {
-    title_or_untitled(task.title.as_deref(), task.tldr.as_deref())
-}
-
-fn summary_title(task: &TaskSummary) -> &str {
-    title_or_untitled(task.title.as_deref(), task.tldr.as_deref())
-}
-
-fn title_or_untitled<'a>(title: Option<&'a str>, tldr: Option<&'a str>) -> &'a str {
-    title.or(tldr).unwrap_or("Untitled task")
-}
-
-fn short_task_row(task: &TaskSummary) -> Value {
-    json!({
-        "id": &task.id[..task.id.len().min(8)],
-        "state": state_name(task.state),
-        "title": summary_title(task),
-        "cwd": task.cwd,
-        "durationMs": task.duration_ms,
-    })
-}
-
-fn state_name(state: TaskState) -> String {
-    serde_json::to_value(state)
-        .expect("task state is serializable")
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-fn print_json(value: &Value) -> CliResult<()> {
-    println!("{}", serde_json::to_string_pretty(value)?);
-    Ok(())
-}
-
-#[derive(Debug, Default)]
-struct DelegateOptions {
-    worker: Option<String>,
-    model: Option<String>,
-    kind: Option<WorkKind>,
-    effort: Option<String>,
-    worktree: bool,
-    cwd: Option<String>,
-    json: bool,
-    help: bool,
-}
-
-/// What a caller still sending `--difficulty` gets instead of a silent drop
-/// or an unknown-option error: which flags replaced it.
-const DIFFICULTY_REMOVED_MESSAGE: &str = "difficulty is no longer an option; use --kind to name \
-     the work and --effort to set how hard the model thinks";
-
-fn parse_delegate_args(args: &[String]) -> CliResult<(DelegateOptions, Vec<String>)> {
-    let mut options = DelegateOptions::default();
-    let mut values = Vec::new();
-    let mut index = 0;
-    while index < args.len() {
-        let arg = args[index].as_str();
-        let mut take = |name: &str| -> CliResult<String> {
-            index += 1;
-            Ok(args
-                .get(index)
-                .ok_or_else(|| CliError::new(format!("{name} needs a value")))?
-                .clone())
-        };
-        match arg {
-            "--help" | "-h" => options.help = true,
-            "--json" => options.json = true,
-            "--worktree" => options.worktree = true,
-            "--worker" => options.worker = Some(take("--worker")?),
-            "--model" => options.model = Some(take("--model")?),
-            "--cwd" => options.cwd = Some(take("--cwd")?),
-            "--difficulty" => return Err(CliError::new(DIFFICULTY_REMOVED_MESSAGE)),
-            "--kind" => options.kind = Some(parse_kind(&take("--kind")?)?),
-            "--effort" => options.effort = Some(take("--effort")?),
-            value if value.starts_with("--worker=") => {
-                options.worker = Some(value.trim_start_matches("--worker=").to_owned());
-            }
-            value if value.starts_with("--model=") => {
-                options.model = Some(value.trim_start_matches("--model=").to_owned());
-            }
-            value if value.starts_with("--cwd=") => {
-                options.cwd = Some(value.trim_start_matches("--cwd=").to_owned());
-            }
-            value if value.starts_with("--difficulty=") => {
-                return Err(CliError::new(DIFFICULTY_REMOVED_MESSAGE));
-            }
-            value if value.starts_with("--kind=") => {
-                options.kind = Some(parse_kind(value.trim_start_matches("--kind="))?);
-            }
-            value if value.starts_with("--effort=") => {
-                options.effort = Some(value.trim_start_matches("--effort=").to_owned());
-            }
-            "-" => values.push("-".to_owned()),
-            value if value.starts_with('-') => {
-                return Err(CliError::new(format!("unknown option: {value}")));
-            }
-            value => values.push(value.to_owned()),
-        }
-        index += 1;
-    }
-    Ok((options, values))
-}
-
-fn parse_kind(value: &str) -> CliResult<WorkKind> {
-    WorkKind::parse(value).ok_or_else(|| {
-        CliError::new(format!(
-            "there is no kind of work called '{value}'; name one of {}",
-            WorkKind::ALL
-                .iter()
-                .map(|kind| kind.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ))
-    })
-}
-
-fn brief_summary(prompt: &str, max: usize) -> String {
-    let line = prompt
-        .lines()
-        .map(|line| line.trim().trim_start_matches('#').trim())
-        .find(|line| !line.is_empty())
-        .unwrap_or("Delegated task");
-    if line.chars().count() <= max {
-        return line.to_owned();
-    }
-    let head: String = line.chars().take(max - 1).collect();
-    format!("{}…", head.trim_end())
-}
-
-async fn read_stdin_prompt() -> CliResult<String> {
-    let mut prompt = String::new();
-    tokio::io::stdin().read_to_string(&mut prompt).await?;
-    Ok(prompt)
-}
-
-async fn run_delegate(args: &[String]) -> CliResult<i32> {
-    let (options, values) = parse_delegate_args(args)?;
-    if options.help {
-        println!("{DELEGATE_USAGE}");
-        return Ok(0);
-    }
-    let prompt = match values.as_slice() {
-        [value] if value == "-" => read_stdin_prompt().await?,
-        [value] => value.clone(),
-        [] => return Err(CliError::new(DELEGATE_USAGE)),
-        _ => return Err(CliError::new("delegate takes one task, quoted")),
-    };
-    if prompt.trim().is_empty() {
-        return Err(CliError::new("the task is empty"));
-    }
-
-    let cwd = canonical_cwd(match &options.cwd {
-        Some(cwd) => PathBuf::from(cwd),
-        None => env::current_dir()?,
-    });
-    if !cwd.is_absolute() {
-        return Err(CliError::new(format!(
-            "not a directory Oga can reach: {}",
-            cwd.display()
-        )));
-    }
-
-    let tldr = brief_summary(&prompt, 200);
-    let title = brief_summary(&prompt, 60);
-    let mut request = DispatchRequest::new(prompt, cwd.display().to_string(), tldr);
-    request.title = Some(title);
-    request.profile = options.worker;
-    request.model = options.model;
-    request.kind = options.kind;
-    request.effort = options.effort;
-    if options.worktree {
-        request.worktree = Some(WorktreeOption::Bare(true));
-    }
-
-    let client = broker_client()?;
-    let response = client.dispatch(&request).await?;
-    let task = client.get_task(&response.id).await?;
-    let title = task.title.as_deref().unwrap_or("Untitled task");
-    if options.json {
-        print_json(&json!({
-            "id": response.id,
-            "state": response.state,
-            "title": title,
-            "cwd": task.cwd,
-            "profileId": response.profile_id,
-            "model": response.model,
-            "scope": task.scope,
-        }))?;
-    } else {
-        println!("Delegated {} {title}", response.id);
-        if task.grant_id.is_none() {
-            println!(
-                "No files are approved for this project yet, so it can change anything in {}.",
-                task.cwd
-            );
-        }
-        println!("oga watch {}", response.id);
-    }
-    Ok(0)
-}
-
-async fn run_tasks(args: &[String]) -> CliResult<i32> {
-    let (options, values) = parse_task_options(args)?;
-    reject_delete_branch(&options)?;
-    if !values.is_empty() {
-        return Err(CliError::new("tasks does not take task ids"));
-    }
-    let client = broker_client()?;
-    let midnight = Local::now()
-        .date_naive()
-        .and_hms_opt(0, 0, 0)
-        .expect("midnight");
-    let since = Local
-        .from_local_datetime(&midnight)
-        .single()
-        .unwrap_or_else(Local::now)
-        .with_timezone(&Utc)
-        .to_rfc3339_opts(SecondsFormat::Millis, true);
-    let mut tasks: Vec<TaskSummary> = if let Some(query) = &options.query {
-        let store = Store::open_observe(database_path())?;
-        store
-            .repositories()
-            .tasks()
-            .search(&TaskListQuery {
-                state: options.state.map(oga_domain::StateFilter::One),
-                archived: Some(if options.archived {
-                    ArchivedFilter::Only
-                } else {
-                    ArchivedFilter::Active
-                }),
-                query: Some(query.clone()),
-                ..TaskListQuery::default()
-            })?
-            .into_iter()
-            .map(|task| TaskSummary {
-                id: task.id,
-                state: task.state,
-                title: task.title,
-                tldr: task.tldr,
-                cwd: task.cwd,
-                created_at: task.created_at,
-                updated_at: task.updated_at,
-                archived_at: task.archived_at,
-                duration_ms: task.duration_ms,
-                running_since: task.running_since,
-                ..TaskSummary::default()
-            })
-            .collect()
-    } else {
-        let mut query = StateQuery::default()
-            .archived(if options.archived {
-                ArchivedFilter::Only
-            } else {
-                ArchivedFilter::Active
-            })
-            .compact(true)
-            .skip_summary_aggregates(true)
-            .limit(options.limit.unwrap_or(2_000));
-        query = match options.state {
-            Some(state) => query.state(state),
-            None => query.created_since(since),
-        };
-        client.get_summary(&query).await?.tasks
-    };
-    if let Some(limit) = options.limit {
-        tasks.truncate(limit as usize);
-    }
-    let rows = Value::Array(tasks.iter().map(short_task_row).collect());
-    if options.json {
-        print_json(&rows)?;
-    } else {
-        for task in tasks {
-            println!(
-                "{} {} {} {}",
-                &task.id[..task.id.len().min(8)],
-                state_name(task.state),
-                summary_title(&task),
-                Path::new(&task.cwd)
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or(&task.cwd)
-            );
-        }
-    }
-    Ok(0)
 }
 
 /// Takes a full task id or any unambiguous prefix of one.
@@ -1312,414 +967,6 @@ async fn resolve_task(client: &LoopbackClient, id: &str) -> CliResult<Task> {
                 .join(", ")
         ))),
     }
-}
-
-async fn run_inspect(args: &[String]) -> CliResult<i32> {
-    let (options, values) = parse_task_options(args)?;
-    reject_delete_branch(&options)?;
-    let id = values
-        .first()
-        .ok_or_else(|| CliError::new("usage: oga inspect <task-id> [--json]"))?;
-    if values.len() != 1 {
-        return Err(CliError::new("inspect takes one task id"));
-    }
-    let client = broker_client()?;
-    let task = resolve_task(&client, id).await?;
-    print_json(&serde_json::to_value(task)?)?;
-    Ok(0)
-}
-
-async fn run_archive(args: &[String], archived: bool) -> CliResult<i32> {
-    let (options, ids) = parse_task_options(args)?;
-    if ids.is_empty() {
-        return Err(CliError::new("at least one task id is required"));
-    }
-    if options.delete_branch && !archived {
-        return Err(CliError::new(
-            "--delete-branch only applies to archive, not restore",
-        ));
-    }
-    let client = broker_client()?;
-    let mut output = Vec::new();
-    let mut failed = false;
-    for id in ids {
-        let task = match resolve_task(&client, &id).await {
-            Ok(task) => task,
-            Err(error) => {
-                failed = true;
-                output.push(json!({"id": id, "error": error.to_string()}));
-                continue;
-            }
-        };
-        let response = match client
-            .archive_task_with_branch_deletion(&task.id, archived, options.delete_branch)
-            .await
-        {
-            Ok(response) => response,
-            Err(error) => {
-                failed = true;
-                output.push(json!({"id": task.id, "error": error.to_string()}));
-                continue;
-            }
-        };
-        let mut item = json!({
-            "id": response.id,
-            "state": response.state,
-            "title": task_title(&task),
-            "action": if archived { "archived" } else { "restored" },
-        });
-        if let Some(checkout) = response.checkout {
-            item["checkout"] = json!(checkout);
-        }
-        if let Some(branch) = response.branch_outcome {
-            item["branchOutcome"] = json!(branch);
-        }
-        if let Some(reason) = response.branch_reason {
-            item["branchReason"] = json!(reason);
-        }
-        output.push(item);
-    }
-    if options.json {
-        print_json(&Value::Array(output))?;
-    } else {
-        for item in output {
-            if let Some(error) = item["error"].as_str() {
-                println!(
-                    "Couldn't {} {}: {}",
-                    if archived { "archive" } else { "restore" },
-                    item["id"].as_str().unwrap_or_default(),
-                    error
-                );
-                continue;
-            }
-            let mut details = Vec::new();
-            if let Some(checkout) = item["checkout"].as_str() {
-                details.push(format!("checkout {checkout}"));
-            }
-            if let Some(branch) = item["branchOutcome"].as_str() {
-                let branch = match branch {
-                    "already_gone" => "already gone",
-                    other => other,
-                };
-                let reason = item["branchReason"].as_str();
-                details.push(match reason {
-                    Some(reason) => format!("branch {branch} ({reason})"),
-                    None => format!("branch {branch}"),
-                });
-            }
-            let details = if details.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", details.join(", "))
-            };
-            println!(
-                "{} {} {}{}",
-                if archived { "Archived" } else { "Restored" },
-                item["id"].as_str().unwrap_or_default(),
-                item["title"].as_str().unwrap_or_default(),
-                details,
-            );
-        }
-    }
-    Ok(i32::from(failed))
-}
-
-async fn run_cancel(args: &[String]) -> CliResult<i32> {
-    let (options, ids) = parse_task_options(args)?;
-    reject_delete_branch(&options)?;
-    if ids.is_empty() {
-        return Err(CliError::new("at least one task id is required"));
-    }
-    let client = broker_client()?;
-    let mut output = Vec::new();
-    for id in ids {
-        let task = resolve_task(&client, &id).await?;
-        let response = client.cancel_task(&task.id, None).await?;
-        output.push(json!({"id": response.id, "state": response.state, "title": task_title(&task), "action": "cancelled"}));
-    }
-    if options.json {
-        print_json(&Value::Array(output))?;
-    } else {
-        for item in output {
-            println!(
-                "Cancelled {} {}",
-                item["id"].as_str().unwrap_or_default(),
-                item["title"].as_str().unwrap_or_default()
-            );
-        }
-    }
-    Ok(0)
-}
-
-async fn run_resume(args: &[String]) -> CliResult<i32> {
-    let (options, values) = parse_task_options(args)?;
-    reject_delete_branch(&options)?;
-    let id = values.first().ok_or_else(|| {
-        CliError::new("usage: oga resume <task-id> [-m instruction] [--start-at 4h]")
-    })?;
-    if values.len() != 1 {
-        return Err(CliError::new(
-            "resume takes one task id and one instruction",
-        ));
-    }
-    let client = broker_client()?;
-    let task = resolve_task(&client, id).await?;
-    let request = ResumeRequest {
-        instruction: options.instruction,
-        start_at: options.start_at,
-        ..ResumeRequest::default()
-    };
-    let response = client.resume_task(&task.id, &request).await?;
-    let waiting = response.state == TaskState::Pending;
-    let action = if waiting { "scheduled" } else { "resumed" };
-    let value = json!({"id": response.id, "state": response.state, "title": task_title(&task), "action": action});
-    if options.json {
-        print_json(&value)?;
-    } else if waiting {
-        println!("Scheduled {} {}", response.id, task_title(&task));
-    } else {
-        println!("Resumed {} {}", response.id, task_title(&task));
-    }
-    Ok(0)
-}
-
-#[derive(Debug, Clone, Default)]
-struct HandoffCliOptions {
-    json: bool,
-    worker: Option<String>,
-    model: Option<String>,
-    effort: Option<String>,
-}
-
-fn parse_handoff_args(args: &[String]) -> CliResult<(HandoffCliOptions, Vec<String>)> {
-    let mut options = HandoffCliOptions::default();
-    let mut values = Vec::new();
-    let mut index = 0;
-    while index < args.len() {
-        let arg = args[index].clone();
-        let mut take = |flag: &str| {
-            index += 1;
-            args.get(index)
-                .cloned()
-                .ok_or_else(|| CliError::new(format!("{flag} needs a value")))
-        };
-        match arg.as_str() {
-            "--json" => options.json = true,
-            "--worker" => options.worker = Some(take("--worker")?),
-            "--model" => options.model = Some(take("--model")?),
-            "--effort" => options.effort = Some(take("--effort")?),
-            value if value.starts_with("--worker=") => {
-                options.worker = Some(value.trim_start_matches("--worker=").to_owned());
-            }
-            value if value.starts_with("--model=") => {
-                options.model = Some(value.trim_start_matches("--model=").to_owned());
-            }
-            value if value.starts_with("--effort=") => {
-                options.effort = Some(value.trim_start_matches("--effort=").to_owned());
-            }
-            value if value.starts_with('-') => {
-                return Err(CliError::new(format!("unknown option: {value}")));
-            }
-            value => values.push(value.to_owned()),
-        }
-        index += 1;
-    }
-    Ok((options, values))
-}
-
-async fn run_handoff(args: &[String]) -> CliResult<i32> {
-    let (options, values) = parse_handoff_args(args)?;
-    let id = values.first().ok_or_else(|| {
-        CliError::new("usage: oga handoff <task-id> [--worker name] [--model name] [--effort high]")
-    })?;
-    if values.len() != 1 {
-        return Err(CliError::new("handoff takes one task id"));
-    }
-    if options.worker.is_none() && options.model.is_none() {
-        return Err(CliError::new(
-            "handoff needs a destination: pass --worker, --model, or both",
-        ));
-    }
-    let client = broker_client()?;
-    let task = resolve_task(&client, id).await?;
-    let request = HandoffRequest {
-        profile: options.worker,
-        model: options.model,
-        effort: options.effort,
-        ..HandoffRequest::default()
-    };
-    let response = client.handoff_task(&task.id, &request).await?;
-    let waiting = response.state == TaskState::Pending;
-    let worker = response.profile_id.as_deref().unwrap_or(&task.profile_id);
-    let model = response.model.as_deref().unwrap_or(&task.model);
-    if options.json {
-        print_json(&json!({
-            "id": response.id,
-            "state": response.state,
-            "title": task_title(&task),
-            "profileId": worker,
-            "model": model,
-            "action": "handed off",
-        }))?;
-    } else {
-        println!(
-            "Moved {} {} to {worker} on {model}",
-            response.id,
-            task_title(&task)
-        );
-        if waiting {
-            println!("It still waits its turn before it starts.");
-        }
-    }
-    Ok(0)
-}
-
-#[derive(Debug, Clone, Default)]
-struct EditCliOptions {
-    json: bool,
-    request: EditRequest,
-}
-
-fn parse_edit_args(args: &[String]) -> CliResult<(EditCliOptions, Vec<String>)> {
-    let mut options = EditCliOptions::default();
-    let request = &mut options.request;
-    let mut values = Vec::new();
-    let mut index = 0;
-    while index < args.len() {
-        let arg = args[index].as_str();
-        let (flag, inline) = match arg.split_once('=') {
-            Some((flag, value)) if flag.starts_with("--") => (flag, Some(value.to_owned())),
-            _ => (arg, None),
-        };
-        let mut take = || match &inline {
-            Some(value) => Ok(value.clone()),
-            None => {
-                index += 1;
-                args.get(index)
-                    .cloned()
-                    .ok_or_else(|| CliError::new(format!("{flag} needs a value")))
-            }
-        };
-        match flag {
-            "--json" => options.json = true,
-            "--requeue" => request.requeue = true,
-            "--rearm" => request.rearm = Some(true),
-            "--no-rearm" => request.rearm = Some(false),
-            "--depends-on" => {
-                let id = take()?;
-                let ids = request.depends_on.get_or_insert_with(Vec::new);
-                if id != "none" {
-                    ids.push(id);
-                }
-            }
-            "--add-dep" => request.add_depends_on.push(take()?),
-            "--remove-dep" => request.remove_depends_on.push(take()?),
-            "--on-blocker-failure" => {
-                request.on_blocker_failure = Some(match take()?.as_str() {
-                    "hold" => OnBlockerFailure::Hold,
-                    "run" => OnBlockerFailure::Run,
-                    value => {
-                        return Err(CliError::new(format!(
-                            "--on-blocker-failure takes hold or run, not '{value}'"
-                        )));
-                    }
-                });
-            }
-            "--parent" => request.parent = Some(take()?),
-            "--timeout" => {
-                let millis = parse_duration(&take()?)?.as_millis();
-                request.timeout_ms = Some(u64::try_from(millis).unwrap_or(u64::MAX));
-            }
-            "--effort" => request.effort = Some(take()?),
-            "--worker" => request.profile = Some(take()?),
-            "--model" => request.model = Some(take()?),
-            "-m" | "--message" => request.instruction = Some(take()?),
-            value if value.starts_with('-') => {
-                return Err(CliError::new(format!("unknown option: {value}")));
-            }
-            value => values.push(value.to_owned()),
-        }
-        index += 1;
-    }
-    Ok((options, values))
-}
-
-async fn run_edit(args: &[String]) -> CliResult<i32> {
-    let (options, values) = parse_edit_args(args)?;
-    let id = values.first().ok_or_else(|| {
-        CliError::new(
-            "usage: oga edit <task-id> [--depends-on id] [--add-dep id] [--remove-dep id] [--on-blocker-failure hold|run] [--worker name] [--model name] [--effort high] [--parent id] [--timeout 2h] [-m instruction] [--requeue] [--rearm|--no-rearm]",
-        )
-    })?;
-    if values.len() != 1 {
-        return Err(CliError::new("edit takes one task id"));
-    }
-    let client = broker_client()?;
-    let task = resolve_task(&client, id).await?;
-    let response = client.edit_task(&task.id, &options.request).await?;
-    let worker = response.profile_id.as_deref().unwrap_or(&task.profile_id);
-    let model = response.model.as_deref().unwrap_or(&task.model);
-    if options.json {
-        print_json(&json!({
-            "id": response.id,
-            "state": response.state,
-            "title": task_title(&task),
-            "profileId": worker,
-            "model": model,
-            "action": match options.request.rearm {
-                Some(true) => "rearmed",
-                Some(false) => "rearm dropped",
-                None => "edited",
-            },
-        }))?;
-    } else if options.request.rearm == Some(true) {
-        println!("Rearmed {} {}", response.id, task_title(&task));
-        println!("It runs again once what it waits on completes again.");
-    } else if options.request.rearm == Some(false) {
-        println!(
-            "Dropped the rearm on {} {}; it is {} again.",
-            response.id,
-            task_title(&task),
-            response.state.as_str()
-        );
-    } else {
-        println!(
-            "Changed {} {} on {worker} with {model}",
-            response.id,
-            task_title(&task)
-        );
-        match response.state {
-            TaskState::Queued => println!("It starts as soon as a worker is free."),
-            TaskState::Blocked => println!(
-                "It stays blocked until the task it waits on is resumed or put back in line."
-            ),
-            _ => println!("It starts once what it waits for is done."),
-        }
-    }
-    Ok(0)
-}
-
-async fn run_complete(args: &[String]) -> CliResult<i32> {
-    let (options, values) = parse_task_options(args)?;
-    reject_delete_branch(&options)?;
-    let id = values
-        .first()
-        .ok_or_else(|| CliError::new("usage: oga complete <task-id>"))?;
-    if values.len() != 1 {
-        return Err(CliError::new("complete takes one task id"));
-    }
-    let client = broker_client()?;
-    let task = resolve_task(&client, id).await?;
-    let response = client
-        .complete_task(&task.id, &CompletionRequest::default())
-        .await?;
-    let value = json!({"id": response.id, "state": response.state, "title": task_title(&task), "action": "completed"});
-    if options.json {
-        print_json(&value)?;
-    } else {
-        println!("Completed {} {}", response.id, task_title(&task));
-    }
-    Ok(0)
 }
 
 #[derive(Debug, Clone)]
@@ -4187,6 +3434,35 @@ mod tests {
         assert_eq!(parsed.cursor, 7);
     }
 
+    /// Bug caught: a flag `oga query --help` lists is not parsed, so it is
+    /// searched for as part of the question instead of changing the answer.
+    #[test]
+    fn query_takes_every_flag_its_help_lists() {
+        let (query, _) = tools::find(&["query".into()]).expect("query");
+        let flags = query
+            .flags
+            .iter()
+            .filter(|flag| !matches!(flag.input, tools::Input::Operand { .. }))
+            .map(|flag| flag.names[0])
+            .chain(["--json"]);
+        for flag in flags {
+            let mut args = vec![flag.to_owned()];
+            let takes_value = query.flags.iter().any(|known| {
+                known.names[0] == flag && !matches!(known.input, tools::Input::Set(_))
+            });
+            if takes_value {
+                args.push("3".into());
+            }
+            args.push("where is auth".into());
+            let (_, question) = parse_query_options(&args).expect("parsed");
+            assert_eq!(
+                question,
+                ["where is auth"],
+                "{flag} was read as the question"
+            );
+        }
+    }
+
     #[test]
     fn query_options_carry_only_what_the_caller_spelled_out() {
         let args = vec![
@@ -4239,111 +3515,6 @@ mod tests {
 
         let error = parse_query_options(&["--in".into()]).unwrap_err();
         assert_eq!(error.to_string(), "--in needs a path");
-    }
-
-    #[test]
-    fn parses_handoff_options_and_the_task_id() {
-        let args = vec![
-            "--worker=claude".into(),
-            "--model".into(),
-            "opus".into(),
-            "--effort=high".into(),
-            "tsk_1".into(),
-        ];
-        let (options, values) = parse_handoff_args(&args).unwrap();
-        assert_eq!(options.worker.as_deref(), Some("claude"));
-        assert_eq!(options.model.as_deref(), Some("opus"));
-        assert_eq!(options.effort.as_deref(), Some("high"));
-        assert_eq!(values, ["tsk_1"]);
-
-        assert!(parse_handoff_args(&["--worker".into()]).is_err());
-        assert!(parse_handoff_args(&["--nope".into()]).is_err());
-    }
-
-    #[test]
-    fn parses_edit_options_and_the_task_id() {
-        let args: Vec<String> = [
-            "--depends-on",
-            "tsk_a",
-            "--depends-on=tsk_b",
-            "--add-dep",
-            "tsk_c",
-            "--remove-dep=tsk_d",
-            "--on-blocker-failure",
-            "run",
-            "--worker=codex",
-            "--timeout",
-            "2h",
-            "-m",
-            "also update the docs",
-            "--requeue",
-            "--rearm",
-            "tsk_1",
-        ]
-        .map(String::from)
-        .into();
-        let (options, values) = parse_edit_args(&args).unwrap();
-        let request = options.request;
-        assert_eq!(request.depends_on.unwrap(), ["tsk_a", "tsk_b"]);
-        assert_eq!(request.add_depends_on, ["tsk_c"]);
-        assert_eq!(request.remove_depends_on, ["tsk_d"]);
-        assert_eq!(request.on_blocker_failure, Some(OnBlockerFailure::Run));
-        assert_eq!(request.profile.as_deref(), Some("codex"));
-        assert_eq!(request.timeout_ms, Some(7_200_000));
-        assert_eq!(request.instruction.as_deref(), Some("also update the docs"));
-        assert!(request.requeue);
-        assert_eq!(request.rearm, Some(true));
-        assert_eq!(values, ["tsk_1"]);
-
-        let (cleared, _) = parse_edit_args(&["--depends-on".into(), "none".into()]).unwrap();
-        assert_eq!(cleared.request.depends_on, Some(Vec::new()));
-        assert!(parse_edit_args(&["--on-blocker-failure=wait".into()]).is_err());
-        assert!(parse_edit_args(&["--add-dep".into()]).is_err());
-        assert!(parse_edit_args(&["--nope".into()]).is_err());
-    }
-
-    #[test]
-    fn parses_delegate_options_and_the_task() {
-        let args = vec![
-            "--worker=claude".into(),
-            "--model".into(),
-            "opus".into(),
-            "--kind".into(),
-            "reasoning".into(),
-            "--effort=high".into(),
-            "--worktree".into(),
-            "--cwd=/tmp/project".into(),
-            "port the parser".into(),
-        ];
-        let (options, values) = parse_delegate_args(&args).unwrap();
-        assert_eq!(options.worker.as_deref(), Some("claude"));
-        assert_eq!(options.model.as_deref(), Some("opus"));
-        assert_eq!(options.kind, Some(WorkKind::Reasoning));
-        assert_eq!(options.effort.as_deref(), Some("high"));
-        assert!(options.worktree);
-        assert_eq!(options.cwd.as_deref(), Some("/tmp/project"));
-        assert_eq!(values, ["port the parser"]);
-
-        assert!(parse_delegate_args(&["--model".into()]).is_err());
-        let (_, stdin) = parse_delegate_args(&["-".into()]).unwrap();
-        assert_eq!(stdin, ["-"]);
-    }
-
-    #[test]
-    fn rejects_difficulty_with_a_clear_message() {
-        let refusal = parse_delegate_args(&["--difficulty".into(), "hard".into()]).unwrap_err();
-        assert!(refusal.to_string().contains("--kind"), "{refusal}");
-        assert!(refusal.to_string().contains("--effort"), "{refusal}");
-        assert!(parse_delegate_args(&["--difficulty=hard".into()]).is_err());
-    }
-
-    #[test]
-    fn parses_branch_deletion_only_for_archive() {
-        let (options, values) =
-            parse_task_options(&["task-1".into(), "--delete-branch".into()]).unwrap();
-        assert!(options.delete_branch);
-        assert_eq!(values, ["task-1"]);
-        assert!(reject_delete_branch(&options).is_err());
     }
 
     #[test]
@@ -4607,19 +3778,6 @@ mod tests {
         let source = update_love_text("", &set("claude", "opus", &[], Some("low")));
         assert!(source.contains("model: claude:opus"));
         assert!(!source.contains("models:"));
-    }
-
-    #[test]
-    fn delegate_kind_names_a_class_or_a_subject_or_fails_loudly() {
-        let (options, _) = parse_delegate_args(&["--kind=review".into(), "look".into()]).unwrap();
-        assert_eq!(options.kind, Some(WorkKind::Review));
-        let (options, _) =
-            parse_delegate_args(&["--kind".into(), "frontend".into(), "look".into()]).unwrap();
-        assert_eq!(options.kind, Some(WorkKind::Ui));
-        let (options, _) =
-            parse_delegate_args(&["--kind=mechanical".into(), "look".into()]).unwrap();
-        assert_eq!(options.kind, Some(WorkKind::Mechanical));
-        assert!(parse_delegate_args(&["--kind=refactoring".into(), "look".into()]).is_err());
     }
 
     fn read_rules(source: &str) -> oga_config::LoveRules {

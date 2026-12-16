@@ -17,7 +17,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use loopback::{ClientError, EventStream, LoopbackClient};
+pub use loopback::{ClientError, EventStream, LoopbackClient, ToolError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

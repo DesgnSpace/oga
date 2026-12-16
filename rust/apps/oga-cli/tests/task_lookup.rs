@@ -150,8 +150,16 @@ fn task_commands_resolve_ids_older_than_the_newest_two_thousand() {
     let (_broker, port) = start_broker(home.path());
     let oldest = task_id(0);
 
-    let by_id = json(&oga(home.path(), port, &["inspect", &oldest]));
-    let by_prefix = json(&oga(home.path(), port, &["inspect", &oldest[..8]]));
+    let by_id = json(&oga(
+        home.path(),
+        port,
+        &["inspect", &oldest, "--json", "--fields", "prompt"],
+    ));
+    let by_prefix = json(&oga(
+        home.path(),
+        port,
+        &["inspect", &oldest[..8], "--json"],
+    ));
     let ambiguous = oga(home.path(), port, &["inspect", "0000000"]);
     let unknown = oga(home.path(), port, &["inspect", "ffff"]);
     let listed = json(&oga(home.path(), port, &["tasks", "--archived", "--json"]));
@@ -169,8 +177,8 @@ fn task_commands_resolve_ids_older_than_the_newest_two_thousand() {
     assert_eq!(listed, Value::Array(Vec::new()));
     let failed = failed.as_array().expect("rows");
     assert_eq!(failed.len(), 2);
-    assert_eq!(failed[0]["id"], task_id(TASK_COUNT - 2)[..8]);
-    assert_eq!(failed[1]["id"], task_id(TASK_COUNT - 4)[..8]);
+    assert_eq!(failed[0]["id"], task_id(TASK_COUNT - 2));
+    assert_eq!(failed[1]["id"], task_id(TASK_COUNT - 4));
 }
 
 /// A pending task in `/project` that nothing releases while the test runs.
@@ -244,8 +252,8 @@ fn inspect_names_what_a_waiting_task_waits_on() {
     drop(store);
     let (_broker, port) = start_broker(home.path());
 
-    let record = json(&oga(home.path(), port, &["inspect", &waiting]));
-    let free = json(&oga(home.path(), port, &["inspect", &blocker]));
+    let record = json(&oga(home.path(), port, &["inspect", &waiting, "--json"]));
+    let free = json(&oga(home.path(), port, &["inspect", &blocker, "--json"]));
 
     assert_eq!(
         record["dependsOn"],
@@ -266,7 +274,8 @@ fn every_command_prints_its_usage_on_help() {
     let commands = [
         "serve", "watch", "tail", "query", "relearn", "love", "inflight", "delegate", "tasks",
         "inspect", "archive", "restore", "cancel", "resume", "handoff", "edit", "complete",
-        "cleanup", "config", "version", "help",
+        "cleanup", "config", "version", "help", "reply", "steer", "models", "health", "worktree",
+        "memory",
     ];
     for command in commands {
         for flag in ["--help", "-h"] {

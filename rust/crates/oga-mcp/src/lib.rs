@@ -3,9 +3,9 @@
 use std::{io, path::PathBuf, sync::Arc, time::Duration};
 
 use axum::{
-    Router,
+    Json, Router,
     body::Bytes,
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::post,
@@ -35,6 +35,15 @@ mod shaping;
 
 pub use protocol::{EARLIEST_PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION};
 
+/// Every tool the server offers a caller that may delegate, with its input
+/// schema, as `tools/list` answers it.
+pub fn tool_definitions() -> Vec<Value> {
+    match protocol::tool_list(true, "")["tools"].take() {
+        Value::Array(tools) => tools,
+        _ => Vec::new(),
+    }
+}
+
 #[derive(Debug, Error)]
 enum McpError {
     #[error("{0}")]
@@ -45,6 +54,8 @@ enum McpError {
     MethodNotFound(String),
     #[error("invalid params: {0}")]
     InvalidParams(String),
+    #[error("unknown tool: {0}")]
+    UnknownTool(String),
 }
 
 impl From<oga_store::StoreError> for McpError {
@@ -225,15 +236,22 @@ impl McpServer {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
+        let value = self.call_tool(&name, &args).await?;
+        Ok(self.mcp_response(value))
+    }
+
+    /// Runs one tool and returns its result. MCP's `tools/call` and the CLI's
+    /// `/tools/{name}` route both come here, so the two cannot drift.
+    async fn call_tool(&self, name: &str, args: &Value) -> Result<Value, McpError> {
         if !args.is_object() {
             return Err(McpError::InvalidParams(
                 "arguments must be an object".into(),
             ));
         }
-        let (value, cwd) = match name.as_str() {
-            "delegate" => self.delegate(&args).await?,
-            "models" => self.models(&args).await?,
-            "inspect" => self.inspect(&args).await?,
+        let (value, _cwd) = match name {
+            "delegate" => self.delegate(args).await?,
+            "models" => self.models(args).await?,
+            "inspect" => self.inspect(args).await?,
             "health" => (self.health(), None),
             "tasks" => {
                 let args = args.clone();
@@ -242,23 +260,23 @@ impl McpServer {
                     None,
                 )
             }
-            "memory" => self.memory(&args)?,
+            "memory" => self.memory(args)?,
             "query" => {
                 let args = args.clone();
                 self.off_thread(move |server| server.query(&args)).await?
             }
-            "reply" => self.reply(&args).await?,
-            "resume" => self.resume(&args).await?,
-            "steer" => self.steer(&args).await?,
-            "handoff" => self.handoff(&args).await?,
-            "edit" => self.edit(&args).await?,
-            "cancel" => self.cancel(&args).await?,
-            "complete" => self.complete(&args).await?,
-            "archive" => self.archive(&args).await?,
-            "worktree-remove" => self.worktree_remove(&args).await?,
-            _ => return Err(McpError::Message(format!("unknown tool: {name}"))),
+            "reply" => self.reply(args).await?,
+            "resume" => self.resume(args).await?,
+            "steer" => self.steer(args).await?,
+            "handoff" => self.handoff(args).await?,
+            "edit" => self.edit(args).await?,
+            "cancel" => self.cancel(args).await?,
+            "complete" => self.complete(args).await?,
+            "archive" => self.archive(args).await?,
+            "worktree-remove" => self.worktree_remove(args).await?,
+            _ => return Err(McpError::UnknownTool(name.into())),
         };
-        self.mcp_response(value, cwd.as_deref())
+        Ok(value)
     }
 
     /// Runs a tool that reads the database or walks a tree on the blocking
@@ -273,12 +291,11 @@ impl McpServer {
             .map_err(|error| McpError::Message(error.to_string()))?
     }
 
-    fn mcp_response(&self, value: Value, cwd: Option<&str>) -> Result<Value, McpError> {
+    fn mcp_response(&self, value: Value) -> Value {
         let content = vec![protocol::text_content(
             serde_json::to_string(&value).expect("tool value is serializable"),
         )];
-        let _ = cwd;
-        Ok(json!({ "content": content }))
+        json!({ "content": content })
     }
 
     async fn delegate(&self, args: &Value) -> Result<(Value, Option<String>), McpError> {
@@ -1114,6 +1131,7 @@ pub fn router(state: HttpState) -> Router {
     let runtime = Arc::new(McpRuntime { state });
     Router::new()
         .route("/mcp", post(post_mcp).get(get_mcp))
+        .route("/tools/{name}", post(post_tool))
         .with_state(runtime)
 }
 
@@ -1153,11 +1171,7 @@ async fn post_mcp(
         }
     };
     let mut server = McpServer::new(runtime.state.clone());
-    if let Some(orchestrator) = headers
-        .get("x-oga-task-id")
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| !value.is_empty())
-    {
+    if let Some(orchestrator) = caller_task(&headers) {
         server = server.with_orchestrator(orchestrator);
     }
     let response = if let Some(batch) = value.as_array() {
@@ -1178,6 +1192,82 @@ async fn post_mcp(
         response
     };
     event_stream_response(response)
+}
+
+/// One tool call without the JSON-RPC envelope, for the `oga` CLI. The body
+/// is the tool's arguments; the answer is its result, or
+/// `{"error", "next"}` with a non-2xx status.
+async fn post_tool(
+    State(runtime): State<Arc<McpRuntime>>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !sends_json(&headers) {
+        return tool_error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "send the arguments as application/json".into(),
+            Vec::new(),
+        );
+    }
+    let args = if body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(args) => args,
+            Err(error) => {
+                return tool_error(
+                    StatusCode::BAD_REQUEST,
+                    format!("arguments are not JSON: {error}"),
+                    Vec::new(),
+                );
+            }
+        }
+    };
+    let mut server = McpServer::new(runtime.state.clone());
+    if let Some(caller) = caller_task(&headers) {
+        server = server.with_orchestrator(caller);
+    }
+    match server.call_tool(&name, &args).await {
+        Ok(value) => Json(value).into_response(),
+        Err(McpError::Refused { message, next }) => tool_error(StatusCode::CONFLICT, message, next),
+        Err(error @ McpError::UnknownTool(_)) => {
+            tool_error(StatusCode::NOT_FOUND, error.to_string(), Vec::new())
+        }
+        Err(error @ McpError::InvalidParams(_)) => {
+            tool_error(StatusCode::BAD_REQUEST, error.to_string(), Vec::new())
+        }
+        Err(error) => tool_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            error.to_string(),
+            Vec::new(),
+        ),
+    }
+}
+
+/// Only a JSON body is accepted, so a web page cannot reach a tool with a
+/// plain form post: a cross-site JSON request needs a preflight first.
+fn sends_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
+}
+
+fn caller_task(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get("x-oga-task-id")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty())
+}
+
+fn tool_error(status: StatusCode, message: String, next: Vec<Value>) -> Response {
+    let mut body = json!({ "error": message });
+    if !next.is_empty() {
+        body["next"] = Value::Array(next);
+    }
+    (status, Json(body)).into_response()
 }
 
 pub async fn serve_stdio(server: McpServer) -> io::Result<()> {
@@ -1281,7 +1371,7 @@ fn error_code(error: &McpError) -> i64 {
     match error {
         McpError::MethodNotFound(_) => -32601,
         McpError::InvalidParams(_) => -32602,
-        McpError::Message(_) | McpError::Refused { .. } => -32000,
+        McpError::Message(_) | McpError::Refused { .. } | McpError::UnknownTool(_) => -32000,
     }
 }
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Everything your coding agent can do through Oga, you can now do with the `oga` command: answer a question with `oga reply`, correct a running task with `oga steer`, see each worker's models and usage with `oga models`, check the service with `oga health`, and remove a task's checkout with `oga worktree remove`. Commands that already existed gained the options they were missing, such as `--read` and `--write` on `oga delegate`. Run `oga <command> --help` to see them.
+- `oga inspect` now prints a readable summary with what to do next. Add `--json` to any command to get the same answer your agent gets; `oga tasks --json` now lists full task ids.
+- `oga delegate` run by a task that is not allowed to hand work on is now refused, the same way your agent is refused.
 - Save a memory once for every project in Settings → Memories → All projects or with `oga memory set --global`. A project memory with the same key takes priority.
 
 - Workers reading files after a plain `cd` in a command no longer stop to ask about paths that are still inside the approved area.
