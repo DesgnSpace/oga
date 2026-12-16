@@ -194,6 +194,10 @@ pub fn router(state: HttpState) -> Router {
             get(profiles::get_transport).put(profiles::put_transport),
         )
         .route(
+            "/api/memories/global",
+            get(settings::global_memories).post(settings::change_global_memory),
+        )
+        .route(
             "/api/memories",
             get(settings::get_memories).put(settings::put_memory),
         )

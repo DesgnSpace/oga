@@ -20,6 +20,7 @@ pub mod handoff;
 pub mod handoff_brief;
 pub mod holds;
 pub mod lifecycle;
+pub mod memory;
 pub mod prompt;
 pub mod reconcile;
 pub mod reply;

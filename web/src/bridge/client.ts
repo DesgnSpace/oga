@@ -6,6 +6,7 @@ import type {
   AppearanceSettings,
   AttributionSettings,
   BrokerCall,
+  GlobalMemoryChange,
   BrokerCallResult,
   BridgeError,
   BridgeResult,
@@ -79,6 +80,8 @@ export const broker = {
   openTaskFile: (taskId: string, path: string) =>
     call<"openTaskFile">({ call: "openTaskFile", taskId, path }),
 
+  globalMemories: () => call({ call: "globalMemories" }),
+  changeGlobalMemory: (request: GlobalMemoryChange) => call({ call: "changeGlobalMemory", request }),
   memories: (cwd: string) => call({ call: "memories", cwd }),
 
   callerPrompt: () => call({ call: "callerPrompt" }),

@@ -264,6 +264,51 @@ fn store_row_error(error: StoreError) -> rusqlite::Error {
 pub struct Memories<'a> {
     store: &'a Store,
 }
+fn read_memory(row: &Row<'_>) -> rusqlite::Result<MemoryEntry> {
+    Ok(MemoryEntry {
+        cwd: row.get(0)?,
+        key: row.get(1)?,
+        value: row.get(2)?,
+        version: row.get(3)?,
+        created_at: row.get(4)?,
+        updated_at: row.get(5)?,
+    })
+}
+
+fn check_global_capacity(
+    tx: &rusqlite::Transaction<'_>,
+    entry: &MemoryEntry,
+) -> Result<(), StoreError> {
+    if entry.key.chars().count() > 100 {
+        return Err(StoreError::Refusal(
+            "Use at most 100 characters for a global key.".into(),
+        ));
+    }
+    let length = entry.value.chars().count();
+    if length > 16_000 {
+        return Err(StoreError::Refusal(
+            "Use at most 16000 characters for a global memory.".into(),
+        ));
+    }
+    let (count, chars): (usize, usize) = tx.query_row(
+        "SELECT COUNT(*),COALESCE(SUM(length(value)),0) FROM memories
+         WHERE cwd='' AND key<>? AND value<>''",
+        [&entry.key],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if count >= 100 {
+        return Err(StoreError::Refusal(
+            "Remove a global memory before adding another. The limit is 100.".into(),
+        ));
+    }
+    if chars + length > 64_000 {
+        return Err(StoreError::Refusal(
+            "Keep global memories under 64000 characters in total.".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl Memories<'_> {
     pub fn upsert(
         &self,
@@ -271,15 +316,77 @@ impl Memories<'_> {
         expected_version: Option<u64>,
     ) -> Result<MemoryEntry, StoreError> {
         self.store.transaction(|tx| {
-            let current: Option<u64> = tx.query_row("SELECT version FROM memories WHERE cwd=? AND key=?", params![entry.cwd, entry.key], |r| r.get(0)).optional()?;
-            if expected_version.is_some() && current != expected_version { return Err(StoreError::Refusal("memory revision conflict".into())); }
-            let version = current.map_or(entry.version, |v| v + 1);
-            tx.execute("INSERT INTO memories(cwd,key,value,version,created_at,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(cwd,key) DO UPDATE SET value=excluded.value,version=excluded.version,updated_at=excluded.updated_at", params![entry.cwd, entry.key, entry.value, version, entry.created_at, entry.updated_at])?;
-            Ok(MemoryEntry { version, ..entry.clone() })
+            let current: Option<(u64, Option<String>)> = tx.query_row(
+                "SELECT version, CASE WHEN value<>'' THEN created_at END FROM memories WHERE cwd=? AND key=?",
+                params![entry.cwd, entry.key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            ).optional()?;
+            let active = current.as_ref().filter(|(_, created)| created.is_some());
+            if let Some(expected) = expected_version {
+                let actual = active.map(|(version, _)| *version);
+                let required = match (entry.is_global(), expected) {
+                    (true, 0) => None,
+                    _ => Some(expected),
+                };
+                if actual != required {
+                    return Err(StoreError::Refusal("memory revision conflict".into()));
+                }
+            }
+            if entry.is_global() {
+                check_global_capacity(tx, entry)?;
+            }
+            let version = current.as_ref().map_or(entry.version, |(version, _)| version + 1);
+            let created_at = current.and_then(|(_, created)| created).unwrap_or_else(|| entry.created_at.clone());
+            tx.execute(
+                "INSERT INTO memories(cwd,key,value,version,created_at,updated_at) VALUES(?,?,?,?,?,?)
+                 ON CONFLICT(cwd,key) DO UPDATE SET value=excluded.value,version=excluded.version,
+                 created_at=excluded.created_at,updated_at=excluded.updated_at",
+                params![entry.cwd, entry.key, entry.value, version, created_at, entry.updated_at],
+            )?;
+            Ok(MemoryEntry { version, created_at, ..entry.clone() })
         })
     }
+
+    pub fn remove(&self, cwd: &str, key: &str, expected: Option<u64>) -> Result<bool, StoreError> {
+        self.store.transaction(|tx| {
+            // Keep only the global key and revision so a stale edit cannot match a replacement.
+            let sql = if cwd.is_empty() {
+                "UPDATE memories SET value='',created_at='',updated_at=''
+                 WHERE cwd=?1 AND key=?2 AND value<>'' AND (?3 IS NULL OR version=?3)"
+            } else {
+                "DELETE FROM memories WHERE cwd=?1 AND key=?2 AND (?3 IS NULL OR version=?3)"
+            };
+            let removed = tx.execute(sql, params![cwd, key, expected])? != 0;
+            if !removed && expected.is_some() {
+                return Err(StoreError::Refusal("memory revision conflict".into()));
+            }
+            Ok(removed)
+        })
+    }
+
+    pub fn get(&self, cwd: &str, key: &str) -> Result<Option<MemoryEntry>, StoreError> {
+        self.store.with_connection(|connection| {
+            Ok(connection
+                .query_row(
+                    "SELECT cwd,key,value,version,created_at,updated_at FROM memories
+                 WHERE cwd=? AND key=? AND value<>''",
+                    params![cwd, key],
+                    read_memory,
+                )
+                .optional()?)
+        })
+    }
+
     pub fn list(&self, cwd: &str) -> Result<Vec<MemoryEntry>, StoreError> {
-        self.store.with_connection(|c| { let mut s=c.prepare("SELECT cwd,key,value,version,created_at,updated_at FROM memories WHERE cwd=? ORDER BY key")?; Ok(s.query_map([cwd], |r| Ok(MemoryEntry { cwd:r.get(0)?,key:r.get(1)?,value:r.get(2)?,version:r.get(3)?,created_at:r.get(4)?,updated_at:r.get(5)? }))?.collect::<Result<Vec<_>,_>>()?) })
+        self.store.with_connection(|connection| {
+            let mut query = connection.prepare(
+                "SELECT cwd,key,value,version,created_at,updated_at FROM memories
+                 WHERE cwd=? AND value<>'' ORDER BY key",
+            )?;
+            Ok(query
+                .query_map([cwd], read_memory)?
+                .collect::<Result<Vec<_>, _>>()?)
+        })
     }
 }
 

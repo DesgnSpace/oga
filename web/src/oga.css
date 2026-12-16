@@ -5994,6 +5994,27 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     padding: var(--space-4) var(--space-5);
 }
 
+.settings-memory-card label {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.settings-memory-card .settings-text-input {
+    width: 100%;
+    min-width: 0;
+}
+
+.settings-memory-card textarea {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    padding: var(--space-3);
+    resize: vertical;
+}
+
 .settings-memory-card header {
     display: flex;
     align-items: baseline;

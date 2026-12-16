@@ -616,6 +616,23 @@ impl LoopbackClient {
         .await
     }
 
+    pub async fn global_memories(
+        &self,
+        change: Option<&oga_domain::MemoryAction>,
+    ) -> Result<Vec<MemoryEntry>, ClientError> {
+        let url = self.endpoint(&["api", "memories", "global"]);
+        match change {
+            Some(action) => {
+                self.post_json(
+                    url,
+                    serde_json::to_value(action).map_err(ClientError::Encode)?,
+                )
+                .await
+            }
+            None => self.get_json(url).await,
+        }
+    }
+
     pub async fn memories(&self, cwd: &str) -> Result<Vec<MemoryEntry>, ClientError> {
         let mut url = self.endpoint(&["api", "memories"]);
         url.query_pairs_mut().append_pair("cwd", cwd);

@@ -1313,7 +1313,7 @@ fn list_memory_projects(store: &Store) -> Result<Vec<MemoryProject>, HttpError> 
     store
         .with_connection(|connection| {
             let mut statement = connection.prepare(
-                "SELECT cwd,COUNT(*),COALESCE(SUM(length(value)),0),MAX(updated_at) FROM memories GROUP BY cwd ORDER BY cwd",
+                "SELECT cwd,COUNT(*),COALESCE(SUM(length(value)),0),MAX(updated_at) FROM memories WHERE cwd <> '' GROUP BY cwd ORDER BY cwd",
             )?;
             Ok(statement
                 .query_map([], |row| {

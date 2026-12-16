@@ -2200,30 +2200,47 @@ function MemoriesPanel({
 }) {
   const [query, setQuery] = useState("");
 
-  const handleSelect = useCallback(
-    async (cwd: string) => {
-      setState((s) => ({ ...s, memories: beginMemoryLoad(s.memories, cwd) }));
-      const result = await broker.memories(cwd);
-      if (result.ok) {
-        setState((s) => ({ ...s, memories: applyMemoryEntries(s.memories, result.value) }));
-      } else {
-        setState((s) => ({ ...s, memories: applyMemoryError(s.memories, result.error.message) }));
-      }
-    },
-    [setState],
-  );
+  const selected = state.memories.selectedProject;
+  const global = selected === "";
+  const [draft, setDraft] = useState<{ key: string; value: string; version: number; removing?: boolean }>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleReload = useCallback(async () => {
-    const cwd = state.memories.selectedProject;
-    if (!cwd) return;
+  async function handleSelect(cwd: string) {
     setState((s) => ({ ...s, memories: beginMemoryLoad(s.memories, cwd) }));
-    const result = await broker.memories(cwd);
-    if (result.ok) {
-      setState((s) => ({ ...s, memories: applyMemoryEntries(s.memories, result.value) }));
-    } else {
-      setState((s) => ({ ...s, memories: applyMemoryError(s.memories, result.error.message) }));
+    const result = cwd === "" ? await broker.globalMemories() : await broker.memories(cwd);
+    setState((s) => {
+      if (s.memories.selectedProject !== cwd) return s;
+      const memories = result.ok
+        ? applyMemoryEntries(s.memories, result.value)
+        : applyMemoryError(s.memories, result.error.message);
+      return { ...s, memories };
+    });
+  }
+
+  async function save() {
+    if (!draft || saving) return;
+    const key = draft.key.trim();
+    const expectedVersion = draft.version;
+    setError("");
+    setSaving(true);
+    const result = await broker.changeGlobalMemory(draft.removing
+      ? { action: "remove", key, expectedVersion }
+      : { action: "set", key, value: draft.value, expectedVersion });
+    setSaving(false);
+    if (!result.ok) {
+      setError(result.error.message.includes("conflict")
+        ? "This memory changed. Copy any edits you want to keep, then cancel and reopen it."
+        : result.error.message);
+      return;
     }
-  }, [state.memories.selectedProject, setState]);
+    setState((s) => {
+      if (s.memories.selectedProject !== "") return s;
+      return { ...s, memories: applyMemoryEntries(s.memories, result.value) };
+    });
+    setDraft(undefined);
+    setQuery("");
+  }
 
   const filtered = useMemo(() => {
     if (!state.memories.entries.length) return [];
@@ -2238,25 +2255,28 @@ function MemoriesPanel({
     <>
       <PageHeader title={tabLabel("memories")} />
       <Section
-        title="Project memories"
-        description="These notes are shared with workers in the project. Values stay in Oga until you open a project."
+        title="Shared memories"
+        description="Use All projects for facts every worker should know. A project memory with the same key takes priority. Keep secrets out of memories."
         actions={<SearchField className="settings-search" value={query} onChange={setQuery} placeholder="Search memories" />}
       >
         <div className="settings-memory-layout">
           <nav className="card settings-memory-projects" aria-label="Projects with memories">
-            {state.memories.projects.length === 0 ? (
-              <EmptyState
-                title="No memories yet"
-                hint="Memories appear here after you add one to this project."
-                className="settings-empty"
-              />
-            ) : (
-              state.memories.projects.map((project) => (
+            <button
+              type="button"
+              className={`card-row settings-memory-project${global ? " settings-memory-project-active" : ""}`}
+              aria-pressed={global}
+              disabled={!!draft}
+              onClick={() => void handleSelect("")}
+            >
+              <span className="card-row-title">All projects</span>
+            </button>
+            {state.memories.projects.map((project) => (
                 <button
                   key={project.cwd}
                   className={`card-row settings-memory-project${state.memories.selectedProject === project.cwd ? " settings-memory-project-active" : ""}`}
                   type="button"
                   aria-pressed={state.memories.selectedProject === project.cwd}
+                  disabled={!!draft}
                   onClick={() => void handleSelect(project.cwd)}
                 >
                   <span className="card-row-text">
@@ -2266,29 +2286,63 @@ function MemoriesPanel({
                     </span>
                   </span>
                 </button>
-              ))
-            )}
+              ))}
           </nav>
-          <div className="settings-memory-detail">
+          <div className="settings-memory-detail settings-memory-list">
+            {global && state.memories.loaded && !draft && (
+              <button className="settings-button" type="button" onClick={() => setDraft({key: "", value: "", version: 0})}>
+                Add global memory
+              </button>
+            )}
+            {draft && (
+              <form className="card settings-memory-card" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+                {draft.removing ? (
+                  <p>Remove “{draft.key}” from all projects? Project memories will stay in place.</p>
+                ) : (
+                  <>
+                    <label>Key
+                      <input className="settings-text-input" required readOnly={draft.version > 0} disabled={saving}
+                        value={draft.key} onChange={(e) => setDraft({...draft, key: e.target.value})} />
+                    </label>
+                    <label>Memory for all projects
+                      <textarea required rows={4} disabled={saving} value={draft.value}
+                        onChange={(e) => setDraft({...draft, value: e.target.value})} />
+                    </label>
+                  </>
+                )}
+                {error && <p role="alert">{error}</p>}
+                <div className="settings-form-footer">
+                  <button className="settings-button" type="button" disabled={saving} onClick={() => {
+                    setDraft(undefined);
+                    setError("");
+                    if (error) void handleSelect("");
+                  }}>Cancel</button>
+                  <button className="settings-button settings-button-primary" type="submit"
+                    disabled={saving || !draft.key.trim() || !draft.value.trim()}>
+                    {draft.removing ? "Remove global memory" : "Save memory"}
+                  </button>
+                </div>
+              </form>
+            )}
             {state.memories.loading ? (
               <p className="settings-status">Loading memories…</p>
             ) : state.memories.error ? (
               <div className="settings-message settings-message-error" role="alert">
                 <strong>Couldn&apos;t read memories</strong>
                 <p>{state.memories.error}</p>
-                <button className="settings-button" type="button" onClick={handleReload}>
+                <button className="settings-button" type="button" onClick={() => void handleSelect(selected ?? "")}>
                   Try again
                 </button>
               </div>
-            ) : !state.memories.selectedProject ? (
+            ) : selected === undefined ? (
               <div className="settings-placeholder">
                 <h3>Choose a project</h3>
-                <p>Select a project to read its memories.</p>
+                <p>Choose All projects to read or edit global memories.</p>
               </div>
-            ) : state.memories.entries.length === 0 ? (
+            ) : draft ? null : state.memories.entries.length === 0 ? (
               <EmptyState
                 title="No memories yet"
-                hint="Memories appear here after you add one to this project."
+                hint={global ? "Add a fact that applies to every project." : "Add a memory with oga memory set in this project."}
                 className="settings-empty"
               />
             ) : filtered.length === 0 ? (
@@ -2307,6 +2361,12 @@ function MemoriesPanel({
                       <small>Version {entry.version}</small>
                     </header>
                     <p>{entry.value}</p>
+                    {global && (
+                      <div className="settings-form-footer">
+                        <button type="button" className="settings-button" onClick={() => setDraft(entry)}>Edit</button>
+                        <button type="button" className="settings-button" onClick={() => setDraft({...entry, removing: true})}>Remove</button>
+                      </div>
+                    )}
                   </article>
                 ))}
               </div>

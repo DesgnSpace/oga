@@ -278,7 +278,7 @@ async fn read_routes() {
         json!({
             "status": "ok",
             "version": VERSION,
-            "mcpContractVersion": 33,
+            "mcpContractVersion": oga_domain::MCP_CONTRACT_VERSION,
             "build": "dev",
             "stale": false
         })
@@ -3206,4 +3206,57 @@ async fn a_live_page_shows_the_command_a_shell_call_got_before_the_page() {
         events[0]["presentation"]["command"],
         "git branch --show-current"
     );
+}
+
+#[tokio::test]
+async fn global_settings_refuse_duplicate_creates_and_stale_removals() {
+    let fixture = Fixture::new();
+    let path = "/api/memories/global";
+    let mut change = json!({"action":"set","key":"style","value":"plain","expectedVersion":0});
+    for (version, value, status) in [
+        (0, "plain", StatusCode::OK),
+        (0, "other", StatusCode::BAD_REQUEST),
+        (1, "short", StatusCode::OK),
+    ] {
+        change["expectedVersion"] = json!(version);
+        change["value"] = json!(value);
+        let (actual, body) = json_response(
+            request(
+                &fixture.router,
+                Method::POST,
+                path,
+                Body::from(change.to_string()),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(actual, status, "{body}");
+    }
+    change["action"] = json!("remove");
+    let (status, _) = json_response(
+        request(
+            &fixture.router,
+            Method::POST,
+            path,
+            Body::from(change.to_string()),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, entries) =
+        json_response(request(&fixture.router, Method::GET, path, Body::empty()).await).await;
+    assert_eq!(entries[0]["value"], "short");
+    change["expectedVersion"] = entries[0]["version"].clone();
+    let (_, entries) = json_response(
+        request(
+            &fixture.router,
+            Method::POST,
+            path,
+            Body::from(change.to_string()),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(entries, json!([]));
 }

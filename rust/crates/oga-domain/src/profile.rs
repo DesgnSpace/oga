@@ -95,3 +95,39 @@ pub struct MemoryProject {
     pub chars: u64,
     pub updated_at: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum MemoryAction {
+    List,
+    Get {
+        key: String,
+    },
+    Set {
+        key: String,
+        value: String,
+        expected_version: Option<u64>,
+    },
+    Remove {
+        key: String,
+        expected_version: Option<u64>,
+    },
+}
+
+impl MemoryEntry {
+    pub fn is_global(&self) -> bool {
+        self.cwd.is_empty()
+    }
+
+    pub fn scope(&self) -> &'static str {
+        if self.is_global() {
+            "global"
+        } else {
+            "project"
+        }
+    }
+}

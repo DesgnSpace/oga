@@ -21,7 +21,9 @@ pub use event::{
     WaitedTaskEvent,
 };
 pub use health::{HealthReport, MCP_CONTRACT_VERSION, Staleness, VERSION};
-pub use profile::{Config, MemoryEntry, MemoryProject, Profile, ProfileView, ScopeGrant};
+pub use profile::{
+    Config, MemoryAction, MemoryEntry, MemoryProject, Profile, ProfileView, ScopeGrant,
+};
 pub use routing::{
     AccountFailure, AdvisedRoute, ChosenRoute, DecidedBy, Difficulty, EffortSource, ModelCost,
     ModelInfo, ModelInfoSource, ModelQuery, ModelSettingsRow, ModelUsageSummary, ObservedRateLimit,

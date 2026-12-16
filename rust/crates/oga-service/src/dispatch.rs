@@ -550,14 +550,8 @@ impl Dispatcher {
         };
         let prompt = WorkerPromptInput {
             task: request.prompt,
-            memories: if request.memories.is_empty() {
-                self.store
-                    .repositories()
-                    .memories()
-                    .list(&workspace.to_string_lossy())?
-            } else {
-                request.memories
-            },
+            memories: crate::memory::Memory::project(&self.store, &workspace.to_string_lossy())?
+                .effective(request.memories)?,
             attribution: prompt::attribution_for(
                 &self.store,
                 &workspace,

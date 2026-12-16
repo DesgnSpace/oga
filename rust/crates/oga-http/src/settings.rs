@@ -147,6 +147,48 @@ struct PromptConfig {
     config_path: Option<String>,
 }
 
+pub async fn global_memories(
+    State(state): State<HttpState>,
+) -> Result<impl IntoResponse, HttpError> {
+    let entries =
+        run_blocking(move || {
+            Ok(oga_service::memory::Memory::global(&state.store)
+                .run(oga_domain::MemoryAction::List)?)
+        })
+        .await?;
+    Ok(Json(entries))
+}
+
+pub async fn change_global_memory(
+    State(state): State<HttpState>,
+    body: Bytes,
+) -> Result<impl IntoResponse, HttpError> {
+    use oga_domain::MemoryAction;
+    let action: MemoryAction = parse_json(&body)?;
+    match &action {
+        MemoryAction::Set {
+            expected_version: Some(_),
+            ..
+        }
+        | MemoryAction::Remove {
+            expected_version: Some(_),
+            ..
+        } => (),
+        _ => {
+            return Err(HttpError::bad_request(
+                "Set or remove a memory with its version.",
+            ));
+        }
+    }
+    let entries = run_blocking(move || {
+        let memory = oga_service::memory::Memory::global(&state.store);
+        memory.run(action)?;
+        Ok(memory.run(MemoryAction::List)?)
+    })
+    .await?;
+    Ok(Json(entries))
+}
+
 pub async fn get_memories(
     State(state): State<HttpState>,
     Query(query): Query<CwdQuery>,

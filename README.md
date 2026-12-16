@@ -190,7 +190,7 @@ Every tool is available over MCP (`http://127.0.0.1:7331/mcp`) and the REST API.
 | `cancel` | Stop a task and its worker process tree. |
 | `complete` | Assert completion when work demonstrably landed but the worker never attested it. |
 | `archive` | Soft-hide old tasks without deleting history. |
-| `memory` | Durable project facts shared across callers and workers. |
+| `memory` | Share facts with workers. Use `scope: "global"` for facts true in every project. Otherwise pass the project’s `cwd`. See `oga memory --help`. |
 | `query` | Ask in plain language where something lives in the project. |
 | `health` | Broker and MCP contract versions. |
 

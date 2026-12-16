@@ -481,3 +481,58 @@ async fn a_task_that_already_ran_cannot_be_edited() {
         .await;
     assert!(error(&body).contains("already run"), "{body}");
 }
+
+#[tokio::test]
+async fn global_memory_reaches_workers_unless_their_project_overrides_it() {
+    let broker = Broker::new();
+    let global = json!({"action":"set","scope":"global","key":"style","value":"use bullets"});
+    let saved = broker.call("memory", global.clone()).await;
+    assert_eq!(saved["version"], 1, "{saved}");
+    let project = broker.cwd().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let project = project.canonicalize().unwrap();
+    broker
+        .call(
+            "memory",
+            json!({"action":"set","cwd":project,"key":"style","value":"use paragraphs"}),
+        )
+        .await;
+    for (cwd, included, excluded, scope) in [
+        (broker.cwd(), "use bullets", "use paragraphs", "global"),
+        (project, "use paragraphs", "use bullets", "project"),
+    ] {
+        let list = broker
+            .call("memory", json!({"action":"list","cwd":cwd}))
+            .await;
+        assert_eq!(list[0]["scope"], scope, "{list}");
+        let task = broker.delegate("quick", "Write", json!({"cwd":cwd})).await;
+        broker.wait_for(&task, "completed").await;
+        let record = broker.record(&task).await;
+        let prompt = record["shippedPrompt"].as_str().unwrap();
+        assert!(prompt.contains(included), "{prompt}");
+        assert!(!prompt.contains(excluded), "{prompt}");
+    }
+}
+
+#[tokio::test]
+async fn stale_global_writes_and_removals_preserve_the_latest_value() {
+    let broker = Broker::new();
+    let mut change = json!({"action":"set","scope":"global","key":"style","value":"old"});
+    broker.call("memory", change.clone()).await;
+    change["expectedVersion"] = json!(1);
+    change["value"] = json!("new");
+    assert_eq!(broker.call("memory", change.clone()).await["version"], 2);
+    change["value"] = json!("stale");
+    for action in ["set", "remove"] {
+        change["action"] = json!(action);
+        let error = broker.call("memory", change.clone()).await;
+        assert!(error.to_string().contains("conflict"), "{error}");
+    }
+    let read = broker
+        .call(
+            "memory",
+            json!({"action":"get","scope":"global","key":"style"}),
+        )
+        .await;
+    assert_eq!(read["value"], "new");
+}
