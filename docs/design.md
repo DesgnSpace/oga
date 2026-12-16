@@ -19,8 +19,8 @@ between and around things, and they are generous so screens breathe.
 | --- | --- | --- |
 | `--space-1` | 4px | Title to description in a row or section header; between rail items |
 | `--space-2` | 8px | Tight groups: icon to text in small controls, page title to description, section label to its card |
-| `--space-3` | 12px | Icon to label in the rail; pill inner padding; row vertical padding; between inline controls |
-| `--space-4` | 20px | Row side padding; rail padding; the list gutter |
+| `--space-3` | 12px | Icon to label in the rail; pill inner padding; row start padding; between inline controls |
+| `--space-4` | 20px | Rail padding; the list gutter |
 | `--space-5` | 28px | Between rail groups; text to control; below the page header; the home list's side padding |
 | `--space-6` | 40px | Between sections; narrow-window page top padding |
 | `--space-7` | 56px | Above the page title; content side padding; dialog margin |
@@ -28,7 +28,8 @@ between and around things, and they are generous so screens breathe.
 
 Spacing tokens set gaps, never the size of a thing. A field, track, or
 skeleton block that needs a height uses a control token
-(`--control-height`, `--control-height-small`, `--nav-item-height`) or its
+(`--control-height`, `--control-height-small`, `--nav-item-height`,
+`--row-height` for a card row, 44px) or its
 own `rem` size, so a change to the scale never resizes a control.
 
 ## Motion
@@ -71,13 +72,14 @@ gap reaches the outer radius, the inner element keeps its own token.
 
 ## Type
 
-Six steps, set as `--text-*` tokens in `web/src/oga.css`. Use the step for the role, never a raw size.
+Seven steps, set as `--text-*` tokens in `web/src/oga.css`. Use the step for the role, never a raw size.
 
 | Token | Size | Role |
 | --- | --- | --- |
-| `--text-title` | 24px | Page title, weight 600 |
+| `--text-title` | 24px | Page title, weight 650, tracked in by `--tracking-title` |
+| `--text-heading` | 20px | List heads such as Home's "Recent", weight 600, tracked in by `--tracking-title` |
 | `--text-lg` | 16px | Screen and dialog headings; reading text: what the worker says, what the user sends, the composer, the task title in the title bar |
-| `--text-row` | 14px | Task row titles, in the sidebar and on Home |
+| `--text-row` | 14px | Task row titles, in the sidebar and on Home; settings rail items |
 | `--text-base` | 13px | Body text, controls, menu and popover options, row titles in settings and files, section labels (600, muted) |
 | `--text-md` | 12px | Secondary text: group labels, meta lines, compact toggles, toasts, the line under the composer |
 | `--text-sm` | 11px | Counts, badges, chips, uppercase eyebrows, chart labels |
@@ -147,12 +149,12 @@ and compact controls grow to `--control-height`, so touch targets stay large.
 ### Settings rail
 
 - Its own full-height panel on `--color-sidebar`, with a hairline to its
-  right. It is 15rem wide.
+  right. It is 14.5rem wide.
 - `--space-4` (20px) padding on the sides and bottom, `--space-5` on top.
-- Search field at the top, `--nav-item-height` (32px) tall, `--radius-control`.
+- Search field at the top, `--nav-item-height` (36px) tall, `--radius-control`.
 - Items sit in groups under a small muted label (`--text-md`, 600). Groups are
   `--space-5` apart, and items in a group touch.
-- Each item is an icon and a label, `--nav-item-height` (32px) tall, with
+- Each item is an icon and a label, `--nav-item-height` (36px) tall, with
   `--space-3` inside padding and `--space-3` between icon and label. Icons
   come from `web/src/ui/icons.tsx`.
 - The selected item is a pill: `--color-selection` background, `--radius-row`.
@@ -183,9 +185,11 @@ and compact controls grow to `--control-height`, so touch targets stay large.
 ### Content column
 
 - The content area scrolls on its own and sits on `--color-bg`.
-- One centred column, `.page-column`: at most `--settings-max` (672px) of
-  content, with `--space-7` side padding, `--space-7` above the title, and
-  `--space-8` below the last section.
+- One centred column, `.page-column`: at most `--settings-max` (624px) of
+  content, with `--space-5` side padding, `--topbar-height` (44px) above the
+  title, and `--space-7` below the last section.
+- A tab with panes of its own (Memories) fills the dialog instead: its header
+  stays put and each pane scrolls on its own.
 - Below 800px: `--space-5` sides, `--space-6` top, `--space-7` bottom.
 - Home has no column: its list fills the whole pane, up to `--home-list-max`.
 - `--content-max` is the one reading column every main-pane screen shares:
@@ -273,7 +277,7 @@ and compact controls grow to `--control-height`, so touch targets stay large.
   No frame: the list scrolls on `--color-bg` and centres past
   `--home-list-max`.
 - The sidebar's search, Show, and Project filters narrow home too.
-- List head: "Recent" (`--text-lg`, 600), a muted `--text-md` line that
+- List head: "Recent" (`--text-heading`, 600), a muted `--text-md` line that
   says which filter is on, and a count pill with the task count.
 - Sections under small muted labels: Needs you, then In progress, then
   finished work by the day it last changed (Today, Yesterday, Earlier).
