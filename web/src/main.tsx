@@ -24,8 +24,8 @@ class StartupErrorBoundary extends Component<{ children: ReactNode }, { error: E
   render() {
     if (this.state.error) {
       return (
-        <main className="app-shell" role="alert">
-          <h1>Oga could not load</h1>
+        <main className="app-error" role="alert">
+          <h2>Oga couldn&apos;t load</h2>
           <p>{this.state.error.message}</p>
           <button type="button" onClick={() => window.location.reload()}>Reload Oga</button>
         </main>

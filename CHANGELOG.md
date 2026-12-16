@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Oga behaves more like a Mac app: buttons keep the arrow pointer, focus rings use your accent colour, and the window no longer flashes white when it opens in dark mode.
+- Click a background Oga window and the click works at once, and dragging the top bar moves the window on the first try.
+- Your mouse's side buttons now go back and forward, and the right-click menu no longer offers Reload, Back or Forward.
+- If a screen fails to load, only that screen shows the problem, with Try Again. The sidebar and the rest of the window keep working.
+- Close Window is now in the File menu, and the Window menu has Bring All to Front.
 - Everything your coding agent can do through Oga, you can now do with the `oga` command: answer a question with `oga reply`, correct a running task with `oga steer`, see each worker's models and usage with `oga models`, check the service with `oga health`, and remove a task's checkout with `oga worktree remove`. Commands that already existed gained the options they were missing, such as `--read` and `--write` on `oga delegate`. Run `oga <command> --help` to see them.
 - `oga inspect` now prints a readable summary with what to do next. Add `--json` to any command to get the same answer your agent gets; `oga tasks --json` now lists full task ids.
 - `oga delegate` run by a task that is not allowed to hand work on is now refused, the same way your agent is refused.

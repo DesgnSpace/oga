@@ -3,6 +3,8 @@ mod broker;
 mod commands;
 mod integrations;
 mod lifecycle;
+#[cfg(target_os = "macos")]
+mod mac_window;
 mod notifications;
 mod tray;
 

@@ -2852,6 +2852,7 @@ dependencies = [
 name = "oga-desktop"
 version = "0.2.6"
 dependencies = [
+ "block2",
  "objc2",
  "objc2-foundation",
  "oga-client",

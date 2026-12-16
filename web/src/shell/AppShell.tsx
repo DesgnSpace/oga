@@ -20,6 +20,7 @@ import { toggleSidebarAndManageFocus } from "./taskSearch";
 import { useCopyOnSelect } from "./useCopyOnSelect";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 import { useAppUpdates } from "./useAppUpdates";
+import { ScreenErrorBoundary } from "./ScreenErrorBoundary";
 
 const LAST_SELECTED_TASK_KEY = "lastSelectedTask";
 
@@ -300,19 +301,21 @@ function Shell() {
             task={taskHeader}
           />
           <section className={contentClassName(underlyingRoute)} aria-labelledby="page-title">
-            <Suspense fallback={<ScreenLoading route={underlyingRoute} />}>
-              {underlyingRoute.kind === "task" && <TaskDetailRoute
-                taskId={underlyingRoute.id}
-                onHeader={setTaskHeader}
-                focusRequest={focusRequest}
-                onFocusRequestConsumed={consumeFocusRequest}
-              />}
-              {underlyingRoute.kind === "home" && (
-                <Home sidebarController={sidebarController} onOpenSettings={openSettings} onOpenTask={selectTask} />
-              )}
-              {underlyingRoute.kind === "icons" && <IconGallery />}
-              {underlyingRoute.kind === "not-found" && <NotFoundScreen onBack={() => navigate({ kind: "home" })} />}
-            </Suspense>
+            <ScreenErrorBoundary resetKey={routePath(underlyingRoute)}>
+              <Suspense fallback={<ScreenLoading route={underlyingRoute} />}>
+                {underlyingRoute.kind === "task" && <TaskDetailRoute
+                  taskId={underlyingRoute.id}
+                  onHeader={setTaskHeader}
+                  focusRequest={focusRequest}
+                  onFocusRequestConsumed={consumeFocusRequest}
+                />}
+                {underlyingRoute.kind === "home" && (
+                  <Home sidebarController={sidebarController} onOpenSettings={openSettings} onOpenTask={selectTask} />
+                )}
+                {underlyingRoute.kind === "icons" && <IconGallery />}
+                {underlyingRoute.kind === "not-found" && <NotFoundScreen onBack={() => navigate({ kind: "home" })} />}
+              </Suspense>
+            </ScreenErrorBoundary>
           </section>
         </div>
       </div>
@@ -323,16 +326,18 @@ function Shell() {
         className="modal-dialog-settings"
         overlayClassName="modal-overlay-settings"
       >
-        <Suspense fallback={<ScreenLoading route={route} />}>
-          <SettingsPage
-            open={route.kind === "settings"}
-            offline={offline}
-            initialTab={route.kind === "settings" ? route.tab : undefined}
-            updateStatus={updateStatus}
-            onCheckForUpdates={() => void checkForUpdates()}
-            onInstallUpdate={() => void installUpdate()}
-          />
-        </Suspense>
+        <ScreenErrorBoundary resetKey={routePath(route)}>
+          <Suspense fallback={<ScreenLoading route={route} />}>
+            <SettingsPage
+              open={route.kind === "settings"}
+              offline={offline}
+              initialTab={route.kind === "settings" ? route.tab : undefined}
+              updateStatus={updateStatus}
+              onCheckForUpdates={() => void checkForUpdates()}
+              onInstallUpdate={() => void installUpdate()}
+            />
+          </Suspense>
+        </ScreenErrorBoundary>
       </Modal>
       <ToastViewport />
     </main>
