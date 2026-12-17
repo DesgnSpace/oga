@@ -1059,10 +1059,12 @@ fn main() {
     };
     let opencode2 = mode.starts_with("opencode2");
     let next = mode.ends_with("next");
+    let later = mode.ends_with("later");
     let version = match (codex, opencode2, antigravity, pi) {
         (true, ..) if next => "1.13.0",
         (true, ..) => "1.12.0",
-        (_, true, ..) if next => "2.1.0",
+        (_, true, ..) if next => "3.0.0",
+        (_, true, ..) if later => "2.5.1",
         (_, true, ..) => "2.0.1",
         (.., true, _) if next => "agy_acp_server_1.1.2",
         (.., true, _) => "agy_acp_server_1.1.1",

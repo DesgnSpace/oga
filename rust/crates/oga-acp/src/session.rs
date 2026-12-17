@@ -134,7 +134,8 @@ pub struct AgentRelease {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentVersions {
-    /// The patch releases of each listed `major.minor` line.
+    /// The releases under each listed line: `1.12` is every `1.12.x`, and a
+    /// bare major such as `2` is every `2.x.y`.
     Lines(Vec<String>),
     /// One build and no other, for an agent published only as numbered
     /// builds that promise nothing between them.
@@ -181,13 +182,17 @@ impl AgentRelease {
                         .version
                         .strip_prefix(line.as_str())
                         .and_then(|rest| rest.strip_prefix('.'))
-                        .is_some_and(|patch| {
-                            !patch.is_empty() && patch.bytes().all(|b| b.is_ascii_digit())
-                        })
+                        .is_some_and(is_release_number)
                 }),
                 AgentVersions::Build(build) => agent.version == *build,
             }
     }
+}
+
+/// The numbered tail after a line, such as `14` or `5.1`; `0-beta.1` is not.
+fn is_release_number(rest: &str) -> bool {
+    rest.split('.')
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// A value the session has to hold before the prompt, picked from the choices
@@ -1028,5 +1033,27 @@ mod tests {
             assert!(!lines.admits(&agent(version)), "{version}");
         }
         assert_eq!(lines.versions.to_string(), "2.0.x or 2.2.x");
+    }
+
+    #[test]
+    fn a_major_line_admits_every_release_of_that_major_only() {
+        let major = AgentRelease::lines("OpenCode", ["2"]);
+        let agent = |version: &str| Implementation::new("OpenCode", version);
+
+        for version in ["2.0.1", "2.5.1", "2.17.3"] {
+            assert!(major.admits(&agent(version)), "{version}");
+        }
+        for version in [
+            "1.18.32",
+            "3.0.0",
+            "20.1.0",
+            "2",
+            "2.",
+            "2.5.",
+            "2.6.0-beta.1",
+        ] {
+            assert!(!major.admits(&agent(version)), "{version}");
+        }
+        assert_eq!(major.versions.to_string(), "2.x");
     }
 }

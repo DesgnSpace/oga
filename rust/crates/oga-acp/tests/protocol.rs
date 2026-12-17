@@ -405,10 +405,14 @@ async fn only_the_release_a_launch_was_verified_against_opens_a_session() {
         .await
         .expect("a patch release of the verified line");
     session.shutdown().await;
+    let session = open_release(AgentRelease::lines("fake-agent", ["1"]), temp.path())
+        .await
+        .expect("a release of the verified major");
+    session.shutdown().await;
 
     for release in [
         AgentRelease::lines("fake-agent", ["1.1"]),
-        AgentRelease::lines("fake-agent", ["1"]),
+        AgentRelease::lines("fake-agent", ["2"]),
         AgentRelease::lines("another-agent", ["1.0"]),
     ] {
         let error = open_release(release, temp.path())

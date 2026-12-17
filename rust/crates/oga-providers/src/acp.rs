@@ -47,7 +47,8 @@ pub struct AcpRelease {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AcpVersions {
-    /// The patch releases of each listed `major.minor` line.
+    /// The releases under each listed line: `1.12` is every `1.12.x`, and a
+    /// bare major such as `2` is every `2.x.y`.
     Lines(Vec<String>),
     /// One build and no other.
     Build(String),
@@ -400,11 +401,12 @@ fn opencode() -> AcpAdapter {
 }
 
 /// OpenCode 2's own `acp` server uses the profile's OpenCode 2 executable.
+/// A 2.x release whose model or effort settings changed fails at configure.
 fn opencode2() -> AcpAdapter {
     AcpAdapter::new("opencode2-acp", |launch| {
         vec![opencode2_executable(launch.profile), "acp".to_owned()]
     })
-    .release(AcpRelease::lines("OpenCode", ["2.0", "2.2"]))
+    .release(AcpRelease::lines("OpenCode", ["2"]))
     .native_sessions_from("OpenCode")
     .settings(|launch| {
         let setting = |id: &str, value: &str| AcpSetting {
@@ -1483,8 +1485,8 @@ mod tests {
         );
         assert_eq!(
             adapter.release,
-            Some(AcpRelease::lines("OpenCode", ["2.0", "2.2"])),
-            "OpenCode 1 reports the same name, so only the verified line opens a session"
+            Some(AcpRelease::lines("OpenCode", ["2"])),
+            "OpenCode 1 reports the same name, so only OpenCode 2 releases open a session"
         );
         assert_eq!(adapter.native_sessions_from.as_deref(), Some("OpenCode"));
         assert!(
