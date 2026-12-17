@@ -2473,7 +2473,21 @@ async fn opencode2_without_acp_runs_on_its_command_line_before_any_prompt() {
 }
 
 #[tokio::test]
-async fn an_opencode2_release_oga_was_not_verified_against_never_opens_a_session() {
+async fn a_later_opencode2_minor_release_runs_over_acp() {
+    let harness = opencode2_harness("opencode2-later");
+
+    let task = harness.run("do the work").await;
+
+    assert_eq!(task.state, TaskState::Completed, "{task:?}");
+    let recorded = transport(&task);
+    assert_eq!(recorded.kind, Transport::Acp, "{recorded:?}");
+    let agent = recorded.agent.as_ref().expect("agent identity");
+    assert_eq!(agent.version.as_deref(), Some("2.5.1"));
+    assert!(harness.cli_runs().is_empty());
+}
+
+#[tokio::test]
+async fn an_opencode_release_outside_major_2_never_opens_a_session() {
     // `opencode` is an OpenCode 1 release answering as `opencode2`, under the
     // same name.
     for mode in ["opencode2-next", "opencode", "opencode2-renamed"] {
@@ -2488,7 +2502,7 @@ async fn an_opencode2_release_oga_was_not_verified_against_never_opens_a_session
             recorded
                 .detail
                 .as_deref()
-                .is_some_and(|detail| detail.contains("OpenCode 2.0.x")),
+                .is_some_and(|detail| detail.contains("OpenCode 2.x")),
             "{mode}: {recorded:?}"
         );
         assert_eq!(methods(&harness), ["initialize"], "{mode}");
@@ -2505,7 +2519,7 @@ async fn an_opencode2_release_oga_was_not_verified_against_never_opens_a_session
     assert!(
         task.error
             .as_deref()
-            .is_some_and(|error| error.contains("not OpenCode 2.1.0")),
+            .is_some_and(|error| error.contains("not OpenCode 3.0.0")),
         "{task:?}"
     );
     assert_eq!(methods(&explicit), ["initialize"]);

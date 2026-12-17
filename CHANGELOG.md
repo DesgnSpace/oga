@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- OpenCode 2 workers now connect directly on every OpenCode 2 release, including 2.5, instead of falling back to the command line after an OpenCode update.
 - Oga behaves more like a Mac app: buttons keep the arrow pointer, focus rings use your accent colour, and the window no longer flashes white when it opens in dark mode.
 - Click a background Oga window and the click works at once, and dragging the top bar moves the window on the first try.
 - Your mouse's side buttons now go back and forward, and the right-click menu no longer offers Reload, Back or Forward.
