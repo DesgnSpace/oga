@@ -189,8 +189,7 @@ impl AgentRelease {
     }
 }
 
-/// Whether `rest` is the numbered tail of a release, such as `14` or `5.1`.
-/// A pre-release suffix or an empty part makes it something else.
+/// The numbered tail after a line, such as `14` or `5.1`; `0-beta.1` is not.
 fn is_release_number(rest: &str) -> bool {
     rest.split('.')
         .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))

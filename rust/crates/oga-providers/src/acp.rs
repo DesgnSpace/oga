@@ -401,9 +401,7 @@ fn opencode() -> AcpAdapter {
 }
 
 /// OpenCode 2's own `acp` server uses the profile's OpenCode 2 executable.
-/// Every 2.x release is admitted, so a new minor release needs no change
-/// here. A release whose model or effort settings no longer match fails the
-/// task at configure and names the setting.
+/// A 2.x release whose model or effort settings changed fails at configure.
 fn opencode2() -> AcpAdapter {
     AcpAdapter::new("opencode2-acp", |launch| {
         vec![opencode2_executable(launch.profile), "acp".to_owned()]
