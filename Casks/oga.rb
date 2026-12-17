@@ -1,6 +1,6 @@
 cask "oga" do
-  version "0.2.5"
-  sha256 "27f91f66f1978f0bb21ca6a41860ac4ee42bb19d70897152ef2b1bff4e6553e1"
+  version "0.2.6"
+  sha256 "c383232eca0abf72eadd46ae413549c4b93166af46deb5bfe397bd1784c1ed65"
 
   url "https://downloads.desgn.space/oga/Oga-#{version}.zip"
   name "Oga"
