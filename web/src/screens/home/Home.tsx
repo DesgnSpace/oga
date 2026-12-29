@@ -2,14 +2,14 @@
 
 import { useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { LoadingState } from "@/components/atoms/ListState";
-import { InlineMarkdown } from "@/domain/markdown";
+import { InlineMarkdown, parseInline } from "@/domain/markdown";
 import { TaskStatusDot, taskStatusLook } from "@/components/atoms/TaskStatusDot";
 import { handlesClick } from "@/router";
-import { ArchiveBranchDialog, type ArchiveBranchTask } from "@/screens/task/Actions";
+import { ArchiveBranchDialog, explainBlocked, type ArchiveBranchTask } from "@/screens/task/Actions";
 import { isExplainedWait, taskStatusLabel, waitLabel } from "@/screens/task/format";
 import type { SidebarController } from "@/state";
 import { displayLabel, matching, projectId, projectName } from "@/state/sidebar-projection";
-import { filtersHideTasks, searchTerm, type SidebarState, type SidebarTask } from "@/state/sidebar-state";
+import { filtersHideTasks, needsYou, searchTerm, type SidebarState, type SidebarTask } from "@/state/sidebar-state";
 import { useTaskArrivals } from "@/state/task-arrivals";
 import { projectLabel, projectParents } from "@/state/task-labels";
 import { taskOutcomeViews } from "@/state/task-outcome-views";
@@ -126,16 +126,26 @@ function listedTasks(state: SidebarState): SidebarTask[] {
 /** Archived work never leads, whatever its state. */
 function attentionLabel(task: SidebarTask): string | undefined {
   if (task.archivedAt !== undefined) return undefined;
-  switch (taskStatusLook(task.state)) {
-    case "needs_input":
-    case "problem":
-      return "Needs you";
-    case "running":
-    case "waiting":
-      return "In progress";
-    case "settled":
-      return undefined;
+  if (needsYou(task)) return "Needs you";
+  const look = taskStatusLook(task.state);
+  return look === "running" || look === "waiting" ? "In progress" : undefined;
+}
+
+/** The first line of Markdown that says something, as plain text. */
+function firstLine(source: string): string | undefined {
+  for (const line of source.split("\n")) {
+    const words = line.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+)+/, "").trim();
+    const text = parseInline(words).map((part) => part.text).join("").trim();
+    if (text !== "") return text;
   }
+  return undefined;
+}
+
+/** Why a task needs the owner, worded as its own page words it. */
+function needsYouReason(task: SidebarTask): string | undefined {
+  if (!needsYou(task) || task.staleOutcome) return undefined;
+  if (task.state === "needs_input") return firstLine(task.question ?? "");
+  return explainBlocked(task.completion, task.scope).headline;
 }
 
 function dayLabel(task: SidebarTask, today: number): string {
@@ -265,6 +275,7 @@ function TaskList({ controller, sidebar, onOpenTask }: { controller: SidebarCont
                   <TaskRow
                     key={task.id}
                     task={task}
+                    reason={needsYouReason(task)}
                     meta={rowMeta(task, sidebar, parents)}
                     focused={task.id === focused?.id}
                     arrived={arrivedTaskIds.has(task.id)}
@@ -323,8 +334,9 @@ function TaskList({ controller, sidebar, onOpenTask }: { controller: SidebarCont
   );
 }
 
-function TaskRow({ task, meta, focused, arrived, menuOpen, rowRef, onFocus, onOpen, onMenu }: {
+function TaskRow({ task, reason, meta, focused, arrived, menuOpen, rowRef, onFocus, onOpen, onMenu }: {
   task: SidebarTask;
+  reason: string | undefined;
   meta: string;
   /** The one row Tab lands on; arrow keys move it. */
   focused: boolean;
@@ -362,7 +374,14 @@ function TaskRow({ task, meta, focused, arrived, menuOpen, rowRef, onFocus, onOp
         <span className="visually-hidden">{`${status} · ${viewed ? "Viewed" : "New update"}`}</span>
         <span className="home-row-text">
           <strong><InlineMarkdown source={title} /></strong>
-          <small>{meta}</small>
+          {reason === undefined ? (
+            <small>{meta}</small>
+          ) : (
+            <small className="home-row-why">
+              <span title={reason}>{reason}</span>
+              <span>{` · ${meta}`}</span>
+            </small>
+          )}
         </span>
         {tag && <span className="home-tag">{tag}</span>}
         <time className="home-row-time" dateTime={task.updatedAt} title={absoluteTime(task.updatedAt)}>

@@ -99,6 +99,17 @@ async fn respond(
                     "resetsText": "Aug 28 at 2am (Africa/Douala)", "model": "opus" }] }]),
         );
     }
+    if request.uri().path() == "/api/state" {
+        let asks_for_needs_you = query.is_some_and(|query| query.contains("includeNeedsYou=1"));
+        let tasks = if asks_for_needs_you {
+            json!([{ "id": "old-question", "profileId": "claude", "model": "opus", "cwd": "/repo",
+                "state": "blocked", "promptPreview": "Publish", "scope": { "read": ["**"], "write": ["src/**"] },
+                "createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z" }])
+        } else {
+            json!([])
+        };
+        return json(StatusCode::OK, json!({ "profiles": [], "tasks": tasks }));
+    }
     json(StatusCode::CONFLICT, json!({ "error": "stale revision" }))
 }
 
@@ -346,4 +357,19 @@ async fn the_web_view_can_read_account_limits_and_ask_for_a_new_reading() {
         fresh[0]["windows"][0]["resetsText"],
         "Aug 28 at 2am (Africa/Douala)"
     );
+}
+
+#[tokio::test]
+async fn the_web_view_can_ask_for_every_task_that_needs_the_owner() {
+    let (client, _) = start(0, false).await;
+    let call: BrokerCall = serde_json::from_value(json!({
+        "call": "summary",
+        "query": { "compact": true, "limit": 50, "includeNeedsYou": true },
+    }))
+    .expect("the web view's call");
+
+    let summary = client.call(call).await.expect("summary");
+
+    assert_eq!(summary["tasks"][0]["id"], "old-question");
+    assert_eq!(summary["tasks"][0]["scope"]["write"], json!(["src/**"]));
 }

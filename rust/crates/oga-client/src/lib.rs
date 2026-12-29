@@ -61,6 +61,9 @@ pub struct StateQuery {
     /// Which grouping the summary's `groupCounts` are keyed by: `status`,
     /// `project`, `parent`, or `none`.
     pub group: Option<String>,
+    /// Also lists every unarchived task that needs the owner, on top of `limit`.
+    #[serde(rename = "includeNeedsYou")]
+    pub include_needs_you: bool,
 }
 
 impl StateQuery {

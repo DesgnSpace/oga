@@ -1142,6 +1142,9 @@ fn append_state_query(url: &mut Url, query: &StateQuery, summary: bool) {
         url.query_pairs_mut()
             .append_pair("skipSummaryAggregates", "1");
     }
+    if summary && query.include_needs_you {
+        url.query_pairs_mut().append_pair("includeNeedsYou", "1");
+    }
     if let Some(archived) = query.archived {
         url.query_pairs_mut()
             .append_pair("archived", archived_name(archived));

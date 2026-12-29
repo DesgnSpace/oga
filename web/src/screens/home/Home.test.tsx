@@ -89,6 +89,59 @@ describe("the home screen", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/tasks/done"));
   });
 
+  it("keeps an old task that needs you listed past 50 newer ones, without repeats as older tasks load", async () => {
+    const finished = Array.from({ length: 70 }, (_, index) =>
+      summaryTask(`done-${index}`, `Finished ${index}`, "completed", new Date(Date.UTC(2026, 7, 31, 12, 0, -index)).toISOString()));
+    const waiting = [
+      summaryTask("ask", "Old question", "needs_input", "2026-06-03T10:00:00Z", { question: "Which branch?" }),
+      summaryTask("stuck", "Old blocked task", "blocked", "2026-06-02T10:00:00Z"),
+      summaryTask("broken", "Old failed task", "failed", "2026-06-01T10:00:00Z"),
+    ];
+    const { transport } = broker((query) => {
+      const page = finished.slice(0, query.limit);
+      const needsYou = query.includeNeedsYou ? waiting : [];
+      return { tasks: [...page, ...needsYou], tasksHasMore: page.length < finished.length, groupCounts: { completed: 70, needs_input: 1, blocked: 1, failed: 1 } };
+    });
+    setTransport(transport);
+    render(<AppShell />);
+
+    await waitFor(() => expect(titles().slice(0, 4)).toEqual(["Old question", "Old blocked task", "Old failed task", "Finished 0"]));
+    expect(titles()).toHaveLength(53);
+    const sidebarList = within(document.getElementById("task-list")!);
+    expect(sidebarList.getByText("Old question")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show older tasks" }));
+    await waitFor(() => expect(titles()).toHaveLength(73));
+    expect(new Set(titles()).size).toBe(73);
+    expect(screen.queryByRole("button", { name: "Show older tasks" })).toBeNull();
+  });
+
+  it("says why each task needs you, in the words its own page uses", async () => {
+    const access = { read: ["**"], write: ["src/**"] };
+    const tasks = [
+      summaryTask("ask", "Publish the package", "needs_input", "2026-08-31T12:00:00Z", {
+        question: "\n**Unlock 1Password** and tell me to `continue`.\nI need the npm token.",
+      }),
+      summaryTask("limit", "Write the docs", "failed", "2026-08-31T11:00:00Z", {
+        error: "HTTP 429 rate_limit_error", completion: { blocked: true, code: "rate_limit", reason: "HTTP 429 rate_limit_error" },
+      }),
+      summaryTask("denied", "Move the guide", "blocked", "2026-08-31T10:00:00Z", {
+        scope: access,
+        completion: { blocked: true, code: "permission_denied", suggestedScope: { read: ["**"], write: ["src/**", "docs/**"] } },
+      }),
+    ];
+    setTransport(broker(() => ({ tasks })).transport);
+    render(<AppShell />);
+
+    await waitFor(() => expect(titles()).toHaveLength(3));
+    const lines = [...document.querySelectorAll("#home-tasks small")].map((line) => line.textContent);
+    expect(lines).toEqual([
+      "Unlock 1Password and tell me to continue. · repo · Claude work",
+      "This worker's account is out of usage. · repo · Claude work",
+      "The worker was stopped before it could reach docs/**. · repo · Claude work",
+    ]);
+  });
+
   it("lists only what the sidebar search finds", async () => {
     const tasks = [
       summaryTask("ship", "Ship the price fix", "completed", "2026-08-31T12:00:00Z"),

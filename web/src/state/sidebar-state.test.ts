@@ -105,6 +105,17 @@ describe("applySummary", () => {
     expect(next.tasks.map((t) => t.id)).toEqual(["busy"]);
   });
 
+  it("keeps a drifted task when the page also carries an old one that needs you", () => {
+    const drifted = taskUpdated("drifted", "2026-07-29T09:00:00Z");
+    const answered = { ...taskUpdated("answered", "2026-07-29T07:00:00Z"), state: "needs_input" as const };
+    const state: SidebarState = { ...defaultSidebarState(), tasks: [drifted, answered] };
+    const ask = { ...taskUpdated("ask", "2026-07-29T08:00:00Z"), state: "needs_input" as const };
+
+    const next = applySummary(state, summaryOf([taskUpdated("busy", "2026-07-29T11:00:00Z"), ask], true));
+
+    expect(next.tasks.map((t) => t.id).sort()).toEqual(["ask", "busy", "drifted"]);
+  });
+
   it("drops a task missing from a page that was not truncated", () => {
     const archived = taskUpdated("archived", "2026-07-29T09:00:00Z");
     const state: SidebarState = { ...defaultSidebarState(), tasks: [archived] };

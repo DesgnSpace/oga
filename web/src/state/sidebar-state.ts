@@ -28,7 +28,6 @@ import {
 import { Store } from "./store";
 
 export const TASK_PAGE_SIZE = 50;
-export const ATTENTION_PAGE_SIZE = 100;
 // 15s avoids rereading the list on every event while it keeps moving.
 const REREAD_INTERVAL_MS = 15_000;
 
@@ -134,6 +133,7 @@ export function summaryQuery(state: SidebarState): StateQuery {
     archived: state.archiveFilter,
     limit: state.loadedPages * TASK_PAGE_SIZE,
     skipSummaryAggregates: true,
+    includeNeedsYou: true,
     project: state.projectFilter,
     search: search === "" ? undefined : search,
     group: state.grouping,
@@ -167,17 +167,25 @@ export function applySummary(state: SidebarState, summary: BrokerSummaryState): 
   };
 }
 
-/** A page holds the most recently updated tasks the filter admits. A settled
- * task stops earning updates, so a full page can drift past one that still
- * belongs on the list; keep those, appended after what the page did return.
- * A task the page had room for and left out no longer matches the filter, so
- * it goes. */
+/** Whether a task waits on the owner. The broker lists every one of these,
+ * whatever its age, on top of the page. */
+export function needsYou(task: Pick<TaskSummary, "state" | "archivedAt">): boolean {
+  if (task.archivedAt !== undefined) return false;
+  return task.state === "needs_input" || task.state === "blocked" || task.state === "failed";
+}
+
+/** A page holds the most recently updated tasks the filter admits, plus every
+ * task that needs the owner. A settled task stops earning updates, so a full
+ * page can drift past one that still belongs on the list; keep those, appended
+ * after what the page did return. A task the page had room for and left out no
+ * longer matches the filter, so it goes. */
 function mergeTasks(existing: SidebarTask[], page: TaskSummary[], truncated: boolean): SidebarTask[] {
-  const tail = page[page.length - 1]?.updatedAt;
+  const paged = page.filter((task) => !needsYou(task));
+  const tail = paged[paged.length - 1]?.updatedAt;
   if (!truncated || tail === undefined) return page;
   const onPage = new Set(page.map((task) => task.id));
   const pastTheTail = existing.filter(
-    (task) => !onPage.has(task.id) && !timestampAtLeast(task.updatedAt, tail),
+    (task) => !onPage.has(task.id) && !needsYou(task) && !timestampAtLeast(task.updatedAt, tail),
   );
   return [...page, ...pastTheTail];
 }

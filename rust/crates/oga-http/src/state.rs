@@ -46,6 +46,9 @@ pub struct StateQuery {
     /// Which grouping the summary's `groupCounts` are keyed by: `status`,
     /// `project`, `parent`, or `none`.
     pub group: Option<String>,
+    /// Also lists every unarchived task that needs the owner, on top of `limit`.
+    #[serde(rename = "includeNeedsYou")]
+    pub include_needs_you: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -752,45 +755,87 @@ fn group_counts(store: &Store, query: &StateQuery) -> Result<BTreeMap<String, u6
         .map_err(HttpError::from)
 }
 
+/// The SQL form of `needs_you`.
+const NEEDS_YOU: &str = "(archived_at IS NULL AND state IN ('needs_input','blocked','failed'))";
+
+/// Whether an unarchived task waits on the owner: a question, or a stop.
+fn needs_you(task: &Task) -> bool {
+    task.archived_at.is_none()
+        && matches!(
+            task.state,
+            TaskState::NeedsInput | TaskState::Blocked | TaskState::Failed
+        )
+}
+
 fn list_tasks(
     store: &Store,
     query: &StateQuery,
     summary: bool,
     limit: u64,
 ) -> Result<(Value, bool), HttpError> {
-    let (clauses, values) = summary_filter(query, "")?;
+    let (clauses, mut values) = summary_filter(query, "")?;
+    let filter = clauses.join(" AND ");
+    let include_needs_you = summary && query.include_needs_you.as_deref() == Some("1");
     let row_limit = if summary { limit + 1 } else { 200 };
-    store.with_connection(|connection| {
-        let sql = format!(
-            "SELECT {TASK_COLUMNS} FROM tasks WHERE {} ORDER BY updated_at DESC,id DESC LIMIT {row_limit}",
-            clauses.join(" AND ")
-        );
-        let mut statement = connection.prepare(&sql)?;
-        let rows = statement
-            .query_map(rusqlite::params_from_iter(&values), task_from_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut tasks = rows;
-        attach_task_read_fields(connection, &mut tasks)?;
-        let has_more = summary && tasks.len() > limit as usize;
-        let selected = tasks.into_iter().take(limit as usize);
-        let value = if summary {
-            Value::Array(
-                selected
-                    .map(|task| serde_json::to_value(task_summary(&task)).unwrap())
-                    .map(|mut value| {
-                        if let Some(object) = value.as_object_mut() {
-                            object.remove("sessionId");
-                        }
-                        value
-                    })
-                    .collect(),
-            )
-        } else {
-            Value::Array(selected.map(|task| serde_json::to_value(task).unwrap()).collect())
-        };
-        Ok((value, has_more))
-    })
-    .map_err(HttpError::from)
+    let columns = if summary {
+        LIST_COLUMNS.replace("{prompt}", "prompt")
+    } else {
+        TASK_COLUMNS.to_owned()
+    };
+    let newest_first = "ORDER BY updated_at DESC,id DESC";
+    let sql = if include_needs_you {
+        values.extend(values.clone());
+        // One statement, so a task that changes state meanwhile is read once.
+        format!(
+            "SELECT * FROM (SELECT {columns} FROM tasks WHERE {filter} AND NOT {NEEDS_YOU} {newest_first} LIMIT {row_limit}) \
+             UNION ALL SELECT {columns} FROM tasks WHERE {filter} AND {NEEDS_YOU} {newest_first}"
+        )
+    } else {
+        format!("SELECT {columns} FROM tasks WHERE {filter} {newest_first} LIMIT {row_limit}")
+    };
+    store
+        .with_connection(|connection| {
+            let mut statement = connection.prepare(&sql)?;
+            let rows = statement
+                .query_map(rusqlite::params_from_iter(&values), task_from_row)?
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut tasks = Vec::with_capacity(rows.len());
+            let mut room = limit;
+            let mut has_more = false;
+            for task in rows {
+                if include_needs_you && needs_you(&task) {
+                    tasks.push(task);
+                } else if room > 0 {
+                    room -= 1;
+                    tasks.push(task);
+                } else {
+                    has_more = summary;
+                }
+            }
+            attach_task_read_fields(connection, &mut tasks)?;
+            let selected = tasks.into_iter();
+            let value = if summary {
+                Value::Array(
+                    selected
+                        .map(|task| serde_json::to_value(task_summary(&task)).unwrap())
+                        .map(|mut value| {
+                            if let Some(object) = value.as_object_mut() {
+                                object.remove("sessionId");
+                            }
+                            value
+                        })
+                        .collect(),
+                )
+            } else {
+                Value::Array(
+                    selected
+                        .map(|task| serde_json::to_value(task).unwrap())
+                        .collect(),
+                )
+            };
+            Ok((value, has_more))
+        })
+        .map_err(HttpError::from)
 }
 
 pub(crate) fn load_task(store: &Store, id: &str) -> Result<Option<Task>, HttpError> {
@@ -831,7 +876,7 @@ fn follow_up_items(
 }
 
 /// `TASK_COLUMNS` with output, shipped prompt, attempts, transport, and
-/// attachments read as empty; `{prompt}` becomes the prompt's opening or an
+/// attachments read as empty; `{prompt}` becomes the prompt, its opening, or an
 /// empty string.
 const LIST_COLUMNS: &str = "id,kind,profile_id,model,{prompt},NULL,cwd,branch,origin_cwd,worktree_path,worktree_branch,NULL,state,'',error,question,parent_task_id,orchestrator_id,caller_id,scope_json,grant_id,allow_questions,timeout_ms,effort,effort_actual,tldr,title,session_id,completion_json,NULL,cost_usd,cost_usd_estimated,turns,archived_at,created_at,updated_at,can_delegate,NULL,NULL,worktree_from,worktree_base";
 
@@ -1131,6 +1176,11 @@ fn task_summary(task: &Task) -> TaskSummary {
         orchestrator_id: task.orchestrator_id.clone(),
         grant_id: task.grant_id.clone(),
         session_id: task.session_id.clone(),
+        scope: task
+            .completion
+            .as_ref()
+            .and_then(|completion| completion.suggested_scope.as_ref())
+            .map(|_| task.scope.clone()),
         completion: task.completion.clone(),
         cost_usd: task.cost_usd,
         cost_usd_estimated: task.cost_usd_estimated,
