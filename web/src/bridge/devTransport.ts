@@ -47,6 +47,8 @@ async function brokerCall(call: Record<string, unknown>): Promise<unknown> {
       return get(`/api/state${params(query, STATE_KEYS, ["compact", "skipSummaryAggregates"], { view: "summary" })}`);
     case "usage":
       return get(`/api/usage${call.tzOffset === undefined ? "" : `?tzOffset=${enc(call.tzOffset)}`}`);
+    case "providerUsage":
+      return get(`/api/provider-usage${call.refresh ? "?refresh=true" : ""}`);
     case "task":
       return get(`/api/tasks/${id}`);
     case "taskEvents":

@@ -88,6 +88,17 @@ async fn respond(
                 "build": "dev", "stale": false }),
         );
     }
+    if request.uri().path() == "/api/provider-usage" {
+        let refreshed = query.as_deref() == Some("refresh=true");
+        return json(
+            StatusCode::OK,
+            json!([{ "profile": "claude", "provider": "claude", "supported": true,
+                "source": "claude-cli", "observedAt": "2026-08-25T00:00:00.000Z",
+                "windows": [{ "label": "Current week (Opus)", "kind": "week",
+                    "usedPercent": if refreshed { 70.0 } else { 40.0 },
+                    "resetsText": "Aug 28 at 2am (Africa/Douala)", "model": "opus" }] }]),
+        );
+    }
     json(StatusCode::CONFLICT, json!({ "error": "stale revision" }))
 }
 
@@ -315,4 +326,24 @@ async fn calls_carry_the_broker_status_back_to_the_web_view() {
     assert_eq!(health["status"], "ok");
     assert_eq!(refused.status, Some(409));
     assert!(refused.message.contains("stale revision"));
+}
+
+#[tokio::test]
+async fn the_web_view_can_read_account_limits_and_ask_for_a_new_reading() {
+    let (client, _) = start(0, false).await;
+    let read = async |request: serde_json::Value| {
+        let call: BrokerCall = serde_json::from_value(request).expect("the web view's call");
+        client.call(call).await.expect("limits")
+    };
+
+    let cached = read(json!({ "call": "providerUsage", "refresh": false })).await;
+    let fresh = read(json!({ "call": "providerUsage", "refresh": true })).await;
+
+    assert_eq!(cached[0]["windows"][0]["usedPercent"], 40.0);
+    assert_eq!(fresh[0]["windows"][0]["usedPercent"], 70.0);
+    assert_eq!(fresh[0]["windows"][0]["model"], "opus");
+    assert_eq!(
+        fresh[0]["windows"][0]["resetsText"],
+        "Aug 28 at 2am (Africa/Douala)"
+    );
 }

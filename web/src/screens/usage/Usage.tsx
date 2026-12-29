@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/primitives/Page";
 import { formatCost, formatTokenCount } from "@/lib/format";
 import { BackArrowIcon, ForwardArrowIcon } from "@/ui/icons";
 import { providerLabel } from "../settings/state";
+import { AccountLimits } from "./AccountLimits";
 import { buildDailySeries, topBreakdown, type DailyPoint, type ModelBar } from "./charts";
 import {
   addMonths,
@@ -33,6 +34,17 @@ const TABS: ReadonlyArray<{ id: UsageTab; label: string }> = [
 ];
 
 export default function UsagePage() {
+  return (
+    <div className="usage-page">
+      <PageHeader title="Usage" description="How much of each account is used, and what your tasks cost." />
+      <AccountLimits />
+      <TaskSpend />
+    </div>
+  );
+}
+
+/** Cost and tokens from tasks, which load apart from the account limits. */
+function TaskSpend() {
   const [data, setData] = useState<UsageResponse | undefined>();
   const [error, setError] = useState<string>();
   const [tab, setTab] = useState<UsageTab>("overview");
@@ -49,38 +61,20 @@ export default function UsagePage() {
 
   if (error) {
     return (
-      <div className="usage-page">
-        <UsageHeader />
-        <p role="alert">
-          Couldn&apos;t load usage. Try again later. <button className="text-button" type="button" onClick={() => {
-            setError(undefined);
-            setData(undefined);
-            setLoadAttempt((attempt) => attempt + 1);
-          }}>Try again</button>
-        </p>
-      </div>
+      <p role="alert">
+        Couldn&apos;t load task costs. Try again later. <button className="text-button" type="button" onClick={() => {
+          setError(undefined);
+          setData(undefined);
+          setLoadAttempt((attempt) => attempt + 1);
+        }}>Try again</button>
+      </p>
     );
   }
-  if (!data) {
-    return (
-      <div className="usage-page" aria-busy="true" aria-label="Loading usage…">
-        <UsageHeader />
-        <div className="usage-skeleton" />
-      </div>
-    );
-  }
+  if (!data) return <div className="usage-skeleton" role="status" aria-label="Loading task costs…" />;
   const period = data.periods.find((candidate) => candidate.id === periodId) ?? data.periods[0];
-  if (!period) {
-    return (
-      <div className="usage-page">
-        <UsageHeader />
-        <p className="usage-muted">No task usage yet.</p>
-      </div>
-    );
-  }
+  if (!period) return <p className="usage-muted">No task usage yet.</p>;
   return (
-    <div className="usage-page">
-      <UsageHeader />
+    <>
       <div className="usage-topbar">
         <div className="usage-tabs" role="tablist" aria-label="Usage views">
           {TABS.map((entry) => (
@@ -144,12 +138,8 @@ export default function UsagePage() {
       >
         <ModelsPanel period={period} sort={sort} onSortChange={setSort} />
       </div>
-    </div>
+    </>
   );
-}
-
-function UsageHeader() {
-  return <PageHeader title="Usage" description="Cost and tokens from your tasks." />;
 }
 
 function OverviewPanel({

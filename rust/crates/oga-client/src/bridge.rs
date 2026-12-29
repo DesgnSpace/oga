@@ -34,6 +34,11 @@ pub enum BrokerCall {
     Usage {
         tz_offset: Option<i32>,
     },
+    /// How much of each enabled worker's account limits is used.
+    ProviderUsage {
+        /// Reads every account again instead of answering from the last read.
+        refresh: Option<bool>,
+    },
     Task {
         task_id: String,
     },
@@ -255,7 +260,7 @@ mod native {
         time::Duration,
     };
 
-    use oga_domain::{EventPointer, Task};
+    use oga_domain::{EventPointer, ModelQuery, Task};
     use serde::Serialize;
     use serde_json::Value;
     use tokio::sync::Notify;
@@ -289,6 +294,13 @@ mod native {
                 BrokerCall::Health => encode(self.health().await),
                 BrokerCall::Summary { query } => encode(self.get_summary(&query).await),
                 BrokerCall::Usage { tz_offset } => encode(self.spend_usage(tz_offset).await),
+                BrokerCall::ProviderUsage { refresh } => encode(
+                    self.usage(&ModelQuery {
+                        refresh,
+                        ..ModelQuery::default()
+                    })
+                    .await,
+                ),
                 BrokerCall::Task { task_id } => encode(self.get_task(&task_id).await),
                 BrokerCall::TaskEvents { task_id, query } => {
                     encode(self.get_task_events(&task_id, &query).await)

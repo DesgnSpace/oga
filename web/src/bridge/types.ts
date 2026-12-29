@@ -687,6 +687,43 @@ export interface UsageResponse {
   longestStreakDays: number;
 }
 
+export interface UsageWindow {
+  label: string;
+  kind: "session" | "week" | "other";
+  usedPercent: number;
+  windowMinutes?: number;
+  resetsAt?: string;
+  /** The provider's own wording of the reset, when it gives no exact instant. */
+  resetsText?: string;
+  /** The model family this window meters. Absent means the whole account. */
+  model?: string;
+}
+
+export interface AccountFailure {
+  message: string;
+  failedAt: string;
+  consecutiveFailures: number;
+  retryAt?: string;
+}
+
+export interface RateLimitByModel extends AccountFailure {
+  model: string;
+}
+
+/** How much of one worker's account limits is used. */
+export interface ProfileUsage {
+  profile: string;
+  provider: Provider;
+  supported: boolean;
+  source: "claude-cli" | "codex-session-log" | "none";
+  windows: UsageWindow[];
+  plan?: string;
+  observedAt?: string;
+  reason?: string;
+  accountFailure?: AccountFailure;
+  rateLimitsByModel?: RateLimitByModel[];
+}
+
 /** Everything the web view needs to show one task, read in a single call. */
 export interface TaskSnapshot {
   task: Task;
@@ -772,6 +809,7 @@ export type BrokerCall =
   | { call: "health" }
   | { call: "summary"; query: StateQuery }
   | { call: "usage"; tzOffset?: number }
+  | { call: "providerUsage"; refresh?: boolean }
   | { call: "task"; taskId: string }
   | { call: "taskEvents"; taskId: string; query: TaskEventsQuery }
   | { call: "taskDiff"; taskId: string; against?: string }
@@ -815,6 +853,7 @@ export interface BrokerCallResult {
   health: HealthReport;
   summary: BrokerSummaryState;
   usage: UsageResponse;
+  providerUsage: ProfileUsage[];
   task: Task;
   taskEvents: TaskEventPage;
   taskDiff: TaskDiff;

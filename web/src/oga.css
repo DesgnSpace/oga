@@ -4651,6 +4651,46 @@ body.modal-open .app-layout *::-webkit-scrollbar {
 /* The page's own gap spaces the header from the charts. */
 .usage-page .page-header { margin-bottom: 0; }
 
+.usage-limits {
+    display: grid;
+    gap: var(--space-3);
+}
+
+.usage-limit-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    align-items: start;
+    gap: var(--space-3);
+}
+
+.usage-limit-card {
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    font-size: var(--text-md);
+    font-variant-numeric: tabular-nums;
+}
+
+.usage-limit-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
+}
+
+.usage-limit-heading h4 {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-size: var(--text-base);
+    font-weight: 600;
+}
+
+.usage-limit {
+    display: grid;
+    gap: var(--space-1);
+}
+
 .usage-topbar {
     display: flex;
     align-items: center;
@@ -4962,6 +5002,9 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     background: var(--color-accent);
     border-radius: var(--radius-full);
 }
+
+.usage-bar-fill[data-room="almostFull"] { background: var(--color-warning); }
+.usage-bar-fill[data-room="full"] { background: var(--color-danger); }
 
 .usage-bar-value {
     color: var(--color-text-muted);

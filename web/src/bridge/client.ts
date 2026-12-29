@@ -66,6 +66,8 @@ export const broker = {
 
   usage: (tzOffset: number) => call<"usage">({ call: "usage", tzOffset }),
 
+  providerUsage: (refresh = false) => call({ call: "providerUsage", refresh }),
+
   task: (taskId: string) => call({ call: "task", taskId }),
 
   taskEvents: (taskId: string, query: TaskEventsQuery) =>
