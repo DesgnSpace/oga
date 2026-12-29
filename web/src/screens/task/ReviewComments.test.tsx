@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { resetFeedsForTests } from "@/bridge/events";
 import { setTransport } from "@/bridge/transport";
@@ -182,6 +182,32 @@ describe("commenting on changed files", () => {
     }]));
     await waitFor(() => expect(tray.queryByText("On answer.ts, other.ts")).toBeNull());
     expect(screen.queryByText("Name this constant.")).toBeNull();
+  });
+
+  it("says once that comments are not being saved, and takes it back when they are", async () => {
+    await open(task("full"), "uncommitted");
+    const commentOnFile = (path: string, text: string) => {
+      fireEvent.click(screen.getByRole("button", { name: `Comment on ${path}` }));
+      saveComment(text);
+    };
+    const warnings = () => toast.snapshot.filter((record) => record.title === "Couldn't save your comments");
+    const full = spyOn(Object.getPrototypeOf(window.localStorage), "setItem").mockImplementation(() => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    });
+    try {
+      commentOnFile("src/other.ts", "Is this file needed?");
+      commentOnFile("src/other.ts", "Then delete it.");
+      expect(warnings()).toHaveLength(1);
+      expect(screen.getByText("Is this file needed?")).toBeTruthy();
+    } finally {
+      full.mockRestore();
+    }
+
+    commentOnFile("src/other.ts", "Or rename it.");
+
+    expect(warnings()).toHaveLength(0);
+    const stored = window.localStorage.getItem("oga:review-comments");
+    for (const text of ["Is this file needed?", "Then delete it.", "Or rename it."]) expect(stored).toContain(text);
   });
 
   it("never sends a line number for a diff that has none", async () => {

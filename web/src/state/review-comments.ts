@@ -4,10 +4,27 @@
 import * as React from "react";
 import type { CommentedLines, ReviewComment } from "@/domain/changes/comments";
 import { createTaskFileStore } from "./task-file-store";
+import { toast } from "./toast";
 
 export type FileComments = Record<string, ReviewComment[]>;
 
-const store = createTaskFileStore("oga:review-comments", isCommentList);
+// Comments are the reviewer's own words, so no limit ever drops them.
+const store = createTaskFileStore("oga:review-comments", isCommentList, { onSaved: warnWhileUnsaved });
+
+let warningId: number | undefined;
+
+/** Warns once when comments stop being saved, and takes it back when they are again. */
+function warnWhileUnsaved(kept: boolean): void {
+  if (!kept) {
+    warningId ??= toast.error("Couldn't save your comments", {
+      description: "They will be lost if you close or reload Oga. Send them first.",
+    });
+    return;
+  }
+  if (warningId === undefined) return;
+  toast.dismiss(warningId);
+  warningId = undefined;
+}
 
 function isCommentList(value: unknown): value is ReviewComment[] { // oxlint-disable-line anti-slop/no-unknown-parameters -- localStorage JSON is untrusted input
   return Array.isArray(value) && value.every(isReviewComment);

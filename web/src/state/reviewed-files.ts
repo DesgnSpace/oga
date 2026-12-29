@@ -9,6 +9,7 @@ const marks = createTaskFileStore(
   "oga:reviewed-files",
   // oxlint-disable-next-line anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters -- persisted JSON field validation
   (value: unknown): value is string => typeof value === "string",
+  { maxTasks: 32 },
 );
 
 const fingerprints = new WeakMap<ChangedFileView, string>();
