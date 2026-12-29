@@ -8,6 +8,7 @@ import type {
   BridgeError,
   CompletionCode,
   ModelSettingsSnapshot,
+  ProfileUsage,
   ProfileView,
   SteerTaskResult,
   Task,
@@ -20,6 +21,7 @@ import { MenuPanel, type MenuAction } from "@/components/menu/Menu";
 import { Modal } from "@/components/primitives/Modal";
 import { ICON_SIZE, ArchiveIcon, CancelIcon, CheckIcon, ChevronIcon, RestoreIcon } from "@/ui/icons";
 import type { ActivitySubagent } from "@/domain/activity";
+import { accountRoom, compareRoom, oldReadingAge } from "@/domain/limits";
 import { MarkdownContent } from "@/domain/markdown";
 import type { TodoProgress } from "@/domain/trace";
 import { ComposerRequest, ConversationComposer, isResume, routingForState } from "./Composer";
@@ -242,8 +244,8 @@ export function removeFollowUpTitles(task: TaskToastSource): TaskToastTitles {
 
 export function handoffTitles(task: TaskToastSource): TaskToastTitles {
   return taskToastTitles(task,
-    (name) => ({ pending: `Handing off ${name}`, success: `${name} handed off`, failure: `hand off ${name}` }),
-    { pending: "Handing off task", success: "Task handed off", failure: "hand off this task" });
+    (name) => ({ pending: `Moving ${name}`, success: `${name} moved`, failure: `move ${name}` }),
+    { pending: "Moving task", success: "Task moved", failure: "move this task" });
 }
 
 export interface BlockedExplanation {
@@ -340,6 +342,15 @@ export function awaitsPermission(task: Pick<Task, "state">, events: Pick<TaskEve
   return false;
 }
 
+function ranOutOfUsage(completion: TaskCompletion | undefined): boolean {
+  return completion?.code === "rate_limit" || completion?.code === "billing";
+}
+
+function isOutOfUsage(task: Task): boolean {
+  if (task.hold?.kind === "profile_available") return true;
+  return task.state === "failed" && ranOutOfUsage(task.completion);
+}
+
 /** Explains why a task is blocked. */
 export function explainBlocked(
   completion: TaskCompletion | undefined,
@@ -366,6 +377,16 @@ export function explainBlocked(
   if (code === "needs_authority") {
     return {
       headline: "The worker stopped because it needed a decision it could not make on its own.",
+      rawReason: reason,
+      deniedPaths: [],
+    };
+  }
+  if (code === "rate_limit") {
+    return { headline: "This worker's account is out of usage.", rawReason: reason, deniedPaths: [] };
+  }
+  if (code === "billing") {
+    return {
+      headline: "This worker's account is out of usage. Its credit or payment needs attention.",
       rawReason: reason,
       deniedPaths: [],
     };
@@ -572,7 +593,7 @@ export function TaskHeaderActions({
       ? [
           {
             key: "handoff",
-            label: "Handoff",
+            label: "Move to another worker…",
             disabled: busy,
             onSelect: () => {
               setMenuOpen(false);
@@ -767,6 +788,49 @@ interface HandoffWorker {
   settings: ModelSettingsSnapshot["workers"][number];
 }
 
+interface HandoffChoice {
+  workerId: string;
+  modelId: string;
+}
+
+/**
+ * Every place the task can go, best first: another worker before its own, then
+ * accounts with room, then the order Settings lists them in.
+ */
+function handoffChoices(
+  task: Task,
+  workers: HandoffWorker[],
+  usage: ReadonlyMap<string, ProfileUsage>,
+  now: Date,
+): HandoffChoice[] {
+  return workers
+    .flatMap(({ profile, settings }) => {
+      const account = usage.get(profile.id);
+      return settings.models.filter((model) => model.enabled).map((model) => ({
+        workerId: profile.id,
+        modelId: model.id,
+        sameWorker: profile.id === task.profileId,
+        sameModel: profile.id === task.profileId && model.id === task.model,
+        room: account ? accountRoom(account, now, model.id).room : "unknown" as const,
+      }));
+    })
+    .sort((a, b) =>
+      Number(a.sameWorker) - Number(b.sameWorker)
+      || Number(a.sameModel) - Number(b.sameModel)
+      || compareRoom(a.room, b.room));
+}
+
+function usageNote(account: ProfileUsage, model: string | undefined, now: Date): string {
+  const { room, usedPercent, failing } = accountRoom(account, now, model);
+  if (failing) return "last task failed";
+  if (usedPercent === undefined) return "no limit data";
+  const age = oldReadingAge(account.observedAt, now);
+  const used = `${usedPercent}% used${age ? ` ${age}` : ""}`;
+  if (room === "full") return `${used}, full`;
+  if (room === "almostFull") return `${used}, almost full`;
+  return used;
+}
+
 function HandoffDialog({
   task,
   open,
@@ -779,8 +843,9 @@ function HandoffDialog({
   onChanged: () => void;
 }) {
   const [workers, setWorkers] = React.useState<HandoffWorker[]>([]);
-  const [workerId, setWorkerId] = React.useState("");
-  const [modelId, setModelId] = React.useState("");
+  const [usage, setUsage] = React.useState<ReadonlyMap<string, ProfileUsage>>(new Map());
+  // Unset until the person picks, so a late usage reading can still improve the suggestion.
+  const [picked, setPicked] = React.useState<HandoffChoice>();
   const [effort, setEffort] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -792,7 +857,12 @@ function HandoffDialog({
     let disposed = false;
     setLoading(true);
     setNoWorker(false);
+    setPicked(undefined);
     setEffort(task.effort ?? "");
+    // Reading usage can take many seconds, so the form never waits for it.
+    void broker.providerUsage().then((result) => {
+      if (!disposed && result.ok) setUsage(new Map(result.value.map((account) => [account.profile, account])));
+    });
     void Promise.all([
       broker.summary({ compact: true, limit: 1 }),
       broker.enabledModels(),
@@ -819,13 +889,7 @@ function HandoffDialog({
           : [];
       });
       setWorkers(available);
-      const firstWorker = available.find(({ profile }) => profile.id !== task.profileId) ?? available[0];
-      const enabledModels = firstWorker?.settings.models.filter((model) => model.enabled) ?? [];
-      const firstModel = enabledModels.find((model) => firstWorker?.profile.id !== task.profileId || model.id !== task.model)
-        ?? enabledModels[0];
-      setWorkerId(firstWorker?.profile.id ?? "");
-      setModelId(firstModel?.id ?? "");
-      setNoWorker(!firstWorker || !firstModel);
+      setNoWorker(available.length === 0);
     }).finally(() => {
       if (!disposed) setLoading(false);
     });
@@ -834,11 +898,22 @@ function HandoffDialog({
     };
   }, [open, task.model, task.profileId, task.effort]);
 
+  const now = new Date();
+  const choices = handoffChoices(task, workers, usage, now);
+  const bestModel = (id: string) => choices.find((choice) => choice.workerId === id)?.modelId ?? "";
+  const { workerId, modelId } = picked ?? choices[0] ?? { workerId: "", modelId: "" };
   const selectedWorker = workers.find(({ profile }) => profile.id === workerId);
   const models = selectedWorker?.settings.models.filter((model) => model.enabled) ?? [];
   const canSubmit = !loading && !busy && selectedWorker !== undefined && modelId !== "" && (
     workerId !== task.profileId || modelId !== task.model || effort !== (task.effort ?? "")
   );
+
+  const workerOption = ({ profile }: HandoffWorker): string => {
+    if (profile.id === task.profileId && isOutOfUsage(task)) return `${profile.label} · out of usage`;
+    const account = usage.get(profile.id);
+    if (!account) return profile.label;
+    return `${profile.label} · ${usageNote(account, profile.id === workerId ? modelId : bestModel(profile.id), now)}`;
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -866,7 +941,7 @@ function HandoffDialog({
   return (
     <Modal open={open} onClose={onClose} labelledBy="handoff-dialog-title" className="modal-dialog-handoff">
       <form className="handoff-form" onSubmit={submit}>
-        <h2 id="handoff-dialog-title">Hand off this task</h2>
+        <h2 id="handoff-dialog-title">Move this task</h2>
         <p className="handoff-description">Keep this task&apos;s history while changing its worker, model, or effort.</p>
         {loading ? <p role="status">Loading workers…</p> : null}
         {!loading && noWorker ? (
@@ -878,24 +953,26 @@ function HandoffDialog({
               Worker
               <select
                 value={workerId}
-                onChange={(event) => {
-                  const nextWorker = workers.find(({ profile }) => profile.id === event.target.value);
-                  setWorkerId(event.target.value);
-                  setModelId(nextWorker?.settings.models.find((model) => model.enabled)?.id ?? "");
-                }}
+                onChange={(event) => setPicked({ workerId: event.target.value, modelId: bestModel(event.target.value) })}
               >
-                {workers.map(({ profile }) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
+                {workers.map((worker) => <option key={worker.profile.id} value={worker.profile.id}>{workerOption(worker)}</option>)}
               </select>
             </label>
             <label>
               Model
-              <select value={modelId} onChange={(event) => setModelId(event.target.value)}>
+              <select value={modelId} onChange={(event) => setPicked({ workerId, modelId: event.target.value })}>
                 {models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
               </select>
             </label>
             <label>
               Effort
-              <select value={effort} onChange={(event) => setEffort(event.target.value)}>
+              <select
+                value={effort}
+                onChange={(event) => {
+                  setPicked({ workerId, modelId });
+                  setEffort(event.target.value);
+                }}
+              >
                 {task.effort ? null : <option value="">Worker default</option>}
                 {EFFORT_LEVELS.map((level) => <option key={level.value} value={level.value}>{level.label}</option>)}
               </select>
@@ -910,7 +987,7 @@ function HandoffDialog({
         <div className="handoff-actions">
           <button className="settings-button" type="button" onClick={onClose} disabled={busy}>Cancel</button>
           <button className="settings-button settings-button-primary" type="submit" disabled={!canSubmit}>
-            {busy ? "Handing off…" : "Hand off"}
+            {busy ? "Moving…" : "Move task"}
           </button>
         </div>
       </form>
@@ -918,15 +995,36 @@ function HandoffDialog({
   );
 }
 
+function MoveToWorkerButton({ task, disabled, onChanged }: { task: Task; disabled: boolean; onChanged: () => void }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <button className="task-action task-action-primary" type="button" disabled={disabled} onClick={() => setOpen(true)}>
+        Move to another worker…
+      </button>
+      <HandoffDialog
+        task={task}
+        open={open}
+        onClose={() => setOpen(false)}
+        onChanged={() => {
+          setOpen(false);
+          onChanged();
+        }}
+      />
+    </>
+  );
+}
+
 /**
- * What a task that has not started yet is waiting for, and the two ways out of
- * the wait: start it now, or stop waiting altogether.
+ * What a task that has not started yet is waiting for, and the ways out of the
+ * wait: move off an account with no usage, start it now, or stop waiting.
  */
 export function WaitNotice({ task, onChanged }: { task: Task; onChanged: () => void }) {
   const [busy, setBusy] = React.useState(false);
   const [confirmingCancel, setConfirmingCancel] = React.useState(false);
   if (!isExplainedWait(task.hold) || !task.hold) return null;
   const nextTry = nextTryLabel(task.hold);
+  const waitsForUsage = task.hold.kind === "profile_available";
 
   const run = async (
     action: () => Promise<{ ok: true; value: unknown } | { ok: false; error: BridgeError }>,
@@ -951,8 +1049,9 @@ export function WaitNotice({ task, onChanged }: { task: Task; onChanged: () => v
       <strong>{task.hold.note}</strong>
       {nextTry && <span className="waiting-task-next" title={nextTry.title}>{nextTry.label}</span>}
       <div className="waiting-task-actions">
+        {waitsForUsage && <MoveToWorkerButton task={task} disabled={busy} onChanged={onChanged} />}
         <button
-          className="task-action task-action-primary"
+          className={waitsForUsage ? "task-action" : "task-action task-action-primary"}
           type="button"
           disabled={busy}
           onClick={() => void run(() => executeResume(task.id), resumeTitles(task))}
@@ -1104,9 +1203,7 @@ export function TaskControls({
             </details>
           )}
           <div className="blocked-task-actions">
-            <button className="task-action" type="button" disabled={busy} onClick={() => void run(() => executeComplete(task.id), completeTitles(task))}>
-              Mark as completed
-            </button>
+            {ranOutOfUsage(task.completion) && <MoveToWorkerButton task={task} disabled={busy} onChanged={onChanged} />}
             {explanation.suggestedScope && (
               <button
                 className="task-action task-action-primary"
@@ -1124,6 +1221,9 @@ export function TaskControls({
             )}
             <button className="task-action" type="button" disabled={busy} onClick={() => void run(() => executeResume(task.id), resumeTitles(task))}>
               Continue as-is
+            </button>
+            <button className="task-action" type="button" disabled={busy} onClick={() => void run(() => executeComplete(task.id), completeTitles(task))}>
+              Mark as completed
             </button>
           </div>
         </div>
