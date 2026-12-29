@@ -1334,6 +1334,7 @@ function WorkersPanel({
       <div className="settings-worker-page">
         <BackToWorkers onClick={showList} />
         <ProfileEditor
+          key="add"
           profile={undefined}
           models={suggestedModels(state, undefined)}
           offline={offline}
@@ -1351,6 +1352,7 @@ function WorkersPanel({
       <div className="settings-worker-page">
         <BackToWorkers onClick={showList} />
         <ProfileEditor
+          key={selected.id}
           profile={selected}
           models={suggestedModels(state, selected.id)}
           offline={offline}
@@ -1827,7 +1829,6 @@ function ProfileEditor({
         lifecycle.dismiss();
         setState((s) => ({ ...s, profiles: [...s.profiles, result.value] }));
         onSaved?.(result.value);
-        onClose();
         await onRefresh();
       } else {
         lifecycle.error(`Couldn't add worker "${workerName}"`, { description: "Check the details and try again.", detail: result.error.message });
