@@ -263,6 +263,17 @@ describe("commenting on changed files", () => {
     expect(document.querySelector(".composer-tray")!.textContent).toContain("On other.ts");
   });
 
+  it("leaves comments out of an answer until it is known what the worker asked", async () => {
+    const page = await open(task("unknown", { state: "needs_input", question: "Allow it?" }), "uncommitted");
+    fireEvent.click(screen.getByRole("button", { name: "Comment on src/other.ts" }));
+    saveComment("Drop this.");
+    fireEvent.click(screen.getByRole("button", { name: "Add 1 comment to message" }));
+
+    fireEvent.change(replyBox(), { target: { value: "allow" } });
+    fireEvent.keyDown(replyBox(), { key: "Enter", metaKey: true });
+    await waitFor(() => expect(page.sent).toEqual([{ call: "replyTask", text: "allow" }]));
+  });
+
   it("quotes every line of a dragged range", async () => {
     const page = await open(task("range"), "uncommitted");
     await openDiff();
