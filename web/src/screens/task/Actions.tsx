@@ -27,6 +27,7 @@ import type { TodoProgress } from "@/domain/trace";
 import { ComposerRequest, ConversationComposer, isResume, routingForState } from "./Composer";
 import { isExplainedWait, nextTryLabel } from "./format";
 import { TaskMetadata } from "./TaskMetadata";
+import { openRequest } from "./transcriptModel";
 import { taskToastName } from "@/lib/toast-subject";
 import { toast } from "@/state/toast";
 
@@ -329,17 +330,6 @@ function deniedPaths(current: TaskScope | undefined, suggested: TaskScope | unde
   if (newWrite.length > 0) return newWrite;
   const currentRead = current?.read ?? [];
   return suggested.read.filter((path) => !currentRead.includes(path));
-}
-
-/** A worker parked on a step outside its task, waiting for the person to allow or refuse it. */
-export function awaitsPermission(task: Pick<Task, "state">, events: Pick<TaskEventView, "type">[]): boolean {
-  if (task.state !== "needs_input") return false;
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const type = events[index].type;
-    if (type === "permission_asked") return true;
-    if (type === "permission_replied" || type === "needs_input" || type === "run_interrupted") return false;
-  }
-  return false;
 }
 
 function ranOutOfUsage(completion: TaskCompletion | undefined): boolean {
@@ -1080,6 +1070,9 @@ export function WaitNotice({ task, onChanged }: { task: Task; onChanged: () => v
   );
 }
 
+/** The reply for a question that only asked the owner to do something first. */
+const DONE_REPLY = "Done, continue";
+
 /** The composer plus the blocked-task explanation, in the footer of the transcript. */
 export function TaskControls({
   task,
@@ -1112,6 +1105,9 @@ export function TaskControls({
   }, [routing.type]);
   const pinnedQuestionRef = React.useRef<HTMLDivElement>(null);
   const pinnedQuestion = routing.type === "reply" ? routing.question : undefined;
+  const request = openRequest(task, events);
+  // The request just answered: its buttons stay off until the task moves on.
+  const [answeredEventId, setAnsweredEventId] = React.useState<number>();
   React.useEffect(() => {
     if (focusRequest?.taskId === task.id && routing.type === "none") {
       onFocusRequestConsumed(focusRequest.nonce);
@@ -1185,7 +1181,12 @@ export function TaskControls({
     return Promise.resolve(true);
   };
 
-  const answer = (reply: "allow" | "refuse") => void run(() => executeReply(task.id, reply, task.scope), replyTitles(task));
+  // Goes straight to the worker, so whatever is typed in the reply box stays there.
+  const answer = async (reply: "allow" | "refuse" | typeof DONE_REPLY) => {
+    const sent = await run(() => executeReply(task.id, reply, task.scope), replyTitles(task));
+    if (sent) setAnsweredEventId(request?.eventId);
+  };
+  const answerDisabled = busy || request?.eventId === answeredEventId;
   const removeQueued = (index: number) => void run(() => executeRemoveFollowUp(task.id, index), removeFollowUpTitles(task));
   const explanation = task.state === "blocked" || task.state === "failed"
     ? explainBlocked(task.completion, task.scope)
@@ -1232,13 +1233,20 @@ export function TaskControls({
         <div className="pinned-question" ref={pinnedQuestionRef}>
           <p className="pinned-question-label">Waiting for your answer</p>
           <MarkdownContent source={pinnedQuestion} />
-          {awaitsPermission(task, events) && (
+          {request?.kind === "permission" && (
             <div className="pinned-question-actions">
-              <button className="task-action task-action-primary" type="button" disabled={busy} onClick={() => answer("allow")}>
+              <button className="task-action task-action-primary" type="button" disabled={answerDisabled} onClick={() => void answer("allow")}>
                 Allow
               </button>
-              <button className="task-action" type="button" disabled={busy} onClick={() => answer("refuse")}>
+              <button className="task-action" type="button" disabled={answerDisabled} onClick={() => void answer("refuse")}>
                 Refuse
+              </button>
+            </div>
+          )}
+          {request?.kind === "question" && (
+            <div className="pinned-question-actions">
+              <button className="task-action" type="button" disabled={answerDisabled} onClick={() => void answer(DONE_REPLY)}>
+                {DONE_REPLY}
               </button>
             </div>
           )}

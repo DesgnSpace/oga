@@ -41,7 +41,7 @@ import { usageTotals } from "./contextUsage";
 import { effortDisplay, taskStatusLabel } from "./format";
 import { ProfileLabels, useShowThinking } from "./Trace";
 import { Transcript, transcriptHasThinking } from "./Transcript";
-import { activityIsSettled, buildTranscript, currentRunEvents, WorkSegmentCache } from "./transcriptModel";
+import { activityIsSettled, buildTranscript, currentRunEvents, withoutOpenQuestion, WorkSegmentCache } from "./transcriptModel";
 
 /** Below this, the transcript wraps too tightly to read beside the changed files panel. */
 const TRANSCRIPT_MIN_WIDTH = 520;
@@ -347,6 +347,10 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
     () => (task ? buildTranscript(task, events, segmentCache) : []),
     [task, eventRevision, events, segmentCache],
   );
+  const shownItems = React.useMemo(
+    () => (task ? withoutOpenQuestion(transcriptItems, task) : transcriptItems),
+    [task, transcriptItems],
+  );
   const [showThinking, toggleThinking] = useShowThinking();
   const hasThinking = React.useMemo(() => transcriptHasThinking(transcriptItems), [transcriptItems]);
   // The tray above the composer reads the same work the transcript already
@@ -583,7 +587,7 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
               <ProfileLabels.Provider value={profileLabels}>
                 <Transcript
                   key={taskId}
-                  items={transcriptItems}
+                  items={shownItems}
                   showThinking={showThinking}
                   scrollRoot={contentRef}
                   expansionState={viewState.workExpansion}

@@ -124,7 +124,7 @@ const TranscriptResponse = React.memo(function TranscriptResponse({ block, quest
     return (
       <div className={`${className} copy-host`}>
         <CopyButton text={block.text} label="question" />
-        <p className="detail-response-label detail-response-label-question">Waiting for your answer</p>
+        <p className="detail-response-label detail-response-label-question">Question</p>
         <MarkdownContent source={block.text} />
       </div>
     );
