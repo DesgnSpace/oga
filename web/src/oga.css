@@ -4858,8 +4858,9 @@ ul + .task-switcher-label {
     cursor: default;
 }
 
+/* Mixed from the text colour, because the dark selection fill is darker than a dialog. */
 .task-switcher-option[aria-selected="true"] {
-    background: var(--color-selection);
+    background: color-mix(in srgb, var(--color-text) 8%, transparent);
 }
 
 .task-switcher-option .task-dot {
@@ -4928,11 +4929,12 @@ ul + .task-switcher-label {
 .usage-limit-cards {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-    align-items: start;
     gap: var(--space-3);
 }
 
-.usage-limit-card {
+/* Two classes, so its padding wins over the shared card's. */
+.card.usage-limit-card {
+    align-content: start;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     font-size: var(--text-md);
