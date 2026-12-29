@@ -1579,6 +1579,22 @@ h1 {
     font-size: var(--text-md);
 }
 
+/* A long reason gives way before the project and worker do. */
+.home-row-why {
+    display: flex;
+}
+
+.home-row-why > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+}
+
+.home-row-why > span:last-child {
+    max-width: 50%;
+    flex: none;
+}
+
 .home-row-time {
     flex: none;
     color: var(--color-text-muted);

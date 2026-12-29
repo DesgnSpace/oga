@@ -12,7 +12,7 @@ type Query = Record<string, unknown> | undefined;
 const READ_ONLY = "The browser preview is read-only. Use the desktop app to change tasks.";
 
 // Query fields the broker reads under the same name. Flags it reads as "1"
-// (`compact`, `skipSummaryAggregates`, `includeTask`) go in `flags`.
+// (`compact`, `skipSummaryAggregates`, `includeNeedsYou`, `includeTask`) go in `flags`.
 const STATE_KEYS = ["archived", "limit", "state", "createdSince", "idPrefix", "project", "search", "group"];
 const EVENT_KEYS = ["after", "waitMs", "last", "before", "limit", "taskUpdatedAt"];
 
@@ -44,7 +44,7 @@ async function brokerCall(call: Record<string, unknown>): Promise<unknown> {
     case "health":
       return get("/health");
     case "summary":
-      return get(`/api/state${params(query, STATE_KEYS, ["compact", "skipSummaryAggregates"], { view: "summary" })}`);
+      return get(`/api/state${params(query, STATE_KEYS, ["compact", "skipSummaryAggregates", "includeNeedsYou"], { view: "summary" })}`);
     case "usage":
       return get(`/api/usage${call.tzOffset === undefined ? "" : `?tzOffset=${enc(call.tzOffset)}`}`);
     case "providerUsage":

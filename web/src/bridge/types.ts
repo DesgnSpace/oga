@@ -209,6 +209,8 @@ export interface TaskSummary {
   orchestratorId?: string;
   grantId?: string;
   sessionId?: string;
+  /** Present only when `completion` suggests a wider scope to compare with. */
+  scope?: TaskScope;
   completion?: TaskCompletion;
   costUsd?: number;
   costUsdEstimated?: boolean;
@@ -460,6 +462,8 @@ export interface StateQuery {
   compact: boolean;
   limit?: number;
   skipSummaryAggregates?: boolean;
+  /** Also lists every unarchived task that needs the owner, on top of `limit`. */
+  includeNeedsYou?: boolean;
   /** Narrows the list and its group counts to one project (its cwd). */
   project?: string;
   /** Narrows the list and its group counts to this title or prompt text. */

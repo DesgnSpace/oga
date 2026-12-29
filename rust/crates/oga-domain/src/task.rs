@@ -686,6 +686,10 @@ pub struct TaskSummary {
     pub grant_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// What the task may touch, present only when its completion suggests a
+    /// wider scope to compare with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<TaskScope>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completion: Option<TaskCompletion>,
     #[serde(skip_serializing_if = "Option::is_none")]

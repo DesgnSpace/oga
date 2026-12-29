@@ -341,6 +341,7 @@ pub fn task_summary(task: &Task) -> TaskSummary {
         orchestrator_id: task.orchestrator_id.clone(),
         grant_id: task.grant_id.clone(),
         session_id: None,
+        scope: None,
         completion: task.completion.clone(),
         cost_usd: task.cost_usd,
         cost_usd_estimated: task.cost_usd_estimated,

@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -523,6 +523,126 @@ async fn summary_group_counts_cover_the_filter_not_just_the_page() {
         searched["groupCounts"].as_object().expect("counts").len(),
         1
     );
+}
+
+#[tokio::test]
+async fn the_summary_lists_every_task_that_needs_the_owner_however_old() {
+    let fixture = Fixture::new();
+    let here = fixture.cwd.clone();
+    let task = |id: &str, cwd: &str, state: TaskState, updated_at: String| Task {
+        id: id.into(),
+        kind: Some(TaskKind::Delegated),
+        profile_id: "profile".into(),
+        model: "fake".into(),
+        prompt: format!("prompt {id}"),
+        cwd: cwd.into(),
+        state,
+        created_at: "2025-01-01T00:00:00.000Z".into(),
+        updated_at,
+        scope: TaskScope {
+            read: vec!["**".into()],
+            write: vec!["src/**".into()],
+        },
+        ..Task::default()
+    };
+    let old = |minute: u32| format!("2025-01-01T00:{minute:02}:00.000Z");
+    fixture.insert_task(&task("ask", &here, TaskState::NeedsInput, old(1)));
+    let mut blocked = task("stuck", &here, TaskState::Blocked, old(2));
+    blocked.completion = Some(oga_domain::TaskCompletion {
+        blocked: true,
+        code: oga_domain::CompletionCode::PermissionDenied,
+        suggested_scope: Some(TaskScope {
+            read: vec!["**".into()],
+            write: vec!["src/**".into(), "docs/**".into()],
+        }),
+        exit_code: None,
+        reason: None,
+        stop_reason: None,
+        resets_at: None,
+        asserted_completion: None,
+        dependency_blocked: None,
+    });
+    fixture.insert_task(&blocked);
+    fixture.insert_task(&task(
+        "broken",
+        "/work/elsewhere",
+        TaskState::Failed,
+        old(3),
+    ));
+    let mut archived = task("archived", &here, TaskState::Failed, old(4));
+    archived.archived_at = Some(old(5));
+    fixture.insert_task(&archived);
+    // One recent task needs the owner too, so it must not be listed twice.
+    fixture.insert_task(&task(
+        "new-ask",
+        &here,
+        TaskState::NeedsInput,
+        "2026-02-02T00:00:00.000Z".into(),
+    ));
+    // With the fixture's own finished task, 61 tasks that need nobody.
+    for minute in 0..60 {
+        fixture.insert_task(&task(
+            &format!("done-{minute:02}"),
+            &here,
+            TaskState::Completed,
+            format!("2026-02-01T00:{minute:02}:00.000Z"),
+        ));
+    }
+
+    let read = async |query: &str| {
+        let (status, body) = json_response(
+            request(
+                &fixture.router,
+                Method::GET,
+                &format!("/api/state?view=summary&compact=1&skipSummaryAggregates=1&{query}"),
+                Body::empty(),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        body
+    };
+    let ids = |body: &Value| {
+        body["tasks"]
+            .as_array()
+            .expect("tasks")
+            .iter()
+            .map(|task| task["id"].as_str().expect("id").to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    let first = read("includeNeedsYou=1&group=status&limit=50").await;
+    let listed = ids(&first);
+    assert_eq!(listed.len(), 54);
+    assert_eq!(listed[0], "new-ask");
+    assert_eq!(listed[1], "done-59");
+    assert_eq!(listed[50], "done-10");
+    assert_eq!(listed[51..], ["broken", "stuck", "ask"]);
+    assert_eq!(first["tasksHasMore"], true);
+    assert_eq!(first["groupCounts"]["needs_input"], 2);
+    assert_eq!(first["groupCounts"]["completed"], 61);
+    assert_eq!(first["tasks"][52]["scope"]["write"], json!(["src/**"]));
+    assert!(first["tasks"][0].get("scope").is_none());
+
+    let second = read("includeNeedsYou=1&limit=100").await;
+    let all = ids(&second);
+    assert_eq!(all.len(), 65);
+    assert_eq!(all.iter().collect::<BTreeSet<_>>().len(), 65);
+    assert_eq!(second["tasksHasMore"], false);
+
+    let project = read("includeNeedsYou=1&limit=50&project=/work/elsewhere").await;
+    assert_eq!(ids(&project), ["broken"]);
+    assert_eq!(project["tasksHasMore"], false);
+
+    let search = read("includeNeedsYou=1&limit=1&search=stuck").await;
+    assert_eq!(ids(&search), ["stuck"]);
+
+    let archive = read("includeNeedsYou=1&limit=50&archived=only").await;
+    assert_eq!(ids(&archive), ["archived"]);
+
+    // A caller that asks for a number of tasks still gets that number.
+    assert_eq!(ids(&read("limit=2").await), ["new-ask", "done-59"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
