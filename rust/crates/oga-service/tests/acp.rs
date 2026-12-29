@@ -539,6 +539,62 @@ async fn parked_after(harness: &Harness, id: &str, runs: usize) -> oga_domain::T
     );
 }
 
+/// Recorded from Claude and OpenCode 2 workers, except the spend limit, which is
+/// from Claude Code's error reference.
+#[tokio::test]
+async fn an_account_that_is_out_of_usage_never_settles_as_a_plain_failure() {
+    for (message, code) in [
+        (
+            "You've hit your 5-hour limit \u{b7} resets 7:10pm (Africa/Douala)",
+            CompletionCode::RateLimit,
+        ),
+        (
+            "You've hit your 5-hour limit \u{b7} resets 7:40pm (Africa/Douala) \u{b7} out of usage credits",
+            CompletionCode::RateLimit,
+        ),
+        (
+            "You've hit your weekly limit \u{b7} resets 6am (Africa/Douala)",
+            CompletionCode::RateLimit,
+        ),
+        (
+            "POST /alpha/generate \u{2192} 400 error: You have insufficient credits to make this request. Please purchase more credits to continue using the service.",
+            CompletionCode::Billing,
+        ),
+        (
+            "You're out of usage credits. /model to switch models.",
+            CompletionCode::Billing,
+        ),
+        (
+            "You've hit your org's monthly spend limit \u{b7} visit https://claude.ai/admin-settings/usage to raise it",
+            CompletionCode::Billing,
+        ),
+        (
+            "API Error: Connection dropped (ECONNRESET)",
+            CompletionCode::WorkerError,
+        ),
+    ] {
+        let harness = harness("usage-limit-error");
+        fs::write(harness.cwd.join("provider-error.txt"), message).expect("provider error");
+        let dispatched = harness
+            .dispatcher
+            .dispatch(DispatchRequest::new(
+                "work",
+                "port the runner",
+                &harness.cwd,
+            ))
+            .await
+            .expect("dispatched");
+        let task = harness.settle(&dispatched.task.id).await;
+        let completion = task.completion.expect("completion");
+        assert_eq!(completion.code, code, "{message}");
+        if code == CompletionCode::RateLimit {
+            assert!(completion.resets_at.is_some(), "{message}");
+            let hold = parked_after(&harness, &dispatched.task.id, 1).await;
+            assert_eq!(hold.start_at, completion.resets_at, "{message}");
+        }
+    }
+}
+
 /// OpenCode 2 reports no usage, so the reset time is never known: the agent
 /// only answers the prompt with an error.
 #[tokio::test]
@@ -1071,6 +1127,25 @@ async fn shell_scope_follows_cd_before_reading_the_field_scripts() {
     assert_eq!(task.scope, src_only(), "checking must not widen scope");
 }
 
+const SEARCH_SCREENS_COMMAND: &str = "cd ROOT/web/src/screens && cat ComposerTray 2>/dev/null; cat task/ComposerTray.tsx task/TaskMetadata.tsx; rg -n \"useState\" task/Transcript.tsx; rg -n \"TaskDetail\" ../shell/TitleBar.tsx";
+
+#[tokio::test]
+async fn shell_scope_follows_cd_into_a_search_of_a_sibling_folder() {
+    let harness = shell_scope_harness();
+    fs::create_dir_all(harness.cwd.join("web/src/screens/task")).expect("screens directory");
+    fs::create_dir_all(harness.cwd.join("web/src/shell")).expect("shell directory");
+    let command = SEARCH_SCREENS_COMMAND.replace("ROOT", &harness.cwd.display().to_string());
+    let reported = harness.cwd.join("../shell/TitleBar.tsx");
+    let dispatched = harness
+        .dispatcher
+        .dispatch(shell_scope_fixture(&harness, &command, &reported))
+        .await
+        .expect("dispatched");
+    let task = harness.settle(&dispatched.task.id).await;
+    assert_eq!(task.state, TaskState::Completed, "{task:?}");
+    assert!(task.output.contains("step: allow"), "{}", task.output);
+}
+
 #[tokio::test]
 async fn shell_scope_still_parks_a_cd_that_leaves_the_project() {
     let harness = shell_scope_harness();
@@ -1260,6 +1335,49 @@ async fn shell_scope_does_not_reinterpret_paths_in_options_or_after_a_failed_red
             task.output
         );
         assert_eq!(task.scope, scope, "refusal must not widen scope");
+    }
+}
+
+/// `private.txt` sits beside `src`, outside the scope. Each command either
+/// reads it or leaves the folder it runs in or the files it reads uncertain.
+#[tokio::test]
+async fn shell_scope_still_asks_about_searches_it_cannot_follow() {
+    for command in [
+        "cd ./src; rg -n needle ../private.txt",
+        "cd ./src; rg -nf private.txt needle lib.rs",
+        "cd ./src; rg --pre private.txt needle lib.rs",
+        "cd ./src; rg -e needle private.txt",
+        "cd ./src; rg -n -- needle private.txt",
+        "cd ./src; rg private.txt",
+        "cd ./src; rg -n private.txt lib.rs",
+        "cd ./src; grep private.txt lib.rs",
+        "cd ./src; rg -n needle folder private.txt",
+        "cd ./src; grep needle folder private.txt",
+        "cd ./src; rg -n needle linked/private.txt",
+        "cd ./src; rg -n needle =private.txt private.txt",
+        "cd ./src || rg -n needle private.txt 2>/dev/null; cat ../private.txt",
+        "cd ./missing && cat lib.rs 2>/dev/null; rg -n needle private.txt",
+        "(cd ./src && cat lib.rs 2>/dev/null); rg -n needle private.txt",
+        "cd ./src && cat lib.rs 2>private.txt; rg -n needle private.txt",
+        "cat src/lib.rs && cd ./src 999999>/dev/null; rg -n needle private.txt",
+        "cd ./src && true 999999>/dev/null || cd ..; rg -n needle private.txt",
+    ] {
+        let harness = shell_scope_harness();
+        fs::create_dir_all(harness.cwd.join("src/folder")).expect("searched folder");
+        std::os::unix::fs::symlink(&harness.cwd, harness.cwd.join("src/linked")).expect("symlink");
+        let scope = TaskScope {
+            read: vec!["src/**".into()],
+            write: vec!["src/**".into()],
+        };
+        let request = shell_scope_fixture(&harness, command, &harness.cwd.join("private.txt"))
+            .scope(scope.clone());
+        let dispatched = harness
+            .dispatcher
+            .dispatch(request)
+            .await
+            .expect("dispatched");
+        let task = harness.settle(&dispatched.task.id).await;
+        assert_eq!(task.state, TaskState::NeedsInput, "{command}: {task:?}");
     }
 }
 

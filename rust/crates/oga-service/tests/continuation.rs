@@ -1499,6 +1499,111 @@ async fn moving_a_usage_wait_to_another_model_on_the_same_account_starts_it_now(
     );
 }
 
+/// A command-line worker prints its answer and its provider's errors on the same
+/// stream, and only the errors say why the run failed.
+#[tokio::test]
+async fn a_run_is_out_of_usage_only_when_its_provider_says_so() {
+    let report = r#"{"type":"text","part":{"type":"text","text":"TL;DR: no billing code changed. The page now says \"weekly limit\" and \"quota exceeded\", and retries when the network drops."}}"#;
+    let quoted = r#"{"type":"text","part":{"type":"text","text":"The client now retries when the server sends this:\n429 {\"error\":{\"message\":\"rate limit reached\"}}"}}"#;
+    for (provider, lines, exit_code, code) in [
+        (
+            Provider::Codex,
+            vec![
+                r#"{"type":"error","message":"Your workspace is out of credits. Ask your workspace owner to refill in order to continue."}"#,
+                r#"{"type":"turn.failed","error":{"message":"Your workspace is out of credits. Ask your workspace owner to refill in order to continue."}}"#,
+            ],
+            1,
+            CompletionCode::Billing,
+        ),
+        (
+            Provider::Claude,
+            vec![
+                r#"{"type":"result","subtype":"success","is_error":true,"result":"You've hit your weekly limit \u00b7 resets 6am (Africa/Douala)"}"#,
+            ],
+            1,
+            CompletionCode::RateLimit,
+        ),
+        (
+            Provider::OpenCode2,
+            vec![
+                report,
+                r#"{"type":"error","error":{"type":"provider.quota","message":"Insufficient account funds","status":402}}"#,
+            ],
+            1,
+            CompletionCode::Billing,
+        ),
+        (
+            Provider::OpenCode2,
+            vec![
+                report,
+                r#"{"type":"error","error":{"type":"provider.transport","message":"WebSocket closed with code 1000"}}"#,
+            ],
+            1,
+            CompletionCode::WorkerError,
+        ),
+        (
+            Provider::OpenCode2,
+            vec![report],
+            1,
+            CompletionCode::WorkerError,
+        ),
+        (
+            Provider::OpenCode2,
+            vec![quoted],
+            0,
+            CompletionCode::Completed,
+        ),
+    ] {
+        let (directory, store, dispatcher) = service();
+        let stream = directory.path().join("stream.jsonl");
+        fs::write(&stream, lines.join("\n") + "\n").expect("stream");
+        store
+            .repositories()
+            .profiles()
+            .insert(
+                &Profile {
+                    id: "session".into(),
+                    label: "session".into(),
+                    provider,
+                    default_model: "session-model".into(),
+                    enabled: true,
+                    env: BTreeMap::new(),
+                    capabilities: vec![],
+                    command: Some(vec![
+                        "sh".into(),
+                        "-c".into(),
+                        format!("cat {}; exit {exit_code}", stream.display()),
+                    ]),
+                },
+                "2026-01-01T00:00:00.000Z",
+            )
+            .expect("profile");
+        let dispatched = dispatcher
+            .dispatch(oga_service::DispatchRequest::new(
+                "session",
+                "port the runner",
+                directory.path(),
+            ))
+            .await
+            .expect("dispatched");
+
+        let mut task = load(&store, &dispatched.task.id);
+        for _ in 0..1_000 {
+            if task.completion.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            task = load(&store, &dispatched.task.id);
+        }
+
+        assert_eq!(
+            task.completion.map(|completion| completion.code),
+            Some(code),
+            "{provider:?}: {lines:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_session_the_provider_rejects_is_forgotten_and_the_task_runs_fresh() {
     let (directory, store, dispatcher) = service();

@@ -926,9 +926,19 @@ fn stop_reason_name(reason: &StopReason) -> String {
 }
 
 fn turn_error(reason: &str) -> WorkerOutcome {
-    if classify_failure(reason) != CompletionCode::RateLimit {
-        return failed(CompletionCode::WorkerError, stopped_mid_turn(reason));
+    match classify_failure(reason) {
+        CompletionCode::RateLimit => out_of_usage(reason),
+        CompletionCode::Billing => failed(
+            CompletionCode::Billing,
+            format!(
+                "This worker's account has no credit left ({reason}). Add credit to that account and resume the task, or hand it off to another worker."
+            ),
+        ),
+        _ => failed(CompletionCode::WorkerError, stopped_mid_turn(reason)),
     }
+}
+
+fn out_of_usage(reason: &str) -> WorkerOutcome {
     let mut worker = failed(
         CompletionCode::RateLimit,
         format!(

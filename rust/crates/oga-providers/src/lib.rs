@@ -646,6 +646,30 @@ pub fn final_text(provider: Provider, raw: &str) -> String {
     trimmed.to_owned()
 }
 
+/// The provider's own account of why its command failed, which the answer text
+/// leaves out or mixes with what the worker wrote.
+pub fn reported_failure(raw: &str) -> Option<String> {
+    raw.lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find_map(|event| {
+            let message = match event.get("type").and_then(Value::as_str)? {
+                "error" => event
+                    .get("message")
+                    .or_else(|| event.pointer("/error/message")),
+                "turn.failed" => event.pointer("/error/message"),
+                "result" if event.get("is_error").and_then(Value::as_bool) == Some(true) => {
+                    event.get("result")
+                }
+                "message_end" => event.pointer("/message/errorMessage"),
+                _ => None,
+            }?
+            .as_str()?
+            .trim();
+            (!message.is_empty()).then(|| message.to_owned())
+        })
+}
+
 pub fn usage_from_event(event: &Value) -> Usage {
     let nested = event.get("result").and_then(Value::as_object);
     let usage = nested

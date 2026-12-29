@@ -190,18 +190,41 @@ fn memories_section(memories: &[MemoryEntry]) -> String {
     .join("\n")
 }
 
-/// Classify provider text using the same broad failure classes as the broker.
+/// Limits of a plan, which come back by themselves.
+const PLAN_LIMITS: [&str; 6] = [
+    "usage limit",
+    "session limit",
+    "-hour limit",
+    "weekly limit",
+    "opus limit",
+    "sonnet limit",
+];
+
+/// Paid usage that is gone until someone adds more.
+const SPENT_CREDIT: [&str; 12] = [
+    "insufficient balance",
+    "insufficient credits",
+    "insufficient account funds",
+    "credit balance",
+    "creditserror",
+    "out of credits",
+    "out of usage credits",
+    "spend limit",
+    "spend cap",
+    "quota exceeded",
+    "billing",
+    "payment required",
+];
+
+/// Reads why a provider failed from the provider's own error text. Never pass
+/// it a worker's answer: one that writes about quotas would read as a failure.
 pub fn classify_failure(value: &str) -> CompletionCode {
     let lower = value.to_ascii_lowercase();
-    if contains_any(
-        &lower,
-        &[
-            "insufficient balance",
-            "creditserror",
-            "billing",
-            "payment required",
-        ],
-    ) {
+    // Ahead of credit: "5-hour limit · resets 7pm · out of usage credits" resets.
+    if contains_any(&lower, &PLAN_LIMITS) {
+        return CompletionCode::RateLimit;
+    }
+    if contains_any(&lower, &SPENT_CREDIT) {
         return CompletionCode::Billing;
     }
     if contains_any(
@@ -237,8 +260,6 @@ pub fn classify_failure(value: &str) -> CompletionCode {
             "rate limit",
             "rate-limit",
             "too many requests",
-            "session limit",
-            "usage limit",
             "statuscode:429",
         ],
     ) {
@@ -276,7 +297,8 @@ fn contains_any(value: &str, needles: &[&str]) -> bool {
     needles.iter().any(|needle| value.contains(needle))
 }
 
-/// Interpret a provider's final text and process result.
+/// Interprets a run from the worker's final text in `output` and the provider's
+/// own errors in `stderr`. Only the second says why a run failed.
 pub fn interpret_worker_outcome(
     exit_code: Option<i32>,
     output: impl Into<String>,
@@ -311,9 +333,9 @@ pub fn interpret_worker_outcome(
         } else {
             format!("exit {}", exit_code.unwrap_or_default())
         };
-        let code = classify_failure(&format!("{stderr}\n{output}"));
+        let code = classify_failure(&stderr);
         let resets_at = (code == CompletionCode::RateLimit)
-            .then(|| rate_limit_reset_at(&format!("{stderr}\n{output}")))
+            .then(|| rate_limit_reset_at(&stderr))
             .flatten();
         return WorkerOutcome {
             state: TaskState::Failed,
@@ -673,27 +695,19 @@ fn compact(value: &str) -> String {
         .collect()
 }
 
+/// Reads `429 {"error": …}` when it is all the provider answered. The same text
+/// inside a longer answer is the worker quoting an error.
 fn provider_error(output: &str) -> Option<(i32, Value)> {
-    for line in output.lines() {
-        let bytes = line.as_bytes();
-        for index in 0..bytes.len().saturating_sub(2) {
-            if !bytes[index..index + 3].iter().all(u8::is_ascii_digit) {
-                continue;
-            }
-            let status = line[index..index + 3].parse::<i32>().ok()?;
-            if !(400..=599).contains(&status) {
-                continue;
-            }
-            let json = line[index + 3..].trim_start();
-            if !json.starts_with('{') || !json.contains("\"error\"") {
-                continue;
-            }
-            if let Ok(value) = serde_json::from_str(json) {
-                return Some((status, value));
-            }
-        }
-    }
-    None
+    let answer = output.trim();
+    let answer = answer.strip_prefix("API Error: ").unwrap_or(answer);
+    let (status, json) = answer.split_once(char::is_whitespace)?;
+    let status = status
+        .parse()
+        .ok()
+        .filter(|status| (400..=599).contains(status))?;
+    let value: Value = serde_json::from_str(json).ok()?;
+    value.get("error")?;
+    Some((status, value))
 }
 
 fn provider_error_message(value: &Value) -> Option<String> {

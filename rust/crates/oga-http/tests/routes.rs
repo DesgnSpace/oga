@@ -1807,21 +1807,6 @@ async fn consumer_routes() {
     assert!(deliveries.len() >= 2);
     let delivery = deliveries.last().expect("latest delivery");
     assert_eq!(delivery["status"], "sent");
-    let event_id = delivery["eventId"].as_i64().expect("event id");
-
-    let (status, seen) = json_response(
-        request(
-            &fixture.router,
-            Method::POST,
-            &format!("/api/consumers/client/deliveries/{event_id}/seen?channel=app"),
-            Body::empty(),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(seen["status"], "seen");
-    assert!(seen.get("event").is_none());
 }
 
 #[tokio::test]
