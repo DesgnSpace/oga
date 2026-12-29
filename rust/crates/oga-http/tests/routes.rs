@@ -645,6 +645,93 @@ async fn the_summary_lists_every_task_that_needs_the_owner_however_old() {
     assert_eq!(ids(&read("limit=2").await), ["new-ask", "done-59"]);
 }
 
+#[tokio::test]
+async fn searching_requests_ranks_titles_first_and_archived_tasks_last() {
+    let fixture = Fixture::new();
+    let task = |id: &str, prompt: &str, day: u32| Task {
+        id: id.into(),
+        kind: Some(TaskKind::Delegated),
+        profile_id: "profile".into(),
+        model: "fake".into(),
+        prompt: prompt.into(),
+        cwd: fixture.cwd.clone(),
+        state: TaskState::Completed,
+        created_at: "2025-01-01T00:00:00.000Z".into(),
+        updated_at: format!("2026-02-{day:02}T00:00:00.000Z"),
+        ..Task::default()
+    };
+    fixture.insert_task(&task("old-title", "go", 1));
+    fixture.insert_task(&task("no-title", "Read the lease", 2));
+    fixture.insert_task(&task("request-1", "check the LEASE", 3));
+    fixture.insert_task(&task("request-2", "the lease again", 4));
+    fixture.insert_task(&task("other", "nothing here", 5));
+    let mut archived = task("archived", "go", 6);
+    archived.archived_at = Some("2026-02-07T00:00:00.000Z".into());
+    fixture.insert_task(&archived);
+    // The store writes a title apart from the rest of the task.
+    for (id, title) in [
+        ("old-title", "Renew the lease"),
+        ("request-1", "Ship it"),
+        ("request-2", "Fix it"),
+        ("other", "100% done"),
+        ("archived", "Lease terms"),
+    ] {
+        fixture
+            .store
+            .transaction(|connection| {
+                connection.execute("UPDATE tasks SET title=?1 WHERE id=?2", [title, id])?;
+                Ok(())
+            })
+            .expect("task title");
+    }
+
+    let read = async |query: &str| {
+        let (status, body) = json_response(
+            request(
+                &fixture.router,
+                Method::GET,
+                &format!("/api/state?view=summary&compact=1&skipSummaryAggregates=1&{query}"),
+                Body::empty(),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let ids = body["tasks"]
+            .as_array()
+            .expect("tasks")
+            .iter()
+            .map(|task| task["id"].as_str().expect("id").to_owned())
+            .collect::<Vec<_>>();
+        (ids, body["tasksHasMore"].clone())
+    };
+
+    let every = "archived=include&searchRequests=1&search=lease";
+    let (ids, _) = read(every).await;
+    assert_eq!(
+        ids,
+        [
+            "no-title",
+            "old-title",
+            "request-2",
+            "request-1",
+            "archived"
+        ]
+    );
+
+    // Newer request matches must not push an older title off a short page.
+    let (ids, has_more) = read(&format!("{every}&limit=2")).await;
+    assert_eq!(ids, ["no-title", "old-title"]);
+    assert_eq!(has_more, true);
+
+    let (ids, _) = read("archived=include&searchRequests=1&search=100%25").await;
+    assert_eq!(ids, ["other"]);
+
+    // The sidebar filters by title, so its own search still reads titles only.
+    let (ids, _) = read("search=lease").await;
+    assert_eq!(ids, ["no-title", "old-title"]);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn archive_returns_while_a_worktree_copy_is_preparing() {
     let fixture = Fixture::new();

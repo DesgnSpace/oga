@@ -466,8 +466,10 @@ export interface StateQuery {
   includeNeedsYou?: boolean;
   /** Narrows the list and its group counts to one project (its cwd). */
   project?: string;
-  /** Narrows the list and its group counts to this title or prompt text. */
+  /** Narrows the list and its group counts to titles with this text, or prompts of tasks without a title. */
   search?: string;
+  /** Makes `search` read every task's request too, and lists title matches first and archived tasks last. */
+  searchRequests?: boolean;
   /** Which grouping `groupCounts` is keyed by: `status`, `project`, `parent`, or `none`. */
   group?: "parent" | "project" | "status" | "none";
 }

@@ -4772,6 +4772,142 @@ body.modal-open .app-layout *::-webkit-scrollbar {
     right: var(--space-5);
 }
 
+/* ⌘K opens and closes on a keystroke, so nothing in it moves. It hangs from
+   the top, so the field stays put while the list under it grows and shrinks. */
+.modal-overlay.task-switcher-overlay {
+    align-items: flex-start;
+    padding-top: var(--space-8);
+    animation: none;
+}
+
+.modal-dialog.task-switcher {
+    width: min(100%, 40rem);
+    max-height: min(100%, 32rem);
+    transition: none;
+}
+
+.task-switcher > .modal-body {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.task-switcher-field {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+}
+
+.task-switcher-field input {
+    min-width: 0;
+    height: var(--control-height);
+    flex: 1;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--text-lg);
+}
+
+/* The field always holds the focus; the highlighted row shows where Enter goes. */
+.task-switcher-field input:focus-visible {
+    outline: none;
+}
+
+.task-switcher .list-state {
+    padding: var(--space-5) var(--space-4);
+}
+
+.task-switcher-results {
+    min-height: 0;
+    padding: var(--space-2);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.task-switcher-results ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.task-switcher-label {
+    margin: 0;
+    padding: var(--space-1) var(--space-3);
+    color: var(--color-text-muted);
+    font-size: var(--text-md);
+    font-weight: 600;
+}
+
+ul + .task-switcher-label {
+    font-weight: 400;
+}
+
+.task-switcher-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: calc(var(--radius-window) - var(--space-2));
+    cursor: default;
+}
+
+.task-switcher-option[aria-selected="true"] {
+    background: var(--color-selection);
+}
+
+.task-switcher-option .task-dot {
+    margin-top: 0;
+}
+
+.task-switcher-text {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    line-height: 1.4;
+}
+
+.task-switcher-text strong,
+.task-switcher-text small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.task-switcher-text strong {
+    font-size: var(--text-row);
+    font-weight: 500;
+}
+
+.task-switcher-text small,
+.task-switcher-option time {
+    color: var(--color-text-muted);
+    font-size: var(--text-md);
+}
+
+.task-switcher-option time {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.task-switcher-tag {
+    flex: none;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-chip);
+    background: color-mix(in srgb, var(--color-text) 6%, transparent);
+    color: var(--color-text-muted);
+    font-size: var(--text-md);
+    line-height: var(--control-height-small);
+}
+
 .usage-page {
     display: flex;
     flex-direction: column;

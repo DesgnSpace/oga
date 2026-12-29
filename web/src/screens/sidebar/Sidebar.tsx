@@ -901,8 +901,7 @@ function Sidebar({ sidebarController, onSelectTask, onOpenSettings, initialTask,
           type="button"
           aria-expanded={searchVisible}
           aria-label="Search tasks"
-          title="Search tasks ⌘K"
-          data-task-search-toggle
+          title="Search tasks"
           onPointerDown={(event) => event.preventDefault()}
           onClick={handleSearchToggle}
         >
@@ -936,8 +935,6 @@ function Sidebar({ sidebarController, onSelectTask, onOpenSettings, initialTask,
               onChange={handleSearch}
               placeholder="Search tasks"
               aria-label="Search tasks"
-              title="Search tasks (⌘K)"
-              data-task-search
               onKeyDown={(event) => {
                 if (event.key === "ArrowDown" && taskIds.length > 0) {
                   event.preventDefault();

@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { hasDesktopBridge } from "@/bridge";
-import { focusTaskSearch } from "./taskSearch";
 
 interface KeyboardShortcutHandlers {
+  onFindTask: () => void;
   onBack: () => void;
   onForward: () => void;
   onSettings: () => void;
@@ -18,7 +18,7 @@ export function isTextField(target: EventTarget | null): boolean {
     || (target instanceof HTMLElement && target.isContentEditable);
 }
 
-export function useKeyboardShortcuts({ onBack, onForward, onSettings, onUsage, onRefresh, onToggleSidebar }: KeyboardShortcutHandlers): void {
+export function useKeyboardShortcuts({ onFindTask, onBack, onForward, onSettings, onUsage, onRefresh, onToggleSidebar }: KeyboardShortcutHandlers): void {
   useEffect(() => {
     if (hasDesktopBridge()) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -31,7 +31,8 @@ export function useKeyboardShortcuts({ onBack, onForward, onSettings, onUsage, o
       let action: (() => void) | undefined;
       switch (key) {
         case "k":
-          action = focusTaskSearch;
+          // Holding the keys must not open and close the dialog over and over.
+          action = event.repeat ? () => {} : onFindTask;
           break;
         case "b":
           action = onToggleSidebar;
@@ -59,5 +60,5 @@ export function useKeyboardShortcuts({ onBack, onForward, onSettings, onUsage, o
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onBack, onForward, onRefresh, onSettings, onUsage, onToggleSidebar]);
+  }, [onFindTask, onBack, onForward, onRefresh, onSettings, onUsage, onToggleSidebar]);
 }

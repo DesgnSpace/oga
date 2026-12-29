@@ -293,9 +293,9 @@ export function toggleGroup(state: SidebarState, id: string): SidebarState {
   return { ...state, collapsed: toggleCollapsedGroup(state.collapsed, id, state.grouping) };
 }
 
-export function selectTask(state: SidebarState, id: string): [SidebarState, boolean] {
-  if (!state.tasks.some((task) => task.id === id)) return [state, false];
-  return [{ ...state, selectedTask: id }, true];
+/** The task may not be in the list: its row is marked if it ever arrives, and no other row stays marked. */
+export function selectTask(state: SidebarState, id: string): SidebarState {
+  return { ...state, selectedTask: id };
 }
 
 export function clearSelection(state: SidebarState): SidebarState {
@@ -533,10 +533,8 @@ export class SidebarController {
     return changed;
   }
 
-  selectTask(id: string): boolean {
-    const [next, ok] = selectTask(this.store.snapshot, id);
-    this.store.set(next);
-    return ok;
+  selectTask(id: string): void {
+    this.store.update((state) => selectTask(state, id));
   }
 
   clearSelection(): void {
