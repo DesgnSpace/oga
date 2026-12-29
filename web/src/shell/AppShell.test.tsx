@@ -33,6 +33,17 @@ function replyBox() {
   return screen.getByRole("textbox");
 }
 
+function replyText() {
+  // SAFETY: the reply box is a textarea.
+  return (replyBox() as HTMLTextAreaElement).value;
+}
+
+async function openTask(row: string, id: string) {
+  (await sidebarRow(row)).click();
+  await waitFor(() => expect(screen.getAllByText(new RegExp(`prompt for ${id}`)).length).toBeGreaterThan(0), { timeout: 5000 });
+  await screen.findByRole("textbox");
+}
+
 const transport: Transport = {
   invoke: async (command, args) => {
     if (command === "broker_watch_task") {
@@ -98,8 +109,8 @@ describe("the app shell", () => {
     await waitFor(() => expect(document.activeElement).toBe(firstReply));
 
     secondRow.click();
-    const secondReply = await screen.findByRole("textbox");
-    await waitFor(() => expect(document.activeElement).toBe(secondReply));
+    await waitFor(() => expect(screen.getAllByText(/prompt for two/).length).toBeGreaterThan(0));
+    await waitFor(() => expect(document.activeElement).toBe(replyBox()));
 
     secondRow.click();
     await waitFor(() => expect(document.activeElement).toBe(replyBox()));
@@ -114,8 +125,8 @@ describe("the app shell", () => {
     expect(document.activeElement).not.toBe(reply);
 
     (await sidebarRow("second task")).click();
-    const selectedReply = await screen.findByRole("textbox");
-    await waitFor(() => expect(document.activeElement).toBe(selectedReply));
+    await waitFor(() => expect(screen.getAllByText(/prompt for two/).length).toBeGreaterThan(0));
+    await waitFor(() => expect(document.activeElement).toBe(replyBox()));
     (await sidebarRow("first task")).focus();
     window.history.back();
     await waitFor(() => expect(window.location.pathname).toBe("/tasks/one"));
@@ -240,5 +251,84 @@ describe("the app shell", () => {
     await waitFor(() => expect(finishingRow().textContent).toContain("New update"));
     await reread([idle, { ...summaryTask("finishing", "finishing task"), ...finished(againAt) }]);
     expect(finishingRow().textContent).toContain("New update");
+  });
+
+  it("keeps each task's unsent reply with that task", async () => {
+    setTransport(transport);
+    window.history.replaceState(null, "", "/");
+    render(<AppShell />);
+
+    await openTask("first task", "one");
+    await openTask("second task", "two");
+    await openTask("first task", "one");
+    fireEvent.change(replyBox(), { target: { value: "for the first" } });
+
+    await openTask("second task", "two");
+    expect(replyText()).toBe("");
+    fireEvent.change(replyBox(), { target: { value: "for the second" } });
+
+    await openTask("first task", "one");
+    expect(replyText()).toBe("for the first");
+    await openTask("second task", "two");
+    expect(replyText()).toBe("for the second");
+    fireEvent.change(replyBox(), { target: { value: "" } });
+    await openTask("first task", "one");
+    fireEvent.change(replyBox(), { target: { value: "" } });
+  });
+
+  it("lets a send that finishes after a task switch clear only the task it was sent from", async () => {
+    const sent: string[] = [];
+    let deliver = () => {};
+    setTransport({
+      invoke: async (command, args) => {
+        // SAFETY: broker_call requests always carry a typed call object.
+        const call = args?.call as { call: string; taskId?: string } | undefined;
+        if (call?.call !== "steerTask") return transport.invoke(command, args);
+        sent.push(call.taskId!);
+        await new Promise<void>((resolve) => { deliver = resolve; });
+        // SAFETY: a steer answers with the task it steered.
+        return fullTask(call.taskId!, "") as never;
+      },
+      listen: () => {},
+    });
+    window.history.replaceState(null, "", "/");
+    render(<AppShell />);
+
+    await openTask("second task", "two");
+    await openTask("first task", "one");
+    fireEvent.change(replyBox(), { target: { value: "for the first" } });
+    fireEvent.keyDown(replyBox(), { key: "Enter", metaKey: true });
+    await waitFor(() => expect(sent).toEqual(["one"]));
+
+    await openTask("second task", "two");
+    expect(replyText()).toBe("");
+    fireEvent.change(replyBox(), { target: { value: "for the second" } });
+
+    // Back before it lands: the same message can't go out twice.
+    await openTask("first task", "one");
+    fireEvent.keyDown(replyBox(), { key: "Enter", metaKey: true });
+    await openTask("second task", "two");
+    expect(sent).toEqual(["one"]);
+
+    await act(async () => deliver());
+    expect(replyText()).toBe("for the second");
+    await openTask("first task", "one");
+    expect(replyText()).toBe("");
+  });
+
+  it("drops a task's Stop confirmation when another task is opened", async () => {
+    setTransport(transport);
+    window.history.replaceState(null, "", "/");
+    render(<AppShell />);
+    await openTask("second task", "two");
+    await openTask("first task", "one");
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Stop/ }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    window.history.back();
+    await waitFor(() => expect(window.location.pathname).toBe("/tasks/two"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
