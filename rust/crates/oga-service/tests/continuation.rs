@@ -113,6 +113,20 @@ fn service() -> (TempDir, Arc<Store>, Dispatcher) {
     (directory, store, dispatcher)
 }
 
+fn load(store: &Store, id: &str) -> Task {
+    store
+        .repositories()
+        .tasks()
+        .get(id)
+        .expect("task read")
+        .expect("task")
+}
+
+fn arm_as_stored(store: &Store, hold: &TaskHold) {
+    let task = load(store, &hold.task_id);
+    assert!(oga_service::arm_hold(store, hold, &task).expect("hold armed"));
+}
+
 fn git(cwd: &Path, args: &[&str]) {
     let output = Command::new("git")
         .arg("-C")
@@ -1303,7 +1317,7 @@ async fn handoff_off_a_rate_limited_account_drops_its_hold_and_starts_now() {
         created_at: "2026-01-01T00:00:00.000Z".into(),
         updated_at: "2026-01-01T00:00:00.000Z".into(),
     };
-    oga_service::arm_hold(&store, &hold).expect("hold armed");
+    arm_as_stored(&store, &hold);
     assert_eq!(
         dispatcher.task("rate-limited").expect("task").state,
         TaskState::Pending
@@ -1359,6 +1373,68 @@ async fn handoff_off_a_rate_limited_account_drops_its_hold_and_starts_now() {
         events.iter().any(|event| event.kind == "handoff_brief"),
         "the rebuilt brief must be recorded in the task's event trace"
     );
+}
+
+/// The failed run read its task before the change and arms its wait after it.
+#[test]
+fn a_wait_for_an_old_failure_leaves_a_task_that_moved_on_alone() {
+    let changes = [
+        (
+            "handed off",
+            "state='queued',profile_id='two',model='model-two',completion_json=NULL",
+        ),
+        (
+            "handed off and failed there",
+            "profile_id='two',model='model-two'",
+        ),
+        ("on another model of the account", "model='model-two'"),
+        ("resumed", "state='queued',completion_json=NULL"),
+        (
+            "resumed and failed for another reason",
+            "completion_json=json_set(completion_json,'$.reason','the build broke')",
+        ),
+        ("archived", "archived_at='2026-01-02T00:00:00.000Z'"),
+    ];
+    for (change, columns) in changes {
+        let (directory, store, _dispatcher) = service();
+        let cwd = directory.path().to_str().expect("cwd");
+        seed(&store, "limited", cwd, TaskState::Failed);
+        let seen = load(&store, "limited");
+        let hold = TaskHold {
+            task_id: "limited".into(),
+            verb: HoldVerb::Resume,
+            args: HoldArgs::default(),
+            start_at: Some("2099-01-01T00:00:00.000Z".into()),
+            await_profile: Some("one".into()),
+            await_model: Some("model-one".into()),
+            next_check_at: "2099-01-01T00:00:00.000Z".into(),
+            expires_at: "2099-01-02T00:00:00.000Z".into(),
+            probe_count: 0,
+            note: "waiting for usage to reset".into(),
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+            updated_at: "2026-01-01T00:00:00.000Z".into(),
+        };
+        store
+            .transaction(|tx| {
+                tx.execute(
+                    &format!("UPDATE tasks SET {columns} WHERE id='limited'"),
+                    [],
+                )?;
+                Ok(())
+            })
+            .expect("change");
+        let moved = load(&store, "limited");
+
+        let armed = oga_service::arm_hold(&store, &hold, &seen).expect("arm");
+
+        assert!(!armed, "{change}");
+        assert_eq!(load(&store, "limited"), moved, "{change}");
+        assert_eq!(
+            oga_service::get_hold(&store, "limited").expect("hold read"),
+            None,
+            "{change}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -1673,7 +1749,7 @@ async fn asserted_completion_releases_the_tasks_waiting_on_it() {
         None,
         now,
     );
-    oga_service::arm_hold(&store, &hold).expect("hold armed");
+    arm_as_stored(&store, &hold);
 
     force_complete(
         &dispatcher,
@@ -2100,7 +2176,7 @@ async fn clearing_the_queue_of_a_finished_run_settles_it() {
         None,
         now,
     );
-    oga_service::arm_hold(&store, &hold).expect("hold armed");
+    arm_as_stored(&store, &hold);
     assert_eq!(
         dispatcher.task("waiter").expect("waiter").state,
         TaskState::Pending,

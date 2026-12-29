@@ -22,7 +22,7 @@ use oga_store::{Store, StoreError, append_event};
 use rusqlite::params;
 use serde_json::json;
 
-use crate::{holds::arm_hold, lifecycle};
+use crate::{holds::insert_hold, lifecycle};
 
 /// What woke recovery up. Only the wording the user reads differs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -420,16 +420,18 @@ pub fn reconcile(
                 report.given_up.push(run.task_id);
             }
             RunAction::Resume { reason, attempt } => {
-                settle(
+                let restart = restart_hold(&run.task_id, &reason, attempt);
+                let settled = settle(
                     store,
                     &run.task_id,
                     TaskState::Cancelled,
                     &reason,
                     trigger,
-                    Some(attempt),
+                    Some((attempt, &restart)),
                 )?;
-                arm_hold(store, &restart_hold(&run.task_id, &reason, attempt))?;
-                report.resumed.push(run.task_id);
+                if settled {
+                    report.resumed.push(run.task_id);
+                }
             }
         }
     }
@@ -464,14 +466,16 @@ fn reap(worker: &TaskWorker) {
     });
 }
 
+/// Ends an interrupted run and, given a restart, parks the task behind it in
+/// the same step. Answers `false` when the run had already ended by itself.
 fn settle(
     store: &Store,
     task_id: &str,
     state: TaskState,
     reason: &str,
     trigger: ReconcileTrigger,
-    attempt: Option<u32>,
-) -> Result<(), StoreError> {
+    restart: Option<(u32, &TaskHold)>,
+) -> Result<bool, StoreError> {
     let now = lifecycle::now_iso();
     let completion = TaskCompletion {
         exit_code: None,
@@ -495,18 +499,25 @@ fn settle(
             params![state.as_str(), reason, completion_json, now, task_id],
         )?;
         if changed != 1 {
-            return Ok(());
+            return Ok(false);
         }
         tx.execute(
             "UPDATE task_turns SET status='interrupted',ended_at=? WHERE task_id=? AND status='running'",
             params![now, task_id],
         )?;
         let mut payload = json!({"reason": reason, "trigger": trigger.label()});
-        if let Some(attempt) = attempt {
+        if let Some((attempt, _)) = restart {
             payload["attempt"] = json!(attempt);
         }
         append_event(tx, task_id, "run_interrupted", state, &payload, &now, None)?;
-        Ok(())
+        if let Some((_, hold)) = restart {
+            tx.execute(
+                "UPDATE tasks SET state='pending' WHERE id=?",
+                params![task_id],
+            )?;
+            insert_hold(tx, hold)?;
+        }
+        Ok(true)
     })
 }
 
@@ -778,5 +789,37 @@ mod tests {
         pass();
 
         assert_eq!(pass(), ReconcileReport::default());
+    }
+
+    /// Cancels the task just after recovery read it as running.
+    struct CancelledMeanwhile(Arc<Store>);
+
+    impl WorkerRegistry for CancelledMeanwhile {
+        fn supervises(&self, task_id: &str) -> bool {
+            self.0
+                .transaction(|tx| {
+                    tx.execute("UPDATE tasks SET state='cancelled' WHERE id=?", [task_id])?;
+                    Ok(())
+                })
+                .expect("cancel");
+            false
+        }
+    }
+
+    #[test]
+    fn a_run_cancelled_during_recovery_is_not_restarted() {
+        let (_directory, store) = store_with_running_task(Some("session"));
+
+        let report = reconcile(
+            &store,
+            ReconcileTrigger::BrokerStart,
+            &CancelledMeanwhile(store.clone()),
+            &FakeProbe::default(),
+        )
+        .expect("reconcile");
+
+        let task = lifecycle::load_task(&store, "run").unwrap().unwrap();
+        assert_eq!(task.state, TaskState::Cancelled);
+        assert_eq!(report, ReconcileReport::default());
     }
 }

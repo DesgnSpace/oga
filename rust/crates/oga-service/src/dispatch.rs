@@ -36,7 +36,7 @@ use crate::{
     dependencies::{self, DependencyBlocker, MAX_PREREQUISITES},
     edit::{self, EditRequest},
     handoff::{self, HandoffRequest},
-    holds::{HoldSweep, HoldSweepReport},
+    holds::{self, HoldSweep, HoldSweepReport},
     lifecycle::{self, ActiveRuns, RunOptions},
     prompt::{self, WorkerPromptInput},
     reconcile,
@@ -212,6 +212,14 @@ pub struct Dispatcher {
 }
 
 pub type TaskService = Dispatcher;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParkOutcome {
+    Waiting,
+    /// The task was handed off, resumed or archived before the wait was armed.
+    MovedOn,
+    NotParked,
+}
 
 impl Dispatcher {
     pub fn new(store: Arc<Store>, runner: ProviderRunner) -> Self {
@@ -935,15 +943,23 @@ impl Dispatcher {
         }
     }
 
-    /// A handoff can take the task before its failed run gets to wait, and a
-    /// wait armed after that would hold it for the account it left.
+    /// Whether something else took the task after its run failed. Checked
+    /// before moving it; arming a wait makes its own check.
     fn moved_since_failing(&self, task: &Task) -> bool {
-        let Ok(Some(current)) = lifecycle::load_task(&self.store, &task.id) else {
-            return false;
-        };
-        current.state != TaskState::Failed
-            || current.profile_id != task.profile_id
-            || current.model != task.model
+        self.store
+            .with_connection(|connection| holds::is_as_seen(connection, task))
+            .is_ok_and(|unchanged| !unchanged)
+    }
+
+    fn park_failed_run(&self, task: &Task, hold: &oga_domain::TaskHold) -> ParkOutcome {
+        match holds::arm_hold(&self.store, hold, task) {
+            Ok(true) => ParkOutcome::Waiting,
+            Ok(false) => ParkOutcome::MovedOn,
+            Err(error) => {
+                eprintln!("parking {} failed: {error}", task.id);
+                ParkOutcome::NotParked
+            }
+        }
     }
 
     async fn park_rate_limited(&self, task: &Task) -> bool {
@@ -974,7 +990,7 @@ impl Dispatcher {
             created_at: now.clone(),
             updated_at: now,
         };
-        HoldSweep::new(self.store.clone()).arm(&hold).is_ok()
+        self.park_failed_run(task, &hold) != ParkOutcome::NotParked
     }
 
     fn park_disconnected(&self, task: &Task) -> bool {
@@ -1027,8 +1043,10 @@ impl Dispatcher {
             created_at: now.clone(),
             updated_at: now,
         };
-        if HoldSweep::new(self.store.clone()).arm(&hold).is_err() {
-            return false;
+        match self.park_failed_run(task, &hold) {
+            ParkOutcome::Waiting => {}
+            ParkOutcome::MovedOn => return true,
+            ParkOutcome::NotParked => return false,
         }
         let _ = self.append_event(
             &task.id,
@@ -2308,5 +2326,35 @@ mod tests {
                 .any(|event| event.kind == "network_retry_scheduled"),
             "the give-up budget is counted in the trace"
         );
+    }
+
+    #[tokio::test]
+    async fn a_lost_connection_leaves_a_task_that_was_handed_off_alone() {
+        let (_directory, dispatcher, _hold, parked) =
+            park_a_failing_run("connection refused").await;
+        let set = |columns: &str| {
+            dispatcher
+                .store
+                .transaction(|tx| {
+                    tx.execute("DELETE FROM task_holds WHERE task_id=?", [&parked.id])?;
+                    tx.execute(
+                        &format!("UPDATE tasks SET {columns} WHERE id=?"),
+                        [&parked.id],
+                    )?;
+                    Ok(())
+                })
+                .expect("change");
+        };
+        set("state='failed'");
+        let failed = dispatcher.task(&parked.id).expect("failed task");
+        set("state='queued',model='another-model',completion_json=NULL");
+
+        assert!(dispatcher.park_disconnected(&failed));
+
+        assert_eq!(
+            dispatcher.task(&parked.id).expect("task").state,
+            TaskState::Queued
+        );
+        assert_eq!(dispatcher.network_parks(&parked.id), 1);
     }
 }
