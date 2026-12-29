@@ -166,7 +166,7 @@ export interface ConversationComposerProps {
   onSend: ComposerSend;
   onRemoveQueued: (index: number) => void;
   onSelectSubagent: (nodeId: string) => void;
-  /** Set while the worker waits for a yes or no, which comments would muddle. */
+  /** Set while the worker may be waiting for a yes or no, which comments would muddle. */
   holdComments?: boolean;
   task: Task;
   focusRequest?: { taskId: string; nonce: number };
