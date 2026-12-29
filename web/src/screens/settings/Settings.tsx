@@ -111,23 +111,24 @@ function defaultModelFor(provider: Provider): string {
 export default function SettingsPage({
   open = true,
   offline = false,
-  initialTab,
+  request,
   updateStatus = { kind: "idle" },
   onCheckForUpdates = () => {},
   onInstallUpdate = () => {},
 }: {
   open?: boolean;
   offline?: boolean;
-  initialTab?: SettingsTab;
+  /** A new object shows its tab again, even when it names the same one. */
+  request?: { tab?: SettingsTab };
   updateStatus?: AppUpdateStatus;
   onCheckForUpdates?: () => void;
   onInstallUpdate?: () => void;
 }) {
   const [state, setState] = useState<SettingsState>(() => readCachedSettingsState() ?? defaultSettingsState());
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? "workers");
+  const [activeTab, setActiveTab] = useState<SettingsTab>(request?.tab ?? "workers");
   useEffect(() => {
-    if (initialTab) setActiveTab(initialTab);
-  }, [initialTab]);
+    if (request?.tab) setActiveTab(request.tab);
+  }, [request]);
   const [sectionQuery, setSectionQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const wasOpen = useRef(false);

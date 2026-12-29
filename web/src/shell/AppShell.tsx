@@ -245,7 +245,7 @@ function Shell() {
   const handleRetry = useCallback(() => void sidebarController.refresh(), [sidebarController]);
   const handleToggleSidebar = useCallback(() => toggleSidebarAndManageFocus(sidebarController), [sidebarController]);
   useCopyOnSelect();
-  useKeyboardShortcuts({ onBack: goBack, onForward: goForward, onSettings: () => openSettings("workers"), onUsage: openUsage, onRefresh: handleRetry, onToggleSidebar: handleToggleSidebar });
+  useKeyboardShortcuts({ onBack: goBack, onForward: goForward, onSettings: () => navigate({ kind: "settings" }), onUsage: openUsage, onRefresh: handleRetry, onToggleSidebar: handleToggleSidebar });
   const sidebarCollapsed = useSyncExternalStore(
     sidebarController.subscribe.bind(sidebarController),
     () => sidebarController.snapshot.sidebarCollapsed,
@@ -330,7 +330,7 @@ function Shell() {
             <SettingsPage
               open={route.kind === "settings"}
               offline={offline}
-              initialTab={route.kind === "settings" ? route.tab : undefined}
+              request={route.kind === "settings" ? route : undefined}
               updateStatus={updateStatus}
               onCheckForUpdates={() => void checkForUpdates()}
               onInstallUpdate={() => void installUpdate()}

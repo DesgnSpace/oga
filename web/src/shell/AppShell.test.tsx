@@ -5,6 +5,7 @@ import { resetFeedsForTests } from "@/bridge/events";
 import { setTransport, type Transport } from "@/bridge/transport";
 import { EVENT_BATCH_EVENT, type EventBatch, type TaskState } from "@/bridge/types";
 import { resetTaskOutcomeViewsForTests } from "@/state/task-outcome-views";
+import { clearCachedSettingsState } from "@/screens/settings/state";
 import { AppShell } from "./AppShell";
 
 function summaryTask(id: string, preview: string) {
@@ -78,7 +79,10 @@ const transport: Transport = {
 };
 
 describe("the app shell", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    clearCachedSettingsState();
+  });
 
   it("opens the task a sidebar click picks", async () => {
     setTransport(transport);
@@ -346,6 +350,22 @@ describe("the app shell", () => {
 
     window.history.back();
     await waitFor(() => expect(window.location.pathname).toBe("/"));
+  });
+
+  it("shows Usage again after another Settings tab was picked, as one step back", async () => {
+    setTransport(transport);
+    window.history.replaceState(null, "", "/usage");
+    render(<AppShell />);
+    const entries = window.history.length;
+    const tab = (name: string) => screen.getByRole("tab", { name });
+    await waitFor(() => expect(tab("Usage").getAttribute("aria-selected")).toBe("true"), { timeout: 5000 });
+    fireEvent.click(tab("Appearance"));
+    expect(tab("Usage").getAttribute("aria-selected")).toBe("false");
+
+    fireEvent.keyDown(window, { key: "u", metaKey: true, shiftKey: true });
+
+    await waitFor(() => expect(tab("Usage").getAttribute("aria-selected")).toBe("true"));
+    expect(window.history.length).toBe(entries);
   });
 
   it.each(["/settings", "/usage"])("leaves no way back into Settings after closing it when the app opened at %s", async (path) => {
