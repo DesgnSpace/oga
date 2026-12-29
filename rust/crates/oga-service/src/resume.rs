@@ -9,7 +9,7 @@ use crate::{
     dispatch::Dispatcher,
     encode_store,
     handoff_brief::{FreshSessionCause, HandoffBriefOptions, handoff_brief},
-    holds::{self, HOLD_EXPIRY, HoldSweep},
+    holds::{self, HOLD_EXPIRY},
     lifecycle::now_iso,
     require_existing_worktree, require_profile, require_task, resume_prompt,
     schedule::{StartAt, parse_start_at},
@@ -565,5 +565,11 @@ fn hold_until(
         created_at: now.clone(),
         updated_at: now,
     };
-    Ok(HoldSweep::new(dispatcher.store().clone()).arm(&hold)?)
+    if !holds::arm_hold(dispatcher.store(), &hold, old)? {
+        return Err(ContinuationError::Refusal(format!(
+            "task changed while its resume was being scheduled: {}. Check it, then resume it again",
+            old.id
+        )));
+    }
+    require_task(dispatcher.store(), &old.id)
 }

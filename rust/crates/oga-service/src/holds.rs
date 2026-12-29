@@ -8,7 +8,7 @@ use std::{
 
 use oga_domain::{CompletionCode, HoldVerb, Task, TaskCompletion, TaskHold, TaskState};
 use oga_store::{Store, StoreError, append_event};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 use thiserror::Error;
 
@@ -180,16 +180,6 @@ impl HoldSweep<SystemClock> {
 impl<C: Clock> HoldSweep<C> {
     pub fn with_clock(store: Arc<Store>, clock: C) -> Self {
         Self { store, clock }
-    }
-
-    pub fn arm(&self, hold: &TaskHold) -> Result<Task, HoldError> {
-        arm_hold(&self.store, hold)?;
-        lifecycle::load_task(&self.store, &hold.task_id)?.ok_or_else(|| {
-            HoldError::Store(StoreError::Refusal(format!(
-                "task disappeared after hold arm: {}",
-                hold.task_id
-            )))
-        })
     }
 
     pub fn sweep(&self) -> Result<HoldSweepReport, HoldError> {
@@ -440,8 +430,14 @@ enum HoldAction {
     ProbeError,
 }
 
-pub fn arm_hold(store: &Store, hold: &TaskHold) -> Result<(), StoreError> {
+/// Parks a task behind the wait built from `seen`. Answers `false`, leaving the
+/// task alone, when it has moved on since `seen` was read: a wait belongs to
+/// one ending on one account.
+pub fn arm_hold(store: &Store, hold: &TaskHold, seen: &Task) -> Result<bool, StoreError> {
     store.transaction(|tx| {
+        if !is_as_seen(tx, seen)? {
+            return Ok(false);
+        }
         let changed = tx.execute(
             "UPDATE tasks SET state='pending',updated_at=? WHERE id=? AND state IN ('failed','cancelled','blocked','queued','pending','completed')",
             params![hold.updated_at, hold.task_id],
@@ -452,8 +448,36 @@ pub fn arm_hold(store: &Store, hold: &TaskHold) -> Result<(), StoreError> {
                 hold.task_id
             )));
         }
-        insert_hold(tx, hold)
+        insert_hold(tx, hold)?;
+        Ok(true)
     })
+}
+
+/// Whether the task still sits where `seen` had it: same state, account, model
+/// and ending. `updated_at` is left out because editing the queued
+/// instructions changes it without moving the task.
+pub(crate) fn is_as_seen(connection: &Connection, seen: &Task) -> Result<bool, StoreError> {
+    let completion: Option<Option<String>> = connection
+        .query_row(
+            "SELECT completion_json FROM tasks WHERE id=? AND state=? AND profile_id=? AND model=? AND archived_at IS ?",
+            params![
+                seen.id,
+                seen.state.as_str(),
+                seen.profile_id,
+                seen.model,
+                seen.archived_at
+            ],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(completion) = completion else {
+        return Ok(false);
+    };
+    let completion: Option<TaskCompletion> = completion
+        .map(|json| serde_json::from_str(&json))
+        .transpose()
+        .map_err(|error| StoreError::Refusal(format!("invalid completion JSON: {error}")))?;
+    Ok(completion == seen.completion)
 }
 
 /// The task row is the caller's to move to `pending`.
@@ -892,10 +916,18 @@ pub(crate) mod tests {
         next_check_at: String,
     }
 
+    fn arm_as_stored(store: &Store, hold: &TaskHold) {
+        let task = lifecycle::load_task(store, &hold.task_id)
+            .expect("load")
+            .expect("task");
+        assert!(arm_hold(store, hold, &task).expect("arm"));
+    }
+
     fn arm(sweep: &HoldSweep<FixedClock>, clock: &FixedClock, wait: Wait) {
         let now = lifecycle::iso_from_system_time(clock.now());
-        sweep
-            .arm(&TaskHold {
+        arm_as_stored(
+            &sweep.store,
+            &TaskHold {
                 task_id: "held".into(),
                 verb: HoldVerb::Resume,
                 args: wait.args,
@@ -908,8 +940,8 @@ pub(crate) mod tests {
                 note: "waiting".into(),
                 created_at: now.clone(),
                 updated_at: now,
-            })
-            .expect("arm");
+            },
+        );
     }
 
     fn in_seconds(clock: &FixedClock, seconds: u64) -> String {
@@ -1085,8 +1117,9 @@ pub(crate) mod tests {
         let start = lifecycle::iso_from_system_time(clock.now() + Duration::from_secs(60));
         let expiry = lifecycle::iso_from_system_time(clock.now() + HOLD_EXPIRY);
         let sweep = HoldSweep::with_clock(store.clone(), clock.clone());
-        sweep
-            .arm(&TaskHold {
+        arm_as_stored(
+            &store,
+            &TaskHold {
                 task_id: "held".into(),
                 verb: HoldVerb::Resume,
                 args: HoldArgs::default(),
@@ -1099,8 +1132,8 @@ pub(crate) mod tests {
                 note: "scheduled".into(),
                 created_at: now.clone(),
                 updated_at: now,
-            })
-            .expect("arm");
+            },
+        );
         assert_eq!(
             sweep.sweep().expect("early sweep").rechecked,
             Vec::<String>::new()
@@ -1153,8 +1186,9 @@ pub(crate) mod tests {
                 .tasks()
                 .insert(&task(id, &cwd, TaskState::Queued))
                 .expect("task");
-            sweep
-                .arm(&TaskHold {
+            arm_as_stored(
+                &store,
+                &TaskHold {
                     task_id: id.into(),
                     verb: HoldVerb::Resume,
                     args: network_wait(12),
@@ -1167,8 +1201,8 @@ pub(crate) mod tests {
                     note: "waiting".into(),
                     created_at: now.clone(),
                     updated_at: now.clone(),
-                })
-                .expect("arm");
+                },
+            );
         }
         let probe = CountingProbe::default();
 
