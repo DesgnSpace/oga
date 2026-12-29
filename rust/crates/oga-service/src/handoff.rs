@@ -116,16 +116,11 @@ pub async fn handoff(
     let scope_updated = request.scope.is_some();
     let scope = request.scope.unwrap_or_else(|| old.scope.clone());
     let scope_json = encode_store(&scope)?;
-    // A hold that names the old profile is that account's wait — a rate limit,
-    // an account with no usage left. Moving the task off that account is what
-    // resolves it, so the move drops the hold and runs instead of inheriting a
-    // reset time the destination never had to wait for. Every other hold — a
-    // prerequisite, a scheduled start — outlives the move.
-    let held_on_old_account = crate::holds::get_hold(dispatcher.store(), &old.id)?
-        .is_some_and(|hold| hold.await_profile.as_deref() == Some(old.profile_id.as_str()));
-    if matches!(old.state, TaskState::Queued | TaskState::Pending)
-        && (same_profile || !held_on_old_account)
-    {
+    // A hold that names an account waits for usage there, which the destination
+    // never had to wait for. Prerequisites and scheduled starts outlive the move.
+    let usage_hold = crate::holds::get_hold(dispatcher.store(), &old.id)?
+        .filter(|hold| hold.await_profile.is_some());
+    if matches!(old.state, TaskState::Queued | TaskState::Pending) && usage_hold.is_none() {
         let now = now_iso();
         // A provider session belongs to one account, so a row that changes
         // profile leaves its session behind even while it keeps waiting.
@@ -280,14 +275,15 @@ pub async fn handoff(
             rusqlite::params![now, old.id],
         )?;
         tx.execute("DELETE FROM task_holds WHERE task_id=?", [old.id.as_str()])?;
-        if held_on_old_account {
+        if let Some(hold) = &usage_hold {
+            let waited_for = hold.await_profile.as_deref().unwrap_or(&old.profile_id);
             append_event(
                 tx,
                 &old.id,
                 "hold_released",
                 TaskState::Queued,
                 &json!({
-                    "note": format!("moved to {profile_id}, no longer waiting for {} to have usage again", old.profile_id),
+                    "note": format!("moved to {profile_id}/{model}, no longer waiting for {waited_for} to have usage again"),
                     "wait": "rate_limit",
                 }),
                 &now,
@@ -354,10 +350,17 @@ pub async fn handoff(
             })?;
             brief.prompt.clone()
         }
-        None => format!(
-            "This task now runs model `{}` in the same provider session. Continue without repeating completed work.",
-            task.model
-        ),
+        None => {
+            let moved = format!(
+                "This task now runs model `{}` in the same provider session. Continue without repeating completed work.",
+                task.model
+            );
+            // The session never saw an instruction still held with the wait.
+            match usage_hold.and_then(|hold| hold.args.instruction) {
+                Some(instruction) => format!("{moved}\n\n{instruction}"),
+                None => moved,
+            }
+        }
     };
     dispatcher.launch_continuation(
         task.clone(),

@@ -935,7 +935,21 @@ impl Dispatcher {
         }
     }
 
+    /// A handoff can take the task before its failed run gets to wait, and a
+    /// wait armed after that would hold it for the account it left.
+    fn moved_since_failing(&self, task: &Task) -> bool {
+        let Ok(Some(current)) = lifecycle::load_task(&self.store, &task.id) else {
+            return false;
+        };
+        current.state != TaskState::Failed
+            || current.profile_id != task.profile_id
+            || current.model != task.model
+    }
+
     async fn park_rate_limited(&self, task: &Task) -> bool {
+        if self.moved_since_failing(task) {
+            return true;
+        }
         let settings = waiting::wait_settings(&self.store);
         if settings.move_on_rate_limit && self.move_to_free_worker(task).await {
             return true;
@@ -2146,6 +2160,33 @@ mod tests {
             task.completion.expect("completion").code,
             CompletionCode::RateLimit
         );
+    }
+
+    #[tokio::test]
+    async fn a_wait_for_a_weekly_reset_names_the_day_it_resumes() {
+        let reset = chrono::Utc::now() + chrono::Duration::days(3);
+        for resets in [
+            format!("resets {} at 11pm (UTC)", reset.format("%b %-d")),
+            "resets in 3 days".to_owned(),
+        ] {
+            let (_directory, _dispatcher, hold, _task) =
+                park_a_failing_run(&format!("rate limit reached \u{b7} {resets}")).await;
+            let resumes = hold
+                .start_at
+                .as_deref()
+                .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+                .expect("resume time");
+            assert_eq!(
+                resumes.with_timezone(&chrono::Utc).date_naive(),
+                reset.date_naive(),
+                "{resets}"
+            );
+            let day = resumes.with_timezone(&chrono::Local).format("%a %H:%M");
+            assert_eq!(
+                hold.note,
+                format!("Waiting for usage to reset \u{b7} resumes {day}")
+            );
+        }
     }
 
     #[tokio::test]

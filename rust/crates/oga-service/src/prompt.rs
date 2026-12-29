@@ -5,7 +5,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use chrono::{Datelike, SecondsFormat, TimeZone, Utc};
+use chrono::{Datelike, NaiveDate, NaiveTime, SecondsFormat, TimeZone, Utc};
 use oga_domain::{AttributionSettings, CompletionCode, MemoryEntry, TaskCompletion, TaskState};
 use oga_providers::NO_FINAL_MESSAGE;
 use oga_store::Store;
@@ -758,7 +758,9 @@ pub fn rate_limit_reset_at(value: &str) -> Option<String> {
             } else {
                 &token[split..]
             };
-            let multiplier = if unit.starts_with('h') {
+            let multiplier = if unit.starts_with('d') {
+                86_400_000
+            } else if unit.starts_with('h') {
                 3_600_000
             } else if unit.starts_with('m') {
                 60_000
@@ -786,52 +788,90 @@ pub fn rate_limit_reset_at(value: &str) -> Option<String> {
     clock_reset_at(value, &lower)
 }
 
-/// Parses "resets 2:40am (Africa/Douala)" style clock-and-zone reset hints
-/// into the next UTC instant that local time occurs.
+/// Parses "resets 2:40am (Africa/Douala)" and "resets Jan 2, 2027 at 2am
+/// (Africa/Douala)" style hints into a UTC instant. A hint without a date means
+/// the next time that clock reads so; one without a year, the next such date.
 fn clock_reset_at(value: &str, lower: &str) -> Option<String> {
     let index = lower.find("resets")?;
-    let rest = &value[index..];
+    let rest = &lower[index + "resets".len()..];
     let paren_start = rest.find('(')?;
     let paren_end = paren_start + rest[paren_start..].find(')')?;
-    let zone_name = rest[paren_start + 1..paren_end].trim();
+    let zone_start = index + "resets".len();
+    let zone_name = value[zone_start + paren_start + 1..zone_start + paren_end].trim();
     let zone = chrono_tz::Tz::from_str(zone_name).ok()?;
-    let time_token = rest[..paren_start]
+    let words = rest[..paren_start]
         .split_whitespace()
-        .find(|token| token.contains(':'))?;
-    let time_token = time_token
-        .trim_matches(|character: char| !character.is_ascii_alphanumeric() && character != ':');
-    let (clock, meridiem) = match time_token.len().checked_sub(2) {
-        Some(split) if time_token[split..].eq_ignore_ascii_case("am") => {
-            (&time_token[..split], Some(false))
+        .map(|word| word.trim_matches(|character: char| !character.is_ascii_alphanumeric()))
+        .collect::<Vec<_>>();
+    let time = words.iter().find_map(|word| clock_time(word))?;
+    let now = Utc::now().with_timezone(&zone);
+    let today = now.date_naive();
+    let on = |date: NaiveDate| zone.from_local_datetime(&date.and_time(time)).earliest();
+    let reset = match calendar_date(&words) {
+        Some((month, day, Some(year))) => on(NaiveDate::from_ymd_opt(year, month, day)?)?,
+        Some((month, day, None)) => {
+            let this_year = on(NaiveDate::from_ymd_opt(today.year(), month, day)?)?;
+            // A date just gone is a reset that has happened, not next year's.
+            if now - this_year > chrono::Duration::days(1) {
+                on(NaiveDate::from_ymd_opt(today.year() + 1, month, day)?)?
+            } else {
+                this_year
+            }
         }
-        Some(split) if time_token[split..].eq_ignore_ascii_case("pm") => {
-            (&time_token[..split], Some(true))
+        None => {
+            let next = on(today)?;
+            if next <= now {
+                on(today.succ_opt()?)?
+            } else {
+                next
+            }
         }
-        _ => (time_token, None),
     };
-    let (hour_token, minute_token) = clock.split_once(':')?;
-    let hour: u32 = hour_token.parse().ok()?;
-    let minute: u32 = minute_token.parse().ok()?;
-    let hour24 = match meridiem {
+    Some(
+        reset
+            .with_timezone(&Utc)
+            .to_rfc3339_opts(SecondsFormat::Millis, true),
+    )
+}
+
+/// Reads "2:40am", "2am" and "14:40". A bare number is not a time.
+fn clock_time(word: &str) -> Option<NaiveTime> {
+    let (clock, afternoon) = if let Some(clock) = word.strip_suffix("am") {
+        (clock, Some(false))
+    } else if let Some(clock) = word.strip_suffix("pm") {
+        (clock, Some(true))
+    } else {
+        (word, None)
+    };
+    let (hour, minute) = match clock.split_once(':') {
+        Some((hour, minute)) => (hour, minute.parse().ok()?),
+        None if afternoon.is_some() => (clock, 0),
+        None => return None,
+    };
+    let hour = hour.parse::<u32>().ok()?;
+    let hour = match afternoon {
         Some(false) if hour == 12 => 0,
         Some(true) if hour != 12 => hour + 12,
         _ => hour,
     };
-    if hour24 > 23 || minute > 59 {
-        return None;
-    }
-    let now = Utc::now().with_timezone(&zone);
-    let mut candidate = zone
-        .with_ymd_and_hms(now.year(), now.month(), now.day(), hour24, minute, 0)
-        .single()?;
-    if candidate <= now {
-        candidate += chrono::Duration::days(1);
-    }
-    Some(
-        candidate
-            .with_timezone(&Utc)
-            .to_rfc3339_opts(SecondsFormat::Millis, true),
-    )
+    NaiveTime::from_hms_opt(hour, minute, 0)
+}
+
+/// The month, day and optional year in "jan 2 2027 at 2am".
+fn calendar_date(words: &[&str]) -> Option<(u32, u32, Option<i32>)> {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let (at, month) = words.iter().enumerate().find_map(|(at, word)| {
+        let month = MONTHS.iter().position(|month| word.starts_with(month))?;
+        Some((at, month as u32 + 1))
+    })?;
+    let day = words.get(at + 1)?.parse().ok()?;
+    let year = words
+        .get(at + 2)
+        .filter(|word| word.len() == 4)
+        .and_then(|word| word.parse().ok());
+    Some((month, day, year))
 }
 
 fn digit_run_after(value: &str, delimiter: char) -> Option<u64> {

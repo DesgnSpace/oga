@@ -90,12 +90,23 @@ pub fn rate_limit_wait_note(next: &NextTry) -> String {
     let Ok(instant) = DateTime::parse_from_rfc3339(&next.at) else {
         return "Waiting for usage to reset".into();
     };
-    let time = instant.with_timezone(&Local).format("%H:%M");
+    let time = reset_time(instant.with_timezone(&Local), Local::now());
     if next.guessed {
         format!("Waiting for usage to reset · reset time unknown · next try {time}")
     } else {
         format!("Waiting for usage to reset · resumes {time}")
     }
+}
+
+/// "18:20" today, "Fri 18:20" within the week, "Jan 12 18:20" otherwise.
+fn reset_time(at: DateTime<Local>, now: DateTime<Local>) -> String {
+    let days = (at.date_naive() - now.date_naive()).num_days();
+    let format = match days {
+        0 => "%H:%M",
+        1..=6 => "%a %H:%M",
+        _ => "%b %-d %H:%M",
+    };
+    at.format(format).to_string()
 }
 
 /// The line a task shows while it waits for the start time its caller chose.

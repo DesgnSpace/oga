@@ -1362,6 +1362,68 @@ async fn handoff_off_a_rate_limited_account_drops_its_hold_and_starts_now() {
 }
 
 #[tokio::test]
+async fn moving_a_usage_wait_to_another_model_on_the_same_account_starts_it_now() {
+    let (directory, store, dispatcher) = service();
+    let capture = directory.path().join("captured-argv");
+    claude_profile(
+        &directory,
+        &store,
+        "session",
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\nprintf 'finished\\nOGA_RESULT: completed\\n'\n",
+            capture.display()
+        ),
+    );
+    let cwd = directory.path().to_str().expect("cwd");
+    let mut fixture = task("model-limited", cwd, TaskState::Failed);
+    fixture.profile_id = "session".into();
+    fixture.model = "limited-model".into();
+    fixture.session_id = Some("live-session".into());
+    fixture.completion = Some(TaskCompletion {
+        exit_code: Some(1),
+        blocked: true,
+        code: CompletionCode::RateLimit,
+        reason: Some("usage limit reached".into()),
+        stop_reason: None,
+        suggested_scope: None,
+        resets_at: Some("2099-01-01T00:00:00.000Z".into()),
+        asserted_completion: None,
+        dependency_blocked: None,
+    });
+    store.repositories().tasks().insert(&fixture).expect("task");
+    let mut wait = ResumeRequest::new("model-limited");
+    wait.instruction = Some("MARKER-HELD: also update the docs".into());
+    wait.start_at = Some("rate_limit".into());
+    resume(&dispatcher, wait).await.expect("held resume");
+    assert_eq!(
+        dispatcher.task("model-limited").expect("task").state,
+        TaskState::Pending
+    );
+
+    let moved = handoff(
+        &dispatcher,
+        HandoffRequest::new("model-limited").model("session-model"),
+    )
+    .await
+    .expect("handoff");
+    assert_eq!(moved.hold, None, "the limited model's wait must be dropped");
+    assert_eq!(
+        moved.completion, None,
+        "the limited model's reset time must not follow the task"
+    );
+
+    assert_eq!(
+        wait_for_settlement(&dispatcher, "model-limited").await,
+        TaskState::Completed
+    );
+    let captured = fs::read_to_string(&capture).expect("captured argv");
+    assert!(
+        captured.contains("MARKER-HELD"),
+        "the instruction held with the wait must still reach the worker: {captured}"
+    );
+}
+
+#[tokio::test]
 async fn a_session_the_provider_rejects_is_forgotten_and_the_task_runs_fresh() {
     let (directory, store, dispatcher) = service();
     let capture = directory.path().join("captured-argv");
