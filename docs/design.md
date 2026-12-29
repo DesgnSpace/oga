@@ -325,6 +325,8 @@ and compact controls grow to `--control-height`, so touch targets stay large.
   diff no longer has, sits above the diff with the lines it quotes.
 - While comments wait to be sent, a bar at the bottom offers to add them to
   the message. With none, there is no bar.
+- Comments that cannot be saved stay on screen, and one error message says so.
+  It goes away by itself once they are saved.
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |

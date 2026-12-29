@@ -2,9 +2,6 @@
 
 import { readStorage, writeStorage } from "./storage";
 
-/** How many tasks keep their records; the least recently touched go first. */
-const MAX_TASKS = 32;
-
 interface TaskRecord<T> {
   files: Record<string, T>;
   touchedAt: number;
@@ -12,27 +9,36 @@ interface TaskRecord<T> {
 
 type StoredRecords<T> = Record<string, TaskRecord<T>>;
 
+export interface TaskFileStoreOptions {
+  /** How many tasks keep their records; the least recently touched go first. Every task does when unset. */
+  maxTasks?: number;
+  /** Hears after each save whether every record would survive a reload. */
+  onSaved?: (kept: boolean) => void;
+}
+
 export interface TaskFileStore<T> {
   /** By file path. The same object comes back until the task's records change. */
   files: (taskId: string) => Record<string, T>;
   save: (taskId: string, files: Record<string, T>) => void;
   subscribe: (listener: () => void) => () => void;
+  /** Empties the store. The next read goes back to storage. */
   clear: () => void;
 }
 
-function bounded<T>(records: StoredRecords<T>): StoredRecords<T> {
+function bounded<T>(records: StoredRecords<T>, maxTasks: number): StoredRecords<T> {
   const entries = Object.entries(records);
-  if (entries.length <= MAX_TASKS) return records;
+  if (entries.length <= maxTasks) return records;
   return Object.fromEntries(
     entries
       .sort(([, left], [, right]) => right.touchedAt - left.touchedAt)
-      .slice(0, MAX_TASKS),
+      .slice(0, maxTasks),
   );
 }
 
 export function createTaskFileStore<T>(
   key: string,
   isFileRecord: (value: unknown) => value is T, // oxlint-disable-line anti-slop/no-unknown-parameters -- localStorage JSON is untrusted input
+  { maxTasks = Infinity, onSaved }: TaskFileStoreOptions = {},
 ): TaskFileStore<T> {
   const none: Record<string, T> = {};
   const listeners = new Set<() => void>();
@@ -58,7 +64,7 @@ export function createTaskFileStore<T>(
       // oxlint-disable-next-line anti-slop/no-runtime-typeof -- persisted JSON must be narrowed at this boundary
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
       const entries = Object.entries(parsed).filter((entry): entry is [string, TaskRecord<T>] => isTaskRecord(entry[1]));
-      return bounded(Object.fromEntries(entries));
+      return bounded(Object.fromEntries(entries), maxTasks);
     } catch {
       return {};
     }
@@ -70,8 +76,10 @@ export function createTaskFileStore<T>(
   }
 
   function commit(next: StoredRecords<T>): void {
-    records = bounded(next);
-    writeStorage(key, JSON.stringify(records));
+    records = bounded(next, maxTasks);
+    const written = writeStorage(key, JSON.stringify(records));
+    const empty = Object.keys(records).length === 0;
+    onSaved?.(written || empty);
     for (const listener of listeners) listener();
   }
 
@@ -87,6 +95,9 @@ export function createTaskFileStore<T>(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    clear: () => commit({}),
+    clear: () => {
+      commit({});
+      records = undefined;
+    },
   };
 }

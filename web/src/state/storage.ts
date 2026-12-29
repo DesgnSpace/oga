@@ -10,11 +10,14 @@ export function readStorage(key: string): string | undefined {
   }
 }
 
-export function writeStorage(key: string, value: string): void {
-  if (typeof window === "undefined") return;
+/** Answers whether the value was kept. */
+export function writeStorage(key: string, value: string): boolean {
+  if (typeof window === "undefined") return false;
   try {
     window.localStorage.setItem(key, value);
+    return true;
   } catch {
-    // Storage can be unavailable (private browsing quotas, disabled cookies).
+    // Storage can be full or unavailable (private browsing, disabled cookies).
+    return false;
   }
 }

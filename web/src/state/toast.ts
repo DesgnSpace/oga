@@ -75,8 +75,9 @@ export class ToastStore {
     this.add("success", title, options);
   }
 
-  error(title: string, options?: ToastOptions): void {
-    this.add("error", title, options);
+  /** Stays until dismissed; the answer is the id to dismiss it by. */
+  error(title: string, options?: ToastOptions): number {
+    return this.add("error", title, options);
   }
 
   info(title: string, options?: ToastOptions): void {
