@@ -331,4 +331,33 @@ describe("the app shell", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/tasks/two"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
+
+  it("goes back past Settings once it is closed", async () => {
+    setTransport(transport);
+    window.history.replaceState(null, "", "/");
+    render(<AppShell />);
+    await openTask("first task", "one");
+
+    fireEvent.keyDown(window, { key: ",", metaKey: true });
+    fireEvent.keyDown(window, { key: "u", metaKey: true, shiftKey: true });
+    await waitFor(() => expect(window.location.pathname).toBe("/usage"));
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/tasks/one"));
+
+    window.history.back();
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+  });
+
+  it.each(["/settings", "/usage"])("leaves no way back into Settings after closing it when the app opened at %s", async (path) => {
+    setTransport(transport);
+    window.history.replaceState(null, "", path);
+    render(<AppShell />);
+    const entries = window.history.length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+
+    await waitFor(() => expect(window.location.pathname).not.toBe(path));
+    expect(window.history.length).toBe(entries);
+    expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

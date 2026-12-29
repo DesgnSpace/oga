@@ -169,7 +169,7 @@ function isOverlayRoute(route: Route): boolean {
 }
 
 function Shell() {
-  const { route, navigate, canGoBack, canGoForward, goBack, goForward } = useRouter();
+  const { route, navigate, closeSettings, canGoBack, canGoForward, goBack, goForward } = useRouter();
   const sidebarController = useMemo(() => new SidebarController(), []);
   const { updateStatus, checkForUpdates, installUpdate } = useAppUpdates();
   const initialTask = useRef(route.kind === "task" ? route.id : undefined).current;
@@ -191,7 +191,6 @@ function Shell() {
     sidebarController.selectTask(route.id);
   }, [route, sidebarController]);
 
-  const closeSettings = useCallback(() => navigate(underlyingRoute), [navigate, underlyingRoute]);
   const openSettings = useCallback((tab: "workers" | "connections") => navigate({ kind: "settings", tab }), [navigate]);
   const openUsage = useCallback(() => navigate({ kind: "settings", tab: "usage" }), [navigate]);
 
@@ -321,7 +320,7 @@ function Shell() {
       </div>
       <Modal
         open={route.kind === "settings"}
-        onClose={closeSettings}
+        onClose={() => closeSettings(underlyingRoute)}
         labelledBy="settings-modal-title"
         className="modal-dialog-settings"
         overlayClassName="modal-overlay-settings"
