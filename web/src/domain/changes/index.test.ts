@@ -279,15 +279,19 @@ describe("collectRunChanges", () => {
 });
 
 describe("RunChangeProjection", () => {
-  it("matches a full rebuild after an append and keeps the file view", () => {
-    const events = [event(1, "tool", edit("src/a.ts", "one", "ONE"))];
+  it("matches a full rebuild after an append and renews only the file that changed", () => {
+    const events = [
+      event(1, "tool", edit("src/a.ts", "one", "ONE")),
+      event(3, "tool", edit("src/b.ts", "one", "ONE")),
+    ];
     const projection = new RunChangeProjection();
     const first = projection.update(events, "/repo");
     events.push(event(2, "tool", edit("src/a.ts", "two", "TWO")));
 
     const incremental = projection.update(events, "/repo");
     expect(incremental).toEqual(collectRunChanges(events, "/repo"));
-    expect(incremental.files[0]).toBe(first.files[0]);
+    expect(incremental.files[0]).not.toBe(first.files[0]);
+    expect(incremental.files[1]).toBe(first.files[1]);
   });
 
   it("rebuilds after an earlier page replaces the event array", () => {

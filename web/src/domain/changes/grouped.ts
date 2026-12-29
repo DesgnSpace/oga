@@ -63,6 +63,8 @@ export class RunChangeByTurnProjection {
   private current: BucketState | undefined;
   private cause: string | undefined;
   private ordinal = 0;
+  /** Set when a file changed since the last result went out. */
+  private changed = false;
   private result: ChangeTurnSet = { turns: [], unmatched: 0 };
 
   update(events: TaskEventView[], cwd: string): ChangeTurnSet {
@@ -75,6 +77,8 @@ export class RunChangeByTurnProjection {
       const source = this.explicitTurns ? events : deriveTurnIds(events);
       for (const event of source) this.consume(event, cwd);
     }
+    if (this.changed) this.result = { ...this.result, turns: [...this.result.turns] };
+    this.changed = false;
 
     this.source = events;
     this.length = events.length;
@@ -127,7 +131,9 @@ export class RunChangeByTurnProjection {
           files: changes.files,
         };
         this.result.turns = [this.current.turn, ...this.result.turns];
+        this.changed = true;
       } else {
+        this.changed ||= this.current.turn.files !== changes.files;
         this.current.turn.files = changes.files;
       }
     }

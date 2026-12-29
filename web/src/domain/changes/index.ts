@@ -463,7 +463,8 @@ export const RUN_CHANGES_LINE_LIMIT = 600;
  * Folds a task's reported edits without rescanning earlier events on append.
  * The event array is stable while the task stream appends; a replay, overlap,
  * earlier page, or cwd change supplies a new array and takes the exact rebuild
- * path instead.
+ * path instead. A changed file gets a new view and the set a new identity, and
+ * every other file keeps the view it had.
  */
 export class RunChangeProjection {
   private source: TaskEventView[] | undefined;
@@ -471,6 +472,8 @@ export class RunChangeProjection {
   private length = 0;
   private result: RunChangeSet = { files: [], unmatched: 0 };
   private files = new Map<string, MutableRunFile>();
+  private touched = new Set<MutableRunFile>();
+  private unmatched = 0;
 
   update(events: TaskEventView[], cwd: string): RunChangeSet {
     const canAppend = this.source === events && this.cwd === cwd && events.length >= this.length;
@@ -479,16 +482,26 @@ export class RunChangeProjection {
     for (let index = canAppend ? this.length : 0; index < events.length; index += 1) {
       this.consume(events[index], cwd);
     }
+    this.publish();
     this.source = events;
     this.cwd = cwd;
     this.length = events.length;
     return this.result;
   }
 
+  private publish(): void {
+    if (this.touched.size === 0 && this.unmatched === this.result.unmatched) return;
+    for (const file of this.touched) file.view = runFileView(file);
+    this.touched.clear();
+    this.result = { files: [...this.files.values()].map((file) => file.view), unmatched: this.unmatched };
+  }
+
   private reset(cwd: string): void {
     this.cwd = cwd;
     this.length = 0;
     this.files = new Map();
+    this.touched.clear();
+    this.unmatched = 0;
     this.result = { files: [], unmatched: 0 };
   }
 
@@ -499,7 +512,7 @@ export class RunChangeProjection {
     const change = fileChangeFromRaw(raw) ?? namedFile(event);
     if (!change) return;
     if (change.path === undefined) {
-      this.result.unmatched += 1;
+      this.unmatched += 1;
       return;
     }
 
@@ -519,10 +532,8 @@ export class RunChangeProjection {
     if (fresh.length === 0 && !firstSightingWithoutLines) return;
 
     const file = existing ?? createMutableRunFile(path);
-    if (existing === undefined) {
-      this.files.set(path, file);
-      this.result.files.push(file.view);
-    }
+    if (existing === undefined) this.files.set(path, file);
+    this.touched.add(file);
     file.edits += 1;
     for (const block of fresh) {
       const key = diffBlockKey(block);
@@ -538,16 +549,11 @@ export class RunChangeProjection {
         file.kept.push(block);
       }
     }
-    file.view.edits = file.edits;
-    file.view.added = file.added;
-    file.view.removed = file.removed;
-    file.view.hiddenLines = file.hiddenLines;
-    file.view.shortened = file.shortened;
-    file.view.change = { path, blocks: file.kept };
   }
 }
 
 interface MutableRunFile {
+  path: string;
   blocksByKey: Map<string, DiffLine[][]>;
   kept: DiffLine[][];
   drawn: number;
@@ -560,26 +566,20 @@ interface MutableRunFile {
 }
 
 function createMutableRunFile(path: string): MutableRunFile {
-  const file: MutableRunFile = {
-    blocksByKey: new Map(),
-    kept: [],
-    drawn: 0,
-    hiddenLines: 0,
-    edits: 0,
-    added: 0,
-    removed: 0,
-    shortened: false,
-    view: {
-      path,
-      change: { path, blocks: [] },
-      edits: 0,
-      added: 0,
-      removed: 0,
-      hiddenLines: 0,
-      shortened: false,
-    },
-  };
-  return file;
+  const counts = { kept: [], hiddenLines: 0, edits: 0, added: 0, removed: 0, shortened: false };
+  return { path, blocksByKey: new Map(), drawn: 0, ...counts, view: runFileView({ path, ...counts }) };
+}
+
+function runFileView({
+  path,
+  kept,
+  edits,
+  added,
+  removed,
+  hiddenLines,
+  shortened,
+}: Pick<MutableRunFile, "path" | "kept" | "edits" | "added" | "removed" | "hiddenLines" | "shortened">): RunFileChanges {
+  return { path, change: { path, blocks: [...kept] }, edits, added, removed, hiddenLines, shortened };
 }
 
 function diffBlockKey(block: DiffLine[]): string {
