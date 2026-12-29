@@ -205,7 +205,7 @@ function TaskDetailSecondary({
         )}
       </span>
       <span className="title-bar-secondary-spacer" />
-      <WaitNotice task={task} onChanged={onChanged} />
+      <WaitNotice key={task.id} task={task} onChanged={onChanged} />
     </div>
   );
 }
@@ -519,6 +519,7 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
       status: <TaskStatusDot state={task.state} label={statusLabel} />,
       menu: (
         <TaskHeaderActions
+          key={task.id}
           task={task}
           events={events}
           thinkingToggle={hasThinking ? { active: showThinking, onToggle: toggleThinking } : undefined}
@@ -597,6 +598,7 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
         )}
         {task && (
           <TaskControls
+            key={task.id}
             task={task}
             events={events}
             subagents={runningAgents}

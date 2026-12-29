@@ -1,6 +1,7 @@
 // The conversation composer routes one input to reply, steer, queue, or resume.
 
 import * as React from "react";
+import { updateReplyDraft, useReplyDraft } from "@/state/reply-drafts";
 import type { Task, TaskScope } from "@/bridge/types";
 import type { ActivitySubagent } from "@/domain/activity";
 import type { TodoProgress } from "@/domain/trace";
@@ -185,8 +186,8 @@ export function ConversationComposer({
   focusRequest,
   onFocusRequestConsumed,
 }: ConversationComposerProps) {
-  const [draft, setDraft] = React.useState("");
-  const [sending, setSending] = React.useState(false);
+  const { text: draft, sending } = useReplyDraft(task.id);
+  const setDraft = (text: string) => updateReplyDraft(task.id, { text });
   // The send choice while a run is active. Send now is the default, and the
   // last choice sticks for this view only.
   const [choice, setChoice] = React.useState<ComposerSendChoice>("now");
@@ -212,12 +213,12 @@ export function ConversationComposer({
   const submit = async (mode: ComposerSendMode) => {
     if (isSendDisabled(routing, draft) || sending) return;
     const text = draft.trim();
-    setSending(true);
+    updateReplyDraft(task.id, { sending: true });
     try {
       const cleared = await onSend({ mode, instruction: text === "" ? undefined : text });
       if (cleared !== false) setDraft("");
     } finally {
-      setSending(false);
+      updateReplyDraft(task.id, { sending: false });
     }
   };
 
