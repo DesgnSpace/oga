@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Press ⌘K to jump to any task. It lists recent tasks first, with those that need you on top, and typing searches titles and requests in every project, archived tasks included. Use the arrow keys and Enter to open one. The search button in the sidebar still narrows the sidebar and Home.
+- Usage now shows how much of each account's limits is used, when each limit resets, and how old the reading is.
+- When a worker's account runs out of usage, the task offers "Hand off to another worker…". Handoff now shows how much of each account is used and suggests a worker with room.
+- A task waiting for usage now names the day it starts again when that isn't today. Hand it off to another worker or model and it starts right away.
+- Home and the sidebar now list every task that needs you, however old it is. On Home, each one shows the question it asked or what stopped it.
+- When a worker asks you to do something first, click "Done, continue" to answer. Anything you already typed stays in the reply box, and the question no longer shows several times on the page.
+- Comment on lines or whole files in a task's changed files, then send all your comments to the worker in one message.
+- Marking a file reviewed now opens the next one you haven't reviewed.
+- Changed files now stay up to date while a task runs. Before, new edits showed only after you closed and opened the panel.
+- A reply you haven't sent now stays with its own task when you switch tasks. Before, it could be sent to the wrong one.
+- ⌘⇧U and View → Usage now always open Usage in the Mac app, even when another Settings tab is showing, and Check for Updates always opens About.
+- Adding a worker now opens its page, and Back no longer reopens Settings after you close it.
 - OpenCode 2 workers now connect directly on every OpenCode 2 release, including 2.5, instead of falling back to the command line after an OpenCode update.
 - Oga behaves more like a Mac app: buttons keep the arrow pointer, focus rings use your accent colour, and the window no longer flashes white when it opens in dark mode.
 - Click a background Oga window and the click works at once, and dragging the top bar moves the window on the first try.
