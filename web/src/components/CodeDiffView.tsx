@@ -1,10 +1,18 @@
 // The diff renderer and its highlighter, loaded only once a diff is shown.
 
 import * as React from "react";
-import { processFile, registerCustomTheme, type FileDiffOptions, type ThemeRegistration } from "@pierre/diffs";
+import {
+  processFile,
+  registerCustomTheme,
+  type DiffLineAnnotation,
+  type FileDiffOptions,
+  type SelectedLineRange,
+  type ThemeRegistration,
+} from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
 import { useDiffView } from "@/state/diff-preferences";
-import type { CodeDiffProps } from "./CodeDiff";
+import type { DiffPosition } from "@/domain/changes/comments";
+import type { CodeDiffProps, DiffComments } from "./CodeDiff";
 
 const THEME_NAME = "oga";
 
@@ -88,11 +96,52 @@ const DIFF_CSS = `
     font-family: var(--font-sans);
     font-size: var(--text-md);
   }
+  [data-utility-button] {
+    border-radius: var(--radius-chip);
+    background-color: var(--color-accent);
+    color: var(--color-surface);
+  }
 `;
 
-export default function CodeDiffView({ patch, numbered = false, wrap = false }: CodeDiffProps) {
+const NO_ANNOTATIONS: DiffLineAnnotation[] = [];
+
+/** The viewer rebuilds the whole diff for a new list, so an equal one keeps its identity. */
+function useAnnotations(positions: DiffPosition[] = NO_ANNOTATIONS): DiffLineAnnotation[] {
+  const key = positions.map(({ side, lineNumber }) => `${side}:${lineNumber}`).join();
+  const held = React.useRef({ key: "", annotations: NO_ANNOTATIONS });
+  if (held.current.key !== key) held.current = { key, annotations: positions };
+  return held.current.annotations;
+}
+
+/** The viewer draws the button itself and gives it no name. */
+function nameCommentButton({ numberElement }: { numberElement: HTMLElement }): void {
+  const button = numberElement.querySelector<HTMLButtonElement>("[data-utility-button]");
+  if (!button) return;
+  button.title = "Comment on this line";
+  button.setAttribute("aria-label", "Comment on this line");
+}
+
+/** The viewer rebuilds the whole diff for a new callback, so this one never changes. */
+function useSelectLines(comments: DiffComments | undefined): (range: SelectedLineRange) => void {
+  const onSelect = React.useRef(comments?.onSelect);
+  React.useLayoutEffect(() => {
+    onSelect.current = comments?.onSelect;
+  });
+  return React.useCallback(({ start, side = "additions", end, endSide = side }: SelectedLineRange) => {
+    onSelect.current?.({
+      start: { side, lineNumber: start },
+      end: { side: endSide, lineNumber: end },
+    });
+  }, []);
+}
+
+export default function CodeDiffView({ patch, numbered = false, wrap = false, comments }: CodeDiffProps) {
   const [view] = useDiffView();
-  const fileDiff = React.useMemo(() => processFile(patch), [patch]);
+  // Without a key the viewer uses the file name, and keeps an edited file's old text on screen.
+  const fileDiff = React.useMemo(() => processFile(patch, { cacheKey: patch }), [patch]);
+  const annotations = useAnnotations(comments?.positions);
+  const selectLines = useSelectLines(comments);
+  const commentable = comments !== undefined;
   const options = React.useMemo(
     (): FileDiffOptions<undefined> => ({
       theme: THEMES,
@@ -106,9 +155,24 @@ export default function CodeDiffView({ patch, numbered = false, wrap = false }: 
       disableFileHeader: true,
       disableLineNumbers: !numbered,
       unsafeCSS: DIFF_CSS,
+      ...(commentable && {
+        enableGutterUtility: true,
+        onGutterUtilityClick: selectLines,
+        onLineEnter: nameCommentButton,
+      }),
     }),
-    [numbered, view, wrap],
+    [commentable, numbered, selectLines, view, wrap],
   );
   if (!fileDiff) return null;
-  return <FileDiff fileDiff={fileDiff} options={options} className="code-diff" />;
+  return (
+    <FileDiff
+      fileDiff={fileDiff}
+      options={options}
+      className="code-diff"
+      lineAnnotations={annotations}
+      renderAnnotation={comments?.renderAt}
+      // Undefined would let the viewer hold the last selection, with the button stuck to it.
+      selectedLines={commentable ? null : undefined}
+    />
+  );
 }

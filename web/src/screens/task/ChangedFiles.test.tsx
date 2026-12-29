@@ -41,6 +41,7 @@ function panel(changes: ChangedFileSet): ChangedFilesPanelProps {
     hasEarlier: false,
     loadingEarlier: false,
     onLoadEarlier: () => {},
+    onCommentsAdded: () => {},
     onClose: () => {},
     onExpand: () => {},
     width: 380,
@@ -170,8 +171,15 @@ describe("reviewing changed files", () => {
     await press("r");
     expect(screen.getByText("1 of 3 reviewed")).toBeTruthy();
     expect(heading("one.ts").getAttribute("aria-expanded")).toBe("false");
+    expect(onScreen()).toBe("web/src/two.ts");
+    expect(heading("two.ts").getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(heading("two.ts"));
 
-    await press("j");
+    await press("k");
+    await press("r");
+    expect(screen.getByText("0 of 3 reviewed")).toBeTruthy();
+    expect(onScreen()).toBe("web/src/one.ts");
+    await press("r");
     expect(onScreen()).toBe("web/src/two.ts");
     await press("n");
     expect(onScreen()).toBe("web/src/three.ts");

@@ -3,13 +3,26 @@
 import * as React from "react";
 import { TaskStatusDot } from "@/components/atoms/TaskStatusDot";
 import type { ActivitySubagent } from "@/domain/activity";
+import { pathBaseName } from "@/domain/changes/ordering";
+import type { ReviewComment } from "@/domain/changes/comments";
 import type { TodoItemStatus, TodoProgress } from "@/domain/trace";
-import { ICON_SIZE, CheckCircleIcon, CircleIcon, CloseIcon, FollowUpIcon } from "@/ui/icons";
+import { ICON_SIZE, CheckCircleIcon, CircleIcon, CloseIcon, CommentIcon, FollowUpIcon } from "@/ui/icons";
+
+export interface AttachedComments {
+  files: { path: string; comments: ReviewComment[] }[];
+  /** Set while the worker's question has to be answered without them. */
+  held: boolean;
+  /** Set while the message carrying them is on its way. */
+  sending: boolean;
+  onRemove: () => void;
+}
 
 export interface ComposerTrayProps {
   queued: string[];
   subagents: ActivitySubagent[];
   todos: TodoProgress | undefined;
+  /** Present while comments wait to go with a message. */
+  comments?: AttachedComments;
   onRemoveQueued: (index: number) => void;
   onSelectSubagent: (nodeId: string) => void;
 }
@@ -17,13 +30,21 @@ export interface ComposerTrayProps {
 const QUEUED_PREVIEW = 3;
 const SUBAGENT_PREVIEW = 3;
 
-export function ComposerTray({ queued, subagents, todos, onRemoveQueued, onSelectSubagent }: ComposerTrayProps) {
-  const empty = queued.length === 0 && subagents.length === 0 && todos === undefined;
+export function ComposerTray({
+  queued,
+  subagents,
+  todos,
+  comments,
+  onRemoveQueued,
+  onSelectSubagent,
+}: ComposerTrayProps) {
+  const empty = queued.length === 0 && subagents.length === 0 && todos === undefined && comments === undefined;
   return (
     <div className="composer-tray" data-empty={empty || undefined}>
       {todos !== undefined && <TodosSection todos={todos} />}
       {subagents.length > 0 && <SubagentsSection subagents={subagents} onSelectSubagent={onSelectSubagent} />}
       {queued.length > 0 && <QueuedSection queued={queued} onRemoveQueued={onRemoveQueued} />}
+      {comments !== undefined && <CommentsSection {...comments} />}
     </div>
   );
 }
@@ -148,6 +169,33 @@ function QueuedSection({ queued, onRemoveQueued }: Pick<ComposerTrayProps, "queu
           </li>
         ))}
       </ul>
+    </ComposerTraySection>
+  );
+}
+
+function CommentsSection({ files, held, sending, onRemove }: AttachedComments) {
+  const count = files.reduce((sum, file) => sum + file.comments.length, 0);
+  const names = files.map((file) => pathBaseName(file.path)).join(", ");
+  return (
+    <ComposerTraySection label="Comments" count={count}>
+      <div className="composer-tray-item">
+        <span className="composer-tray-item-icon" aria-hidden="true">
+          <CommentIcon size={ICON_SIZE.small} />
+        </span>
+        <span className="composer-tray-item-text" title={files.map((file) => file.path).join("\n")}>
+          {held ? `On ${names}. Sent with your next message after you answer.` : `On ${names}`}
+        </span>
+        <button
+          className="icon-button composer-tray-remove"
+          type="button"
+          aria-label="Remove comments from message"
+          title="Remove from message"
+          disabled={sending}
+          onClick={onRemove}
+        >
+          <CloseIcon size={ICON_SIZE.small} />
+        </button>
+      </div>
     </ComposerTraySection>
   );
 }

@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { updateReplyDraft, useReplyDraft } from "@/state/reply-drafts";
+import { clearSentComments, detachComments, useReviewComments } from "@/state/review-comments";
+import { commentsMessage } from "@/domain/changes/comments";
 import type { Task, TaskScope } from "@/bridge/types";
 import type { ActivitySubagent } from "@/domain/activity";
 import type { TodoProgress } from "@/domain/trace";
@@ -91,7 +93,7 @@ function isMac(): boolean {
   return /Mac/.test(platform);
 }
 
-function submitShortcut(): string {
+export function submitShortcut(): string {
   return isMac() ? "⌘↵" : "Ctrl+↵";
 }
 
@@ -127,8 +129,8 @@ function choiceHelp(choice: ComposerSendChoice): string {
     : "Goes when this run finishes";
 }
 
-export function isSendDisabled(routing: ConversationInputRouting, draft: string): boolean {
-  const empty = draft.trim() === "";
+export function isSendDisabled(routing: ConversationInputRouting, message: string): boolean {
+  const empty = message.trim() === "";
   switch (routing.type) {
     case "steer":
     case "steer-and-queue":
@@ -164,6 +166,8 @@ export interface ConversationComposerProps {
   onSend: ComposerSend;
   onRemoveQueued: (index: number) => void;
   onSelectSubagent: (nodeId: string) => void;
+  /** Set while the worker waits for a yes or no, which comments would muddle. */
+  holdComments?: boolean;
   task: Task;
   focusRequest?: { taskId: string; nonce: number };
   onFocusRequestConsumed: (nonce: number) => void;
@@ -182,18 +186,29 @@ export function ConversationComposer({
   onSend,
   onRemoveQueued,
   onSelectSubagent,
+  holdComments = false,
   task,
   focusRequest,
   onFocusRequestConsumed,
 }: ConversationComposerProps) {
   const { text: draft, sending } = useReplyDraft(task.id);
   const setDraft = (text: string) => updateReplyDraft(task.id, { text });
+  const comments = useReviewComments(task.id);
+  const attached = React.useMemo(
+    () =>
+      Object.entries(comments)
+        .map(([path, onFile]) => ({ path, comments: onFile.filter((comment) => comment.attached) }))
+        .filter((file) => file.comments.length > 0),
+    [comments],
+  );
+  const sentAlong = holdComments ? [] : attached;
+  const message = [draft.trim(), commentsMessage(sentAlong)].filter((part) => part !== "").join("\n\n");
   // The send choice while a run is active. Send now is the default, and the
   // last choice sticks for this view only.
   const [choice, setChoice] = React.useState<ComposerSendChoice>("now");
   const dualSend = routing.type === "steer-and-queue";
   const mode = dualSend ? modeForChoice(choice) : "primary";
-  const disabled = isSendDisabled(routing, draft) || sending;
+  const disabled = isSendDisabled(routing, message) || sending;
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const label = dualSend ? choiceLabel(choice) : actionLabel(routing);
   const shortcut = submitShortcut();
@@ -211,12 +226,15 @@ export function ConversationComposer({
   }, [focusRequest, onFocusRequestConsumed, task.id]);
 
   const submit = async (mode: ComposerSendMode) => {
-    if (isSendDisabled(routing, draft) || sending) return;
-    const text = draft.trim();
+    if (disabled) return;
     updateReplyDraft(task.id, { sending: true });
     try {
-      const cleared = await onSend({ mode, instruction: text === "" ? undefined : text });
-      if (cleared !== false) setDraft("");
+      const cleared = await onSend({ mode, instruction: message === "" ? undefined : message });
+      if (cleared === false) return;
+      setDraft("");
+      if (sentAlong.length > 0) {
+        clearSentComments(task.id, new Set(sentAlong.flatMap((file) => file.comments)));
+      }
     } finally {
       updateReplyDraft(task.id, { sending: false });
     }
@@ -244,7 +262,18 @@ export function ConversationComposer({
   return (
     <section className="conversation-composer" aria-label="Task conversation">
       <div className="composer-stack">
-        <ComposerTray queued={queued} subagents={subagents} todos={todos} onRemoveQueued={onRemoveQueued} onSelectSubagent={onSelectSubagent} />
+        <ComposerTray
+          queued={queued}
+          subagents={subagents}
+          todos={todos}
+          comments={
+            attached.length > 0
+              ? { files: attached, held: holdComments, sending, onRemove: () => detachComments(task.id) }
+              : undefined
+          }
+          onRemoveQueued={onRemoveQueued}
+          onSelectSubagent={onSelectSubagent}
+        />
         <form
           className="composer-card"
           onSubmit={(event) => {
@@ -280,7 +309,7 @@ export function ConversationComposer({
             aria-label={prompt}
           />
           <button
-            className={`composer-send${draft.trim() !== "" ? " composer-send-active" : ""}`}
+            className={`composer-send${message !== "" ? " composer-send-active" : ""}`}
             type="submit"
             disabled={disabled}
             aria-label={sending ? "Sending…" : `${label} — ${shortcut}`}
@@ -330,7 +359,7 @@ export function ConversationComposer({
       </div>
       <p className="composer-note">
         {notice ??
-          (routingsEqual(routing, { type: "resume", textRequired: false }) &&
+          (message === "" && routingsEqual(routing, { type: "resume", textRequired: false }) &&
             "Leave the message empty to continue the run.")}
       </p>
     </section>

@@ -17,9 +17,9 @@ import {
 } from "@/domain/changes/ordering";
 import { buildFileTree, type TreeNode } from "@/domain/changes/tree";
 import { absoluteTime, relativeTime } from "@/ui/time";
-import { ICON_SIZE, CheckCircleIcon, CheckIcon, ChevronIcon, CircleIcon, CloseIcon, CollapseIcon, DisclosureIcon, ExpandIcon, KeyboardIcon, ListIcon, MoreIcon, OpenExternalIcon, RefreshIcon } from "@/ui/icons";
+import { ICON_SIZE, CheckCircleIcon, CheckIcon, ChevronIcon, CircleIcon, CloseIcon, CollapseIcon, CommentIcon, DisclosureIcon, ExpandIcon, KeyboardIcon, ListIcon, MoreIcon, OpenExternalIcon, RefreshIcon } from "@/ui/icons";
 import { EmptyState, LoadingState } from "@/components/atoms/ListState";
-import { CodeDiff } from "@/components/CodeDiff";
+import { CodeDiff, type DiffComments } from "@/components/CodeDiff";
 import { CopyButton } from "@/components/atoms/CopyButton";
 import { Modal } from "@/components/primitives/Modal";
 import { MenuPanel, type MenuAction } from "@/components/menu/Menu";
@@ -31,8 +31,11 @@ import {
 } from "@/state/changed-files-preferences";
 import { useReviewedFiles, type ReviewedFiles } from "@/state/reviewed-files";
 import { toast } from "@/state/toast";
-import { REVIEW_SHORTCUTS, useReviewKeys } from "./reviewKeys";
-import { patchFromBlocks } from "@/lib/unified-patch";
+import { nextUnreviewed, REVIEW_SHORTCUTS, useReviewKeys } from "./reviewKeys";
+import { commentCount, CommentStack, UnlistedComments } from "./ReviewComments";
+import { useFileComments, type FileComments, type ListedFile } from "./useFileComments";
+import type { DiffPosition, PlacedComment } from "@/domain/changes/comments";
+import { filePatch } from "@/lib/unified-patch";
 
 /** Arrow-key resize increment, in pixels. */
 const RESIZE_KEYBOARD_STEP = 16;
@@ -162,12 +165,38 @@ function useDismissOutside(
   }, [open, close, ref]);
 }
 
+/** The viewer gives each line one slot, so a line's comments share an entry. */
+function diffComments(placed: PlacedComment[], listed: ListedFile, comments: FileComments): DiffComments {
+  const byLine = new Map<string, PlacedComment[]>();
+  const positions: DiffPosition[] = [];
+  const lineKey = ({ side, lineNumber }: DiffPosition) => `${side}:${lineNumber}`;
+  for (const entry of placed) {
+    if (entry.position === undefined) continue;
+    const known = byLine.get(lineKey(entry.position));
+    if (known !== undefined) {
+      known.push(entry);
+      continue;
+    }
+    byLine.set(lineKey(entry.position), [entry]);
+    positions.push(entry.position);
+  }
+  return {
+    positions,
+    renderAt: (position) => (
+      <CommentStack placed={byLine.get(lineKey(position)) ?? []} actions={comments.actions} />
+    ),
+    onSelect: (range) => comments.commentOnLines(listed, range),
+  };
+}
+
 function canOpenInEditor(file: ChangedFileView): boolean {
   return file.status !== "deleted" && hasDesktopBridge();
 }
 
 function ChangedFileRow({
   file,
+  turn,
+  comments,
   expanded,
   onToggle,
   onToggleReviewed,
@@ -177,8 +206,8 @@ function ChangedFileRow({
   active,
   registerRow,
   registerHeading,
-}: {
-  file: ChangedFileView;
+}: ListedFile & {
+  comments: FileComments;
   expanded: boolean;
   onToggle: () => void;
   onToggleReviewed: () => void;
@@ -190,10 +219,10 @@ function ChangedFileRow({
   registerRow: (path: string, element: HTMLElement | null) => void;
   registerHeading: (path: string, element: HTMLElement | null) => void;
 }) {
-  const patch = React.useMemo(
-    () => file.patch ?? patchFromBlocks(file.path, file.change.blocks),
-    [file.patch, file.path, file.change.blocks],
-  );
+  const patch = filePatch(file);
+  const listed = { file, turn };
+  const placed = comments.placedIn(listed);
+  const aboveDiff = placed.filter(({ position }) => position === undefined);
   const status = file.status === undefined || file.status === "modified" ? undefined : STATUS_LABELS[file.status];
   const isReviewed = reviewed.isReviewed(file);
   const openable = canOpenInEditor(file);
@@ -224,6 +253,13 @@ function ChangedFileRow({
             <span className="diff-stat-added">{`+${file.added}`}</span>{" "}
             <span className="diff-stat-removed">{`-${file.removed}`}</span>
           </span>
+          {placed.length > 0 && (
+            <span className="changed-file-comments" title={commentCount(placed.length)}>
+              <CommentIcon size={ICON_SIZE.mark} />
+              <span aria-hidden="true">{placed.length}</span>
+              <span className="visually-hidden">{commentCount(placed.length)}</span>
+            </span>
+          )}
         </button>
         <div className="changed-file-actions">
           <CopyButton text={file.path} label={`path to ${file.path}`} />
@@ -238,6 +274,15 @@ function ChangedFileRow({
               <OpenExternalIcon />
             </button>
           )}
+          <button
+            className="icon-button"
+            type="button"
+            aria-label={`Comment on ${file.path}`}
+            title="Comment on this file"
+            onClick={() => comments.commentOnFile(listed)}
+          >
+            <CommentIcon />
+          </button>
           {reviewable && (
             <button
               className="icon-button changed-file-reviewed"
@@ -254,7 +299,15 @@ function ChangedFileRow({
       </div>
       {expanded && (
         <div className="changed-file-diff">
-          {patch !== undefined && <CodeDiff patch={patch} numbered={file.patch !== undefined} wrap />}
+          {aboveDiff.length > 0 && <CommentStack placed={aboveDiff} actions={comments.actions} />}
+          {patch !== undefined && (
+            <CodeDiff
+              patch={patch}
+              numbered={file.patch !== undefined}
+              wrap
+              comments={diffComments(placed, listed, comments)}
+            />
+          )}
           {file.tooLarge ? (
             <p className="changed-file-note">
               This file's diff is too big to show here.{" "}
@@ -282,6 +335,7 @@ function ChangedFileRow({
 }
 
 interface FileRowProps {
+  comments: FileComments;
   expandedPaths: Set<string>;
   onToggleFile: (path: string) => void;
   reviewed: ReviewedFiles;
@@ -292,12 +346,14 @@ interface FileRowProps {
   registerHeading: (path: string, element: HTMLElement | null) => void;
 }
 
-function ChangedFileList({ files, expandedPaths, onToggleFile, reviewed, onToggleReviewed, onOpenInEditor, reviewable, activePath, registerRow, registerHeading }: FileRowProps & { files: ChangedFileView[]; reviewable: boolean }) {
+function ChangedFileList({ files, turn, comments, expandedPaths, onToggleFile, reviewed, onToggleReviewed, onOpenInEditor, reviewable, activePath, registerRow, registerHeading }: FileRowProps & { files: ChangedFileView[]; turn?: string; reviewable: boolean }) {
   return (
     <div className="changed-files-list">
       {files.map((file) => (
         <ChangedFileRow
           file={file}
+          turn={turn}
+          comments={comments}
           key={file.path}
           expanded={expandedPaths.has(file.path)}
           onToggle={() => onToggleFile(file.path)}
@@ -343,10 +399,11 @@ function ChangeTurnGroup({
       </button>
       {expanded && (
         <>
-          <ChangedFileList files={entry.files} reviewable {...fileRowProps} />
+          <ChangedFileList files={entry.files} turn={turnKey(turn)} reviewable {...fileRowProps} />
           {entry.generated.length > 0 && (
             <GeneratedGroup
               files={entry.generated}
+              turn={turnKey(turn)}
               open={generatedOpen}
               onToggle={onToggleGenerated}
               {...fileRowProps}
@@ -363,10 +420,11 @@ function ChangeTurnGroup({
  */
 function GeneratedGroup({
   files,
+  turn,
   open,
   onToggle,
   ...fileRowProps
-}: FileRowProps & { files: ChangedFileView[]; open: boolean; onToggle: () => void }) {
+}: FileRowProps & { files: ChangedFileView[]; turn?: string; open: boolean; onToggle: () => void }) {
   return (
     <section className="changed-files-generated">
       <button
@@ -382,7 +440,7 @@ function GeneratedGroup({
         <span className="changed-files-generated-label">{GENERATED_GROUP_NAME}</span>
         <span className="changed-files-generated-meta">{fileCount(files.length)}</span>
       </button>
-      {open && <ChangedFileList files={files} reviewable={false} {...fileRowProps} />}
+      {open && <ChangedFileList files={files} turn={turn} reviewable={false} {...fileRowProps} />}
     </section>
   );
 }
@@ -644,6 +702,8 @@ export interface ChangedFilesProps {
   hasEarlier: boolean;
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
+  /** The comments are in the reply box, so the reader goes there. */
+  onCommentsAdded: () => void;
 }
 
 type ChangedFilesLayout = "docked" | "full";
@@ -677,6 +737,7 @@ function ChangedFilesView({
   hasEarlier,
   loadingEarlier,
   onLoadEarlier,
+  onCommentsAdded,
   onClose,
   onExpand,
 }: ChangedFilesViewProps) {
@@ -806,18 +867,6 @@ function ChangedFilesView({
     return keys;
   }, [listed.generated, listedTurns]);
 
-  // Marking a file retires it: the diff closes, so the next one is the only one
-  // left open. The file keeps the panel's place, so the next key moves off the
-  // file just read rather than back onto it.
-  const toggleReviewed = React.useCallback((file: ChangedFileView) => {
-    // A generated file is outside the review, so there is no mark to set on it.
-    if (generatedKeys.has(file.path)) return;
-    if (!reviewed.isReviewed(file)) {
-      setExpandedPaths((prev) => without(prev, file.path));
-    }
-    reviewed.toggle(file);
-  }, [reviewed, generatedKeys]);
-
   // The editor opens outside Oga and says nothing back, so a hand-off that
   // does not fail needs no confirmation here.
   const openInEditor = React.useCallback((file: ChangedFileView) => {
@@ -900,6 +949,43 @@ function ChangedFilesView({
     [generatedKeys, reviewed],
   );
 
+  const toggleReviewed = React.useCallback((file: ChangedFileView) => {
+    // A generated file is outside the review, so there is no mark to set on it.
+    if (generatedKeys.has(file.path)) return;
+    const marking = !reviewed.isReviewed(file);
+    reviewed.toggle(file);
+    if (!marking) return;
+    setExpandedPaths((prev) => without(prev, file.path));
+    const next = nextUnreviewed(order, file.path, (other) => other.path === file.path || countsAsReviewed(other));
+    if (next) goTo(next.path);
+  }, [reviewed, generatedKeys, order, countsAsReviewed, goTo]);
+
+  const listedFiles = React.useMemo((): ListedFile[] => {
+    if (!listedTurns) return order.map((file) => ({ file }));
+    return listedTurns.flatMap((entry) =>
+      [...entry.files, ...entry.generated].map((file) => ({ file, turn: turnKey(entry.turn) })),
+    );
+  }, [order, listedTurns]);
+
+  const comments = useFileComments({
+    taskId,
+    comparison: source === "branch" ? `branch:${base}` : source,
+    listed: listedFiles,
+    onOpen: (path) => {
+      revealFile(path);
+      setActivePath(path);
+      // A file still on its way into view would take the focus from the box.
+      setScrollRequest(undefined);
+    },
+    // The review keys only answer while the focus is inside the panel.
+    onClosed: (path) => headingElementsRef.current.get(path)?.focus({ preventScroll: true }),
+  });
+
+  const commentOn = (file: ChangedFileView) => {
+    const listing = listedFiles.find((entry) => entry.file.path === file.path);
+    if (listing) comments.commentOnFile(listing);
+  };
+
   useReviewKeys({
     root: viewRoot,
     files: order,
@@ -908,6 +994,7 @@ function ChangedFilesView({
     goTo,
     toggleOpen: toggleFile,
     toggleReviewed,
+    commentOn,
   });
 
   const handleDiffsScroll = (event: React.UIEvent<HTMLDivElement>) => {
@@ -946,6 +1033,7 @@ function ChangedFilesView({
   const noneOpen = toReview.every((file) => !expandedPaths.has(file.path));
 
   const fileRowProps: FileRowProps = {
+    comments,
     expandedPaths,
     onToggleFile: toggleFile,
     reviewed,
@@ -1018,6 +1106,10 @@ function ChangedFilesView({
       : [],
   ];
 
+  const unlistedComments = comments.unlisted.length > 0 && (
+    <UnlistedComments files={comments.unlisted} actions={comments.actions} />
+  );
+
   const diffs = (
     <div
       className="changed-files-diffs"
@@ -1026,6 +1118,7 @@ function ChangedFilesView({
       onTouchMove={endScrollHold}
     >
       {summary}
+      {unlistedComments}
       {listedTurns ? (
         <div className="changed-files-turns">
           {listedTurns.map((entry) => (
@@ -1123,11 +1216,14 @@ function ChangedFilesView({
             <small>{error}</small>
           </div>
         ) : empty ? (
-          <EmptyState
-            title="No files changed yet"
-            hint={live && source === "run" ? "Changes appear here as the run continues." : "Changes appear here when this run edits files."}
-            className="changed-files-message"
-          />
+          <>
+            <EmptyState
+              title="No files changed yet"
+              hint={live && source === "run" ? "Changes appear here as the run continues." : "Changes appear here when this run edits files."}
+              className="changed-files-message"
+            />
+            {unlistedComments}
+          </>
         ) : (
           // One wrapper in both layouts keeps the diffs mounted, with their
           // scroll position, when the panel switches between them.
@@ -1155,6 +1251,20 @@ function ChangedFilesView({
           </div>
         )}
       </div>
+      {comments.waiting > 0 && (
+        <footer className="changed-files-comments-bar">
+          <button
+            className="task-action task-action-primary"
+            type="button"
+            onClick={() => {
+              comments.attachAll();
+              onCommentsAdded();
+            }}
+          >
+            {`Add ${commentCount(comments.waiting)} to message`}
+          </button>
+        </footer>
+      )}
     </div>
   );
 }
