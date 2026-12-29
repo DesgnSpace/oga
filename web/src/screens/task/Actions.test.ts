@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   archiveBranchSuccess,
   archiveSuccess,
-  awaitsPermission,
   canCancel,
   canComplete,
   canHandoff,
@@ -10,6 +9,7 @@ import {
   canResume,
   explainBlocked,
 } from "./Actions";
+import { openRequest } from "./transcriptModel";
 import type { ArchiveTaskResponse, Task, TaskCompletion, TaskScope } from "@/bridge/types";
 
 function scope(read: string[], write: string[]): TaskScope {
@@ -74,18 +74,18 @@ describe("canHandoff", () => {
   });
 });
 
-describe("awaitsPermission", () => {
-  const events = (...types: string[]) => types.map((type) => ({ type }));
+describe("openRequest", () => {
+  const events = (...types: string[]) => types.map((type, id) => ({ id, type }));
 
   test("offers allow and refuse only while the worker waits on the step it asked about", () => {
-    expect(awaitsPermission({ state: "needs_input" }, events("agent.tool_call", "permission_asked"))).toBe(true);
-    expect(awaitsPermission({ state: "running" }, events("permission_asked", "permission_replied"))).toBe(false);
+    expect(openRequest({ state: "needs_input" }, events("agent.tool_call", "permission_asked"))?.kind).toBe("permission");
+    expect(openRequest({ state: "running" }, events("permission_asked", "permission_replied"))).toBeUndefined();
   });
 
   test("a question from a run that has since stopped is answered with words, not buttons", () => {
-    expect(awaitsPermission({ state: "needs_input" }, events("permission_asked", "permission_replied", "needs_input"))).toBe(false);
-    expect(awaitsPermission({ state: "needs_input" }, events("permission_asked", "run_interrupted"))).toBe(false);
-    expect(awaitsPermission({ state: "needs_input" }, events("needs_input"))).toBe(false);
+    expect(openRequest({ state: "needs_input" }, events("permission_asked", "permission_replied", "needs_input"))?.kind).toBe("question");
+    expect(openRequest({ state: "needs_input" }, events("permission_asked", "run_interrupted"))?.kind).toBe("question");
+    expect(openRequest({ state: "needs_input" }, events("needs_input"))?.kind).toBe("question");
   });
 });
 

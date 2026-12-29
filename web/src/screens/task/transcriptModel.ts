@@ -62,6 +62,44 @@ export function activityIsSettled(state: TaskState): boolean {
 /** No worker holds the task yet: its earlier activity is past, not in progress. */
 const WAITING_STATES: TaskState[] = ["queued", "pending"];
 
+/** What a waiting task last asked: a step to allow or refuse, or a question to answer in words. */
+export interface OpenRequest {
+  kind: "permission" | "question";
+  eventId: number;
+}
+
+/** `undefined` until the activity that says which kind of request is open has loaded. */
+export function openRequest(
+  task: Pick<Task, "state">,
+  events: Pick<TaskEventView, "id" | "type">[],
+): OpenRequest | undefined {
+  if (task.state !== "needs_input") return undefined;
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const { id, type } = events[index];
+    if (type === "permission_asked") return { kind: "permission", eventId: id };
+    if (type === "needs_input" || type === "run_interrupted") return { kind: "question", eventId: id };
+    if (type === "permission_replied") return undefined;
+  }
+  return undefined;
+}
+
+/** The question or message from the owner that opened the run the task is on. */
+function latestExchange(items: TranscriptItem[]): Extract<TranscriptItem, { type: "bubble" | "question" }> | undefined {
+  for (let at = items.length - 1; at >= 0; at -= 1) {
+    const item = items[at];
+    if (item?.type === "bubble" || item?.type === "question") return item;
+  }
+  return undefined;
+}
+
+/** Leaves out the question the reply box already shows while it waits for an answer. */
+export function withoutOpenQuestion(items: TranscriptItem[], task: Task): TranscriptItem[] {
+  if (task.state !== "needs_input") return items;
+  const open = latestExchange(items);
+  if (open?.type !== "question" || open.block.text !== task.question) return items;
+  return items.filter((item) => item !== open);
+}
+
 /**
  * Builds the transcript from the task row and its full activity stream.
  *
@@ -85,11 +123,14 @@ export function buildTranscript(task: Task, events: TaskEventView[], cache = new
   (task.attempts ?? []).forEach((attempt, index) => {
     const [ownEvents, rest] = splitAtAttemptEnd(remaining, attempt.endedAt);
     remaining = rest;
-    const segment = walkRun(ownEvents, items, task, cache);
+    const report = { id: attemptResponseId(index), text: attempt.output };
+    const segment = walkRun(ownEvents, items, task, cache, report);
+    // The report of a run that ended on a question already sits above it.
+    if (segment.length === 0 && !attempt.error && items[items.length - 1]?.type === "question") return;
     flushRun(segment, items, task, cache, attemptResolver(attempt, index));
   });
 
-  const segment = walkRun(remaining, items, task, cache);
+  const segment = walkRun(remaining, items, task, cache, { id: REQUEST_ID, text: task.output });
   flushFinal(segment, items, task, cache);
   cache.settle();
   return items;
@@ -232,12 +273,19 @@ function hasMarkedTurn(items: TranscriptItem[]): boolean {
   });
 }
 
+/** What a run left on its task row, for when its closing message is not among the loaded events. */
+interface StoredReport {
+  id: number;
+  text: string;
+}
+
 /** Walks one run's events, peeling off bubbles and questions as they occur, and returns what's left to flush. */
 function walkRun(
   events: TaskEventView[],
   items: TranscriptItem[],
   task: Task,
   cache: WorkSegmentCache,
+  report: StoredReport,
 ): TaskEventView[] {
   let segment: TaskEventView[] = [];
   for (const event of events) {
@@ -256,7 +304,8 @@ function walkRun(
         },
       });
     } else if (event.title === "Worker needs input") {
-      flushRun(segment, items, task, cache);
+      const question = event.detail ?? "";
+      flushRun(segment, items, task, cache, (run) => reportWithoutQuestion(question, run, report));
       segment = [];
       items.push({
         type: "question",
@@ -286,6 +335,38 @@ function bubbleFallback(kind: BubbleKind): string {
   if (kind === "resume") return "Sent a follow-up.";
   if (kind === "reply") return "Answered.";
   return "Sent an instruction.";
+}
+
+/** The worker's closing message without the question, which the transcript shows on its own. */
+function reportWithoutQuestion(question: string, segment: TaskEventView[], stored: StoredReport): ResponseBlock | undefined {
+  const { id, text } = messageResponse(segment) ?? stored;
+  const report = withoutQuestion(text ?? "", question);
+  return report === "" ? undefined : { id, text: report, error: false };
+}
+
+const QUESTION_MARKER = /^(?:OGA_)?NEEDS_INPUT\s*:/i;
+const LINE_DECORATION = /^[\s#>*\-_~`"'()[\]{}]+|[\s#>*\-_~`"'()[\]{}]+$/g;
+
+/** A line's words alone: the broker trims the same marks when it reads a question out of a report. */
+function lineWords(line: string): string {
+  return line.replace(LINE_DECORATION, "").replace(QUESTION_MARKER, "").replace(LINE_DECORATION, "");
+}
+
+/** Drops the lines of `report` that ask `question`, choices included. */
+function withoutQuestion(report: string, question: string): string {
+  const asked = question.split("\n").map(lineWords).filter((line) => line !== "");
+  if (asked.length === 0) return report.trim();
+  const lines = report.split("\n");
+  const worded = lines.flatMap((line, index) => {
+    const words = lineWords(line);
+    return words === "" ? [] : [{ index, words }];
+  });
+  const dropped = new Set<number>();
+  for (let start = 0; start + asked.length <= worded.length; start += 1) {
+    const match = worded.slice(start, start + asked.length);
+    if (match.every((line, offset) => line.words === asked[offset])) match.forEach((line) => dropped.add(line.index));
+  }
+  return lines.filter((_, index) => !dropped.has(index)).join("\n").trim();
 }
 
 /** Reads a past attempt's reply off the attempt row itself, since that is the one place its curated answer lives. */
@@ -340,14 +421,32 @@ function flushFinal(
   cache: WorkSegmentCache,
 ): void {
   const live = !activityIsSettled(task.state) && !WAITING_STATES.includes(task.state);
-  if (segment.length > 0) {
-    pushWork(segment, items, live, true, undefined, task, cache);
+  const request = openRequest(task, segment);
+  // The reply box shows the step a worker waits on, so its row stays out until it is answered.
+  const work = request?.kind === "permission" ? segment.filter((event) => event.id !== request.eventId) : segment;
+  if (work.length > 0) {
+    pushWork(work, items, live, true, undefined, task, cache);
   }
-  // A task left on `needs_input` already ended the loop on a Question — the
-  // segment past it is always empty, and nothing here should follow it.
-  if (task.state === "needs_input") return;
+  if (task.state === "needs_input") {
+    flushOpenRequest(work, items, task, request);
+    return;
+  }
   const response = finalResponse(task, segment, live);
   if (response) items.push({ type: "response", block: { ...response, marker: hasMarkedTurn(items) ? "response" : undefined } });
+}
+
+/** Keeps what the worker said before it asked on screen, when nothing above shows it yet. */
+function flushOpenRequest(
+  segment: TaskEventView[],
+  items: TranscriptItem[],
+  task: Task,
+  request: OpenRequest | undefined,
+): void {
+  if (latestExchange(items)?.type === "question") return;
+  const stored = { id: REQUEST_ID, text: request?.kind === "permission" ? "" : task.output };
+  const report = reportWithoutQuestion(task.question ?? "", segment, stored);
+  if (report === undefined || currentRunEvents(items).some((event) => event.id === report.id)) return;
+  items.push({ type: "response", block: { ...report, marker: hasMarkedTurn(items) ? "response" : undefined } });
 }
 
 function pushWork(
