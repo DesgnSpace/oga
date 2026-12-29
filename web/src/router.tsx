@@ -127,11 +127,12 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
 
   const navigate = useCallback((next: Route) => {
     const current = routeRef.current;
-    if (routePath(current) === routePath(next) && current.kind === next.kind) return;
+    // Settings changes tabs on its own, so asking for a tab again still has to show it.
     if (current.kind === "settings") {
       replace(next);
       return;
     }
+    if (routePath(current) === routePath(next) && current.kind === next.kind) return;
     const index = indexRef.current + 1;
     indexRef.current = index;
     maxIndexRef.current = index;
