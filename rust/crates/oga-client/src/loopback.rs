@@ -1476,11 +1476,6 @@ mod tests {
                 json!({ "consumerId": "consumer", "channel": "app", "cursor": 0,
                     "updatedAt": "2026-01-01T00:00:00.000Z", "deliveries": [] }),
             ),
-            ("POST", path) if path.ends_with("/seen") => json_response(
-                StatusCode::OK,
-                json!({ "consumerId": "consumer", "eventId": 1, "channel": "app",
-                    "status": "seen", "attempts": 1 }),
-            ),
             ("POST", "/api/routing/preview") => json_response(
                 StatusCode::OK,
                 json!({ "profileId": "profile", "model": "model", "difficulty": "standard",
