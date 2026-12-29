@@ -245,8 +245,8 @@ export function removeFollowUpTitles(task: TaskToastSource): TaskToastTitles {
 
 export function handoffTitles(task: TaskToastSource): TaskToastTitles {
   return taskToastTitles(task,
-    (name) => ({ pending: `Moving ${name}`, success: `${name} moved`, failure: `move ${name}` }),
-    { pending: "Moving task", success: "Task moved", failure: "move this task" });
+    (name) => ({ pending: `Handing off ${name}`, success: `${name} handed off`, failure: `hand off ${name}` }),
+    { pending: "Handing off task", success: "Task handed off", failure: "hand off this task" });
 }
 
 export interface BlockedExplanation {
@@ -433,7 +433,7 @@ interface HeaderMenuPlacement {
 
 /**
  * The menu beside the task title: the task's details, the transcript's
- * thinking toggle, and the task's own actions (move, stop, archive, complete).
+ * thinking toggle, and the task's own actions (handoff, stop, archive, complete).
  */
 export function TaskHeaderActions({
   task,
@@ -583,7 +583,7 @@ export function TaskHeaderActions({
       ? [
           {
             key: "handoff",
-            label: "Move to another worker…",
+            label: "Handoff",
             disabled: busy,
             onSelect: () => {
               setMenuOpen(false);
@@ -931,7 +931,7 @@ function HandoffDialog({
   return (
     <Modal open={open} onClose={onClose} labelledBy="handoff-dialog-title" className="modal-dialog-handoff">
       <form className="handoff-form" onSubmit={submit}>
-        <h2 id="handoff-dialog-title">Move this task</h2>
+        <h2 id="handoff-dialog-title">Hand off this task</h2>
         <p className="handoff-description">Keep this task&apos;s history while changing its worker, model, or effort.</p>
         {loading ? <p role="status">Loading workers…</p> : null}
         {!loading && noWorker ? (
@@ -977,7 +977,7 @@ function HandoffDialog({
         <div className="handoff-actions">
           <button className="settings-button" type="button" onClick={onClose} disabled={busy}>Cancel</button>
           <button className="settings-button settings-button-primary" type="submit" disabled={!canSubmit}>
-            {busy ? "Moving…" : "Move task"}
+            {busy ? "Handing off…" : "Hand off"}
           </button>
         </div>
       </form>
@@ -985,12 +985,12 @@ function HandoffDialog({
   );
 }
 
-function MoveToWorkerButton({ task, disabled, onChanged }: { task: Task; disabled: boolean; onChanged: () => void }) {
+function HandoffButton({ task, disabled, onChanged }: { task: Task; disabled: boolean; onChanged: () => void }) {
   const [open, setOpen] = React.useState(false);
   return (
     <>
       <button className="task-action task-action-primary" type="button" disabled={disabled} onClick={() => setOpen(true)}>
-        Move to another worker…
+        Hand off to another worker…
       </button>
       <HandoffDialog
         task={task}
@@ -1007,7 +1007,7 @@ function MoveToWorkerButton({ task, disabled, onChanged }: { task: Task; disable
 
 /**
  * What a task that has not started yet is waiting for, and the ways out of the
- * wait: move off an account with no usage, start it now, or stop waiting.
+ * wait: hand off from an account with no usage, start it now, or stop waiting.
  */
 export function WaitNotice({ task, onChanged }: { task: Task; onChanged: () => void }) {
   const [busy, setBusy] = React.useState(false);
@@ -1039,7 +1039,7 @@ export function WaitNotice({ task, onChanged }: { task: Task; onChanged: () => v
       <strong>{task.hold.note}</strong>
       {nextTry && <span className="waiting-task-next" title={nextTry.title}>{nextTry.label}</span>}
       <div className="waiting-task-actions">
-        {waitsForUsage && <MoveToWorkerButton task={task} disabled={busy} onChanged={onChanged} />}
+        {waitsForUsage && <HandoffButton task={task} disabled={busy} onChanged={onChanged} />}
         <button
           className={waitsForUsage ? "task-action" : "task-action task-action-primary"}
           type="button"
@@ -1204,7 +1204,7 @@ export function TaskControls({
             </details>
           )}
           <div className="blocked-task-actions">
-            {ranOutOfUsage(task.completion) && <MoveToWorkerButton task={task} disabled={busy} onChanged={onChanged} />}
+            {ranOutOfUsage(task.completion) && <HandoffButton task={task} disabled={busy} onChanged={onChanged} />}
             {explanation.suggestedScope && (
               <button
                 className="task-action task-action-primary"

@@ -87,7 +87,7 @@ describe("the handoff dialog", () => {
 
     render(<TaskHeaderActions task={task} events={[]} onChanged={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
-    fireEvent.click(await screen.findByText("Move to another worker…"));
+    fireEvent.click(await screen.findByText("Handoff"));
 
     const workerSelect = await screen.findByLabelText("Worker");
     expect(within(workerSelect).getAllByRole("option").map((option) => option.textContent)).toEqual([
@@ -111,11 +111,11 @@ describe("the handoff dialog", () => {
 
     render(<TaskHeaderActions task={{ ...task, profileId: "codex", model: "gpt-5", effort: "low" } as Task} events={[]} onChanged={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
-    fireEvent.click(await screen.findByText("Move to another worker…"));
+    fireEvent.click(await screen.findByText("Handoff"));
 
     fireEvent.change(await screen.findByLabelText("Worker"), { target: { value: "codex" } });
     fireEvent.change(screen.getByLabelText("Model"), { target: { value: "gpt-5" } });
-    const submit = screen.getByRole("button", { name: "Move task" });
+    const submit = screen.getByRole("button", { name: "Hand off" });
     expect(submit.hasAttribute("disabled")).toBe(true);
 
     fireEvent.change(screen.getByLabelText("Effort"), { target: { value: "high" } });
@@ -169,41 +169,41 @@ function controls(shown: Task) {
   );
 }
 
-async function openMove() {
-  fireEvent.click(screen.getByRole("button", { name: "Move to another worker…" }));
+async function openHandoff() {
+  fireEvent.click(screen.getByRole("button", { name: "Hand off to another worker…" }));
   return (await screen.findByLabelText("Worker")) as HTMLSelectElement;
 }
 
 const optionsOf = (select: HTMLElement) =>
   within(select).getAllByRole("option").map((option) => option.textContent);
 
-describe("moving a task off an account with no usage", () => {
+describe("handing off a task from an account with no usage", () => {
   afterEach(cleanup);
 
-  it("says the account is out of usage and offers the move first, completion last", () => {
+  it("says the account is out of usage and offers the handoff first, completion last", () => {
     controls(outOfUsage);
 
     expect(screen.getByText("This worker's account is out of usage.")).toBeTruthy();
     const actions = screen.getAllByRole("button").map((button) => button.textContent);
-    expect(actions.slice(0, 3)).toEqual(["Move to another worker…", "Continue as-is", "Mark as completed"]);
+    expect(actions.slice(0, 3)).toEqual(["Hand off to another worker…", "Continue as-is", "Mark as completed"]);
   });
 
-  it("does not suggest a move, or completion first, on any other failure", () => {
+  it("does not suggest a handoff, or completion first, on any other failure", () => {
     controls({ ...outOfUsage, completion: { blocked: true, code: "worker_error" } } as Task);
 
-    expect(screen.queryByRole("button", { name: "Move to another worker…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hand off to another worker…" })).toBeNull();
     expect(screen.getAllByRole("button")[0].textContent).toBe("Continue as-is");
   });
 
-  it("moves a waiting task to the worker with room, with each worker's usage in the list", async () => {
+  it("hands off a waiting task to the worker with room, with each worker's usage in the list", async () => {
     const requests: unknown[] = [];
     serve([], requests, async () => [account("claude", 100), account("codex", 98), account("spare", 65)]);
     render(<WaitNotice task={waitingForUsage} onChanged={() => {}} />);
 
-    const select = await openMove();
+    const select = await openHandoff();
     await waitFor(() => expect(select.value).toBe("spare"));
     expect(optionsOf(select)).toEqual(["Claude · out of usage", "Codex · 98% used, full", "Claude spare · 65% used"]);
-    fireEvent.click(screen.getByRole("button", { name: "Move task" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hand off" }));
 
     await waitFor(() => expect(requests).toEqual([{ profile: "spare", model: "opus", effort: undefined }]));
   });
@@ -214,7 +214,7 @@ describe("moving a task off an account with no usage", () => {
     serve([], [], async () => [account("codex", 95), opusFull]);
     render(<WaitNotice task={waitingForUsage} onChanged={() => {}} />);
 
-    const select = await openMove();
+    const select = await openHandoff();
     await waitFor(() => expect(select.value).toBe("spare"));
     expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe("sonnet");
     fireEvent.change(screen.getByLabelText("Model"), { target: { value: "opus" } });
@@ -226,7 +226,7 @@ describe("moving a task off an account with no usage", () => {
     serve([], [], () => new Promise((resolve) => { answer = resolve; }));
     render(<WaitNotice task={waitingForUsage} onChanged={() => {}} />);
 
-    const select = await openMove();
+    const select = await openHandoff();
     expect(optionsOf(select)).toEqual(["Claude · out of usage", "Codex", "Claude spare"]);
     fireEvent.change(select, { target: { value: "codex" } });
     answer([account("codex", 99), account("spare", 10)]);
