@@ -57,6 +57,8 @@ export function handlesClick(event: React.MouseEvent): boolean {
 interface RouterContextValue {
   route: Route;
   navigate: (route: Route) => void;
+  /** Returns to the entry Settings was opened from, or shows `fallback` when there is none. */
+  closeSettings: (fallback: Route) => void;
   canGoBack: boolean;
   canGoForward: boolean;
   goBack: () => void;
@@ -77,10 +79,17 @@ function historyIndex(): number {
 
 export function RouterProvider({ children }: { children: React.ReactNode }) {
   const [route, setRoute] = useState<Route>(() => routeFromPath(currentPath()));
+  const routeRef = useRef(route);
+  const closingRef = useRef(false);
   const indexRef = useRef(0);
   const maxIndexRef = useRef(0);
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
+
+  const show = useCallback((next: Route) => {
+    routeRef.current = next;
+    setRoute(next);
+  }, []);
 
   useEffect(() => {
     const index = historyIndex();
@@ -97,35 +106,56 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
       maxIndexRef.current = Math.max(maxIndexRef.current, index);
       setCanGoBack(index > 0);
       setCanGoForward(index < maxIndexRef.current);
-      setRoute(routeFromPath(currentPath()));
+      closingRef.current = false;
+      show(routeFromPath(currentPath()));
     };
-    const onHash = () => setRoute(routeFromPath(currentPath()));
+    const onHash = () => show(routeFromPath(currentPath()));
     window.addEventListener("popstate", onPopState);
     window.addEventListener("hashchange", onHash);
     return () => {
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("hashchange", onHash);
     };
-  }, []);
+  }, [show]);
+
+  // Settings keeps a single history entry: moving on from it takes its place,
+  // so the entry before it is always the screen it was opened from.
+  const replace = useCallback((next: Route) => {
+    window.history.replaceState({ ogaIndex: indexRef.current }, "", routePath(next));
+    show(next);
+  }, [show]);
 
   const navigate = useCallback((next: Route) => {
-    setRoute((current) => {
-      if (routePath(current) === routePath(next) && current.kind === next.kind) return current;
-      const index = indexRef.current + 1;
-      indexRef.current = index;
-      maxIndexRef.current = index;
-      window.history.pushState({ ogaIndex: index }, "", routePath(next));
-      setCanGoBack(true);
-      setCanGoForward(false);
-      return next;
-    });
-  }, []);
+    const current = routeRef.current;
+    if (routePath(current) === routePath(next) && current.kind === next.kind) return;
+    if (current.kind === "settings") {
+      replace(next);
+      return;
+    }
+    const index = indexRef.current + 1;
+    indexRef.current = index;
+    maxIndexRef.current = index;
+    window.history.pushState({ ogaIndex: index }, "", routePath(next));
+    setCanGoBack(true);
+    setCanGoForward(false);
+    show(next);
+  }, [replace, show]);
+
+  const closeSettings = useCallback((fallback: Route) => {
+    if (routeRef.current.kind !== "settings" || closingRef.current) return;
+    if (indexRef.current === 0) {
+      replace(fallback);
+      return;
+    }
+    closingRef.current = true;
+    window.history.back();
+  }, [replace]);
 
   const goBack = useCallback(() => window.history.back(), []);
   const goForward = useCallback(() => window.history.forward(), []);
 
   return (
-    <RouterContext.Provider value={{ route, navigate, canGoBack, canGoForward, goBack, goForward }}>
+    <RouterContext.Provider value={{ route, navigate, closeSettings, canGoBack, canGoForward, goBack, goForward }}>
       {children}
     </RouterContext.Provider>
   );
