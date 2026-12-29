@@ -943,14 +943,6 @@ impl Dispatcher {
         }
     }
 
-    /// Whether something else took the task after its run failed. Checked
-    /// before moving it; arming a wait makes its own check.
-    fn moved_since_failing(&self, task: &Task) -> bool {
-        self.store
-            .with_connection(|connection| holds::is_as_seen(connection, task))
-            .is_ok_and(|unchanged| !unchanged)
-    }
-
     fn park_failed_run(&self, task: &Task, hold: &oga_domain::TaskHold) -> ParkOutcome {
         match holds::arm_hold(&self.store, hold, task) {
             Ok(true) => ParkOutcome::Waiting,
@@ -963,9 +955,6 @@ impl Dispatcher {
     }
 
     async fn park_rate_limited(&self, task: &Task) -> bool {
-        if self.moved_since_failing(task) {
-            return true;
-        }
         let settings = waiting::wait_settings(&self.store);
         if settings.move_on_rate_limit && self.move_to_free_worker(task).await {
             return true;
@@ -1082,13 +1071,9 @@ impl Dispatcher {
         else {
             return false;
         };
-        self.handoff(
-            HandoffRequest::new(task.id.clone())
-                .profile(profile_id)
-                .model(model),
-        )
-        .await
-        .is_ok()
+        handoff::move_failed_task(self, task, profile_id, model)
+            .await
+            .is_ok()
     }
 
     fn append_event(
@@ -2325,6 +2310,74 @@ mod tests {
                 .iter()
                 .any(|event| event.kind == "network_retry_scheduled"),
             "the give-up budget is counted in the trace"
+        );
+    }
+
+    /// The change lands after the run failed and before Oga moves the task, so
+    /// Oga acts on the failure as it read it.
+    #[tokio::test]
+    async fn an_automatic_move_leaves_a_task_that_moved_on_alone() {
+        let (_directory, dispatcher, _hold, parked) =
+            park_a_failing_run("usage limit reached").await;
+        let set = |columns: &str| {
+            dispatcher
+                .store
+                .transaction(|tx| {
+                    tx.execute("DELETE FROM task_holds WHERE task_id=?", [&parked.id])?;
+                    tx.execute(
+                        &format!("UPDATE tasks SET {columns} WHERE id=?"),
+                        [&parked.id],
+                    )?;
+                    Ok(())
+                })
+                .expect("change");
+        };
+        switch(&dispatcher.store, "fake-model", true);
+        let ending = serde_json::to_string(&parked.completion).expect("ending");
+        let as_failed = format!(
+            "state='failed',profile_id='limited',model='limited-model',archived_at=NULL,completion_json='{ending}'"
+        );
+        set(&as_failed);
+        let failed = dispatcher.task(&parked.id).expect("failed task");
+
+        for (change, columns) in [
+            (
+                "handed off by its owner",
+                "state='queued',model='another-model',completion_json=NULL",
+            ),
+            (
+                "handed off and already running",
+                "state='running',model='another-model',completion_json=NULL",
+            ),
+            ("handed off and failed there", "model='another-model'"),
+            (
+                "resumed, then cancelled",
+                "state='cancelled',completion_json=NULL",
+            ),
+            ("archived", "archived_at='2026-01-02T00:00:00.000Z'"),
+        ] {
+            set(&as_failed);
+            set(columns);
+            let moved_on = dispatcher.task(&parked.id).expect("changed task");
+
+            assert!(!dispatcher.move_to_free_worker(&failed).await, "{change}");
+            assert!(dispatcher.park_rate_limited(&failed).await, "{change}");
+
+            assert_eq!(
+                dispatcher.task(&parked.id).expect("task"),
+                moved_on,
+                "{change}"
+            );
+        }
+
+        set(&as_failed);
+        assert!(
+            dispatcher.move_to_free_worker(&failed).await,
+            "a task nobody touched still moves"
+        );
+        assert_eq!(
+            dispatcher.task(&parked.id).expect("task").profile_id,
+            "fake"
         );
     }
 

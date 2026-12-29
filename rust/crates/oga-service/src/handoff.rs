@@ -9,6 +9,7 @@ use crate::{
     dispatch::Dispatcher,
     encode_store,
     handoff_brief::{FreshSessionCause, HandoffBriefOptions, handoff_brief},
+    holds,
     lifecycle::now_iso,
     require_existing_worktree, require_profile, require_task, validate_model,
 };
@@ -56,6 +57,35 @@ pub async fn handoff(
     request: HandoffRequest,
 ) -> Result<Task, ContinuationError> {
     let old = require_task(dispatcher.store(), &request.task_id)?;
+    move_task(dispatcher, old, request, MoveGuard::AnyState).await
+}
+
+/// Moves a failed task on Oga's own decision. Refuses when the task is no longer
+/// as `failed` has it, because its owner has then decided what happens next.
+pub(crate) async fn move_failed_task(
+    dispatcher: &Dispatcher,
+    failed: &Task,
+    profile_id: String,
+    model: String,
+) -> Result<Task, ContinuationError> {
+    let request = HandoffRequest::new(&failed.id)
+        .profile(profile_id)
+        .model(model);
+    move_task(dispatcher, failed.clone(), request, MoveGuard::Unchanged).await
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MoveGuard {
+    AnyState,
+    Unchanged,
+}
+
+async fn move_task(
+    dispatcher: &Dispatcher,
+    old: Task,
+    request: HandoffRequest,
+    guard: MoveGuard,
+) -> Result<Task, ContinuationError> {
     if !matches!(
         old.state,
         TaskState::Failed
@@ -118,8 +148,8 @@ pub async fn handoff(
     let scope_json = encode_store(&scope)?;
     // A hold that names an account waits for usage there, which the destination
     // never had to wait for. Prerequisites and scheduled starts outlive the move.
-    let usage_hold = crate::holds::get_hold(dispatcher.store(), &old.id)?
-        .filter(|hold| hold.await_profile.is_some());
+    let usage_hold =
+        holds::get_hold(dispatcher.store(), &old.id)?.filter(|hold| hold.await_profile.is_some());
     if matches!(old.state, TaskState::Queued | TaskState::Pending) && usage_hold.is_none() {
         let now = now_iso();
         // A provider session belongs to one account, so a row that changes
@@ -249,6 +279,12 @@ pub async fn handoff(
         ))
     };
     dispatcher.store().transaction(|tx| {
+        if guard == MoveGuard::Unchanged && !holds::is_as_seen(tx, &old)? {
+            return Err(oga_store::StoreError::Refusal(format!(
+                "task changed before it could be moved: {}",
+                old.id
+            )));
+        }
         let changed = tx.execute(
             "UPDATE tasks SET state='queued',output='',error=NULL,question=NULL,completion_json=NULL,attempts_json=?,profile_id=?,model=?,effort=?,session_id=?,transport_json=CASE WHEN ? THEN transport_json WHEN ? THEN json_remove(transport_json,'$.acpSessionId') END,scope_json=?,updated_at=? WHERE id=? AND state IN ('failed','cancelled','blocked','queued','pending','running','needs_input','answered')",
             rusqlite::params![
