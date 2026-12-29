@@ -278,6 +278,33 @@ describe("workers list", () => {
     expect(await screen.findByRole("button", { name: /OpenCode work/ })).toBeTruthy();
   });
 
+  it("lands on the new worker's page once it is added", async () => {
+    const base = makeTransport();
+    const added = { ...profiles[0]!, id: "claude-side", label: "Claude side" };
+    let listed = profiles;
+    setTransport({
+      async invoke<T>(command: string, args?: Record<string, unknown>) {
+        // SAFETY: the broker client always sends a `BrokerCall` under `call`.
+        const call = args?.call as BrokerCall;
+        if (call.call === "createProfile") {
+          listed = [...listed, added];
+          return added as T;
+        }
+        if (call.call === "summary") return { profiles: listed, tasks: [], memoryProjects: [] } as T;
+        return base.invoke<T>(command, args);
+      },
+      listen: () => {},
+    });
+    render(<SettingsPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add worker" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Display name/ }), { target: { value: "Claude side" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add worker" }));
+
+    expect(await screen.findByRole("article", { name: "Edit Claude side" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("names the kind of work each favourite model takes, in plain words", async () => {
     setTransport(makeTransport());
     render(<SettingsPage />);
