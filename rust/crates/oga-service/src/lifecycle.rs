@@ -21,7 +21,7 @@ use oga_domain::{
     TaskState, TaskTransport, TaskWorker, TaskWorktree,
 };
 use oga_providers::{
-    AcpAdapters, CommandOptions, OgaServer, ParsedEvent, Usage, final_text,
+    AcpAdapters, CommandOptions, OgaServer, ParsedEvent, Usage, final_text, reported_failure,
     resume_command_for_with_options,
 };
 use oga_runner::{ProviderRunner, RunRequest, RunResult, RunnerError, RunningProcess, Termination};
@@ -738,7 +738,7 @@ fn interpret_run(profile: &Profile, run: &RunResult, retries: usize) -> WorkerOu
         Termination::Exited => interpret_worker_outcome(
             run.exit_code,
             final_text(profile.provider, &run.stdout),
-            run.stderr.clone(),
+            provider_errors(run),
             aborted,
         ),
     };
@@ -757,6 +757,13 @@ fn interpret_run(profile: &Profile, run: &RunResult, retries: usize) -> WorkerOu
         outcome.completion.reason = Some(reason);
     }
     outcome
+}
+
+fn provider_errors(run: &RunResult) -> String {
+    match reported_failure(&run.stdout) {
+        Some(reported) => format!("{reported}\n{}", run.stderr),
+        None => run.stderr.clone(),
+    }
 }
 
 fn failed_worker(error: &RunnerError) -> WorkerOutcome {

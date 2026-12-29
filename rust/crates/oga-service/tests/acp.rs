@@ -539,6 +539,62 @@ async fn parked_after(harness: &Harness, id: &str, runs: usize) -> oga_domain::T
     );
 }
 
+/// Recorded from Claude and OpenCode 2 workers, except the spend limit, which is
+/// from Claude Code's error reference.
+#[tokio::test]
+async fn an_account_that_is_out_of_usage_never_settles_as_a_plain_failure() {
+    for (message, code) in [
+        (
+            "You've hit your 5-hour limit \u{b7} resets 7:10pm (Africa/Douala)",
+            CompletionCode::RateLimit,
+        ),
+        (
+            "You've hit your 5-hour limit \u{b7} resets 7:40pm (Africa/Douala) \u{b7} out of usage credits",
+            CompletionCode::RateLimit,
+        ),
+        (
+            "You've hit your weekly limit \u{b7} resets 6am (Africa/Douala)",
+            CompletionCode::RateLimit,
+        ),
+        (
+            "POST /alpha/generate \u{2192} 400 error: You have insufficient credits to make this request. Please purchase more credits to continue using the service.",
+            CompletionCode::Billing,
+        ),
+        (
+            "You're out of usage credits. /model to switch models.",
+            CompletionCode::Billing,
+        ),
+        (
+            "You've hit your org's monthly spend limit \u{b7} visit https://claude.ai/admin-settings/usage to raise it",
+            CompletionCode::Billing,
+        ),
+        (
+            "API Error: Connection dropped (ECONNRESET)",
+            CompletionCode::WorkerError,
+        ),
+    ] {
+        let harness = harness("usage-limit-error");
+        fs::write(harness.cwd.join("provider-error.txt"), message).expect("provider error");
+        let dispatched = harness
+            .dispatcher
+            .dispatch(DispatchRequest::new(
+                "work",
+                "port the runner",
+                &harness.cwd,
+            ))
+            .await
+            .expect("dispatched");
+        let task = harness.settle(&dispatched.task.id).await;
+        let completion = task.completion.expect("completion");
+        assert_eq!(completion.code, code, "{message}");
+        if code == CompletionCode::RateLimit {
+            assert!(completion.resets_at.is_some(), "{message}");
+            let hold = parked_after(&harness, &dispatched.task.id, 1).await;
+            assert_eq!(hold.start_at, completion.resets_at, "{message}");
+        }
+    }
+}
+
 /// OpenCode 2 reports no usage, so the reset time is never known: the agent
 /// only answers the prompt with an error.
 #[tokio::test]

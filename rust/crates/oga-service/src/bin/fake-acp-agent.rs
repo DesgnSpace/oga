@@ -54,7 +54,7 @@
 //!
 //! A mode whose turns are `usage-limit-error` answers every prompt with the
 //! error `opencode acp` sends when its account is out of usage, with no reset
-//! time.
+//! time, or with the text of `provider-error.txt` in the task's folder.
 //!
 //! A mode whose turns are `join` waits for a second `session/prompt` and folds
 //! it into the turn it is already running, the way `opencode acp` does, then
@@ -947,10 +947,12 @@ fn prompt(
             );
         }
         "usage-limit-error" => {
+            let message = std::fs::read_to_string("provider-error.txt")
+                .unwrap_or_else(|_| "The usage limit has been reached".into());
             emit(&json!({
                 "jsonrpc": "2.0",
                 "id": id,
-                "error": {"code": -32603, "message": "Internal error: The usage limit has been reached"},
+                "error": {"code": -32603, "message": format!("Internal error: {message}")},
             }));
             return;
         }

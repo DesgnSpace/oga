@@ -5,6 +5,9 @@
 - Press ⌘K to jump to any task. It lists recent tasks first, with those that need you on top, and typing searches titles and requests in every project, archived tasks included. Use the arrow keys and Enter to open one. The search button in the sidebar still narrows the sidebar and Home.
 - Usage now shows how much of each account's limits is used, when each limit resets, and how old the reading is.
 - When a worker's account runs out of usage, the task offers "Hand off to another worker…". Handoff now shows how much of each account is used and suggests a worker with room.
+- More messages from Claude, Codex and OpenCode now count as out of usage, such as a 5-hour or weekly limit. The task waits for the reset instead of failing. If the account has no credit left, the task says so and offers a handoff.
+- A worker that writes about limits or billing in its answer is no longer mistaken for one whose account ran out. When a run fails, the task shows the error the worker's provider gave.
+- If you hand off a task just as its account runs out of usage, Oga no longer moves it a second time.
 - A task waiting for usage now names the day it starts again when that isn't today. Hand it off to another worker or model and it starts right away.
 - Home and the sidebar now list every task that needs you, however old it is. On Home, each one shows the question it asked or what stopped it.
 - When a worker asks you to do something first, click "Done, continue" to answer. Anything you already typed stays in the reply box, and the question no longer shows several times on the page.
