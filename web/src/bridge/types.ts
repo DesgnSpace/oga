@@ -737,6 +737,7 @@ export const WINDOW_VISIBILITY_EVENT = "oga-window-visibility";
  * quitting, and the help links are answered natively and never arrive here. */
 export type MenuCommand =
   | "open-settings"
+  | "open-usage"
   | "check-for-updates"
   | "find-task"
   | "toggle-sidebar"

@@ -127,6 +127,17 @@ describe("subscribeMenuCommands", () => {
     expect(navigate).toHaveBeenCalledWith({ kind: "settings" });
   });
 
+  it("opens Usage from the View menu", async () => {
+    const fake = fakeTransport();
+    const { subscribeMenuCommands } = await freshMenuCommands(fake.transport);
+    const navigate = mock();
+    subscribeMenuCommands(() => ({ sidebar: fakeSidebar() as never, route: { kind: "home" }, navigate }));
+
+    fake.emit(MENU_EVENT, "open-usage");
+
+    expect(navigate).toHaveBeenCalledWith({ kind: "settings", tab: "usage" });
+  });
+
   it("handles zoom-in, zoom-out and zoom-reset without a DOM present", async () => {
     const fake = fakeTransport();
     const { subscribeMenuCommands } = await freshMenuCommands(fake.transport);

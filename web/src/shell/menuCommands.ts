@@ -101,6 +101,9 @@ function runMenuCommand(command: MenuCommand, context: MenuCommandContext): void
     case "open-settings":
       context.navigate({ kind: "settings" });
       return;
+    case "open-usage":
+      context.navigate({ kind: "settings", tab: "usage" });
+      return;
     case "check-for-updates":
       context.navigate({ kind: "settings", tab: "about" });
       context.checkForUpdates?.();

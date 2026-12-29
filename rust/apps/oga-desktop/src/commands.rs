@@ -5,6 +5,7 @@ use crate::lifecycle;
 pub const MENU_OPEN: &str = "open-oga";
 pub const MENU_QUIT: &str = "quit-oga";
 pub const MENU_SETTINGS: &str = "open-settings";
+pub const MENU_USAGE: &str = "open-usage";
 pub const MENU_CHECK_FOR_UPDATES: &str = "check-for-updates";
 pub const MENU_FIND_TASK: &str = "find-task";
 pub const MENU_HELP: &str = "open-help";
@@ -34,6 +35,7 @@ pub enum MenuCommand {
     OpenHelp,
     ReportProblem,
     OpenSettings,
+    OpenUsage,
     CheckForUpdates,
     FindTask,
     ToggleSidebar,
@@ -58,6 +60,7 @@ impl MenuCommand {
             MENU_HELP => Some(Self::OpenHelp),
             MENU_REPORT_PROBLEM => Some(Self::ReportProblem),
             MENU_SETTINGS => Some(Self::OpenSettings),
+            MENU_USAGE => Some(Self::OpenUsage),
             MENU_CHECK_FOR_UPDATES => Some(Self::CheckForUpdates),
             MENU_FIND_TASK => Some(Self::FindTask),
             MENU_TOGGLE_SIDEBAR => Some(Self::ToggleSidebar),
@@ -186,6 +189,13 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Me
             MENU_SHOW_RESPONSE,
             "Show Response",
             "CmdOrCtrl+3",
+        )?)
+        .separator()
+        .item(&accelerated_item(
+            app,
+            MENU_USAGE,
+            "Usage",
+            "CmdOrCtrl+Shift+U",
         )?)
         .build()?;
 
