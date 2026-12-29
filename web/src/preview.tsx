@@ -65,6 +65,7 @@ createRoot(document.getElementById("root")!).render(
     hasEarlier={false}
     loadingEarlier={false}
     onLoadEarlier={() => {}}
+    onCommentsAdded={() => {}}
     onClose={() => {}}
   />,
 );

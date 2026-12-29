@@ -1,5 +1,5 @@
 // Keyboard review inside the changed-files panel: move between files, open one,
-// mark it read, and skip to the one still waiting.
+// mark it read, comment on it, and skip to the one still waiting.
 
 import * as React from "react";
 import type { ChangedFileView } from "@/domain/changes";
@@ -19,6 +19,8 @@ export interface ReviewKeysOptions {
   toggleOpen: (path: string) => void;
   /** Ticks the file off, or clears the tick it already has. */
   toggleReviewed: (file: ChangedFileView) => void;
+  /** Opens a comment box for the whole file. */
+  commentOn: (file: ChangedFileView) => void;
 }
 
 /** One key, or a pair the reader holds one of. */
@@ -36,8 +38,9 @@ export interface ReviewShortcut {
 export const REVIEW_SHORTCUTS: ReviewShortcut[] = [
   { keys: [["J"], ["K"]], action: "Go to the next or previous file" },
   { keys: [["O"], ["↵"]], action: "Open or close the file you are on" },
-  { keys: [["R"]], action: "Mark the file reviewed" },
+  { keys: [["R"]], action: "Mark the file reviewed and go to the next one" },
   { keys: [["N"]], action: "Go to the next file you have not reviewed" },
+  { keys: [["C"]], action: "Comment on the file you are on" },
 ];
 
 /** The file `offset` places away from the one on screen, without wrapping. */
@@ -54,7 +57,7 @@ function stepFrom(
 }
 
 /** The next file still waiting for a mark, wrapping round the end of the list. */
-function nextUnreviewed(
+export function nextUnreviewed(
   files: readonly ChangedFileView[],
   activePath: string | undefined,
   isReviewed: (file: ChangedFileView) => boolean,
@@ -67,6 +70,11 @@ function nextUnreviewed(
   return undefined;
 }
 
+/** Typing, or on a button of the box being typed in. */
+function isWriting(target: EventTarget | null): boolean {
+  return isTextField(target) || (target instanceof Element && target.closest(".review-comment-form") !== null);
+}
+
 export function useReviewKeys({
   root,
   files,
@@ -75,6 +83,7 @@ export function useReviewKeys({
   goTo,
   toggleOpen,
   toggleReviewed,
+  commentOn,
 }: ReviewKeysOptions): void {
   React.useEffect(() => {
     if (!root) return;
@@ -82,7 +91,7 @@ export function useReviewKeys({
       // A shortcut of the app's own always carries a modifier, and typing
       // always happens in a field: neither is the panel's to answer.
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (isTextField(event.target)) return;
+      if (isWriting(event.target)) return;
       const key = event.key.toLowerCase();
       const activePath = activeFile?.path;
       let action: (() => void) | undefined;
@@ -104,6 +113,9 @@ export function useReviewKeys({
         case "r":
           if (activeFile !== undefined) action = () => toggleReviewed(activeFile);
           break;
+        case "c":
+          if (activeFile !== undefined) action = () => commentOn(activeFile);
+          break;
         default:
           return;
       }
@@ -113,5 +125,5 @@ export function useReviewKeys({
     };
     root.addEventListener("keydown", onKeyDown);
     return () => root.removeEventListener("keydown", onKeyDown);
-  }, [root, files, activeFile, isReviewed, goTo, toggleOpen, toggleReviewed]);
+  }, [root, files, activeFile, isReviewed, goTo, toggleOpen, toggleReviewed, commentOn]);
 }

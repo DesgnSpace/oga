@@ -1263,6 +1263,7 @@ export function TaskControls({
           onSend={handleSend}
           onRemoveQueued={removeQueued}
           onSelectSubagent={onSelectSubagent}
+          holdComments={request?.kind === "permission"}
           task={task}
           focusRequest={focusRequest?.taskId === task.id ? focusRequest : undefined}
           onFocusRequestConsumed={onFocusRequestConsumed}

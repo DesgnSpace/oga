@@ -318,6 +318,12 @@ and compact controls grow to `--control-height`, so touch targets stay large.
 - Skipped lines between two hunks show as a row that says how many lines
   are hidden ("26 unmodified lines").
 - A long line wraps with its continuation indented under the code.
+- A button beside the line shows on hover and opens a comment box under it.
+  Comments are cards between the lines, in the sans face at `--text-base`, at
+  most `--reading-max` wide. A comment on the whole file, or on a line this
+  diff no longer has, sits above the diff with the lines it quotes.
+- While comments wait to be sent, a bar at the bottom offers to add them to
+  the message. With none, there is no bar.
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |

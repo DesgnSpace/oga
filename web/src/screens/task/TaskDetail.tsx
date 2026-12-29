@@ -455,6 +455,14 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
     [git.diff],
   );
 
+  // Set when the review hands its comments over, until the reply box takes the focus.
+  const [replyFocus, setReplyFocus] = React.useState<{ taskId: string; nonce: number }>();
+  const returnToReply = () => {
+    setReviewingChanges(false);
+    if (changesFull) setShowingChanges(false);
+    setReplyFocus({ taskId, nonce: 0 });
+  };
+
   const changedFiles: ChangedFilesProps | undefined = task ? {
     taskId,
     source: changesSource,
@@ -476,6 +484,7 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
     hasEarlier: state.hasEarlier,
     loadingEarlier: state.loadingEarlier,
     onLoadEarlier: loadEarlier,
+    onCommentsAdded: returnToReply,
   } : undefined;
 
   // Profiles name the worker in the header and carry its provider and
@@ -609,8 +618,8 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
             todos={todos}
             onChanged={refreshDetail}
             onSelectSubagent={revealSubagent}
-            focusRequest={focusRequest}
-            onFocusRequestConsumed={onFocusRequestConsumed}
+            focusRequest={replyFocus ?? focusRequest}
+            onFocusRequestConsumed={replyFocus ? () => setReplyFocus(undefined) : onFocusRequestConsumed}
           />
         )}
       </div>
@@ -628,7 +637,7 @@ export function TaskDetail({ taskId, onHeader, focusRequest, onFocusRequestConsu
         />
       )}
       {reviewingChanges && !changesFull && changedFiles && (
-        <ChangedFilesFullScreen key={taskId} {...changedFiles} onClose={() => setReviewingChanges(false)} />
+        <ChangedFilesFullScreen key={`${taskId}/full`} {...changedFiles} onClose={() => setReviewingChanges(false)} />
       )}
     </div>
   );

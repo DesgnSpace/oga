@@ -2561,6 +2561,123 @@ h1 {
     background: var(--color-surface);
 }
 
+.changed-file-comments {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Inherits the diff's code type otherwise. */
+.review-comments {
+    display: grid;
+    gap: var(--space-2);
+    max-width: var(--reading-max);
+    padding: var(--space-2);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.5;
+    white-space: normal;
+}
+
+.review-comment,
+.review-comment-form {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-row);
+    background: var(--color-surface);
+}
+
+.review-comment-form {
+    gap: var(--space-2);
+    border-color: var(--color-border-strong);
+}
+
+.review-comment-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
+    color: var(--color-text-muted);
+    font-size: var(--text-md);
+}
+
+.review-comment-state {
+    color: var(--color-warning);
+}
+
+.review-comment-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+}
+
+.review-comment-body {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.review-comment-quote {
+    max-height: 8rem;
+    margin: 0;
+    overflow: auto;
+    color: var(--color-text-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-mono);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.review-comment-input {
+    width: 100%;
+    min-height: 4rem;
+    padding: 0;
+    resize: vertical;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+}
+
+.review-comment-form:focus-within {
+    border-color: color-mix(in srgb, var(--color-text) 28%, transparent);
+}
+
+.review-comment-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+}
+
+.review-comments-unlisted {
+    margin-block-end: var(--space-3);
+    padding-inline: var(--space-2);
+}
+
+.review-comments-path {
+    margin: var(--space-2) 0 0;
+    overflow-wrap: anywhere;
+    font-size: var(--text-md);
+    font-weight: 600;
+}
+
+.changed-files-comments-bar {
+    display: flex;
+    flex: 0 0 auto;
+    justify-content: flex-end;
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--color-border);
+}
+
 .changed-file-note {
     margin: var(--space-2) 0 0;
     color: var(--color-text-muted);
