@@ -109,7 +109,7 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Me
         .item(&accelerated_item(
             app,
             MENU_FIND_TASK,
-            "Search Tasks",
+            "Go to Task…",
             "CmdOrCtrl+K",
         )?)
         .separator()

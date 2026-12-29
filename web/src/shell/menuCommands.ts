@@ -7,7 +7,7 @@ import type { MenuCommand } from "@/bridge/types";
 import type { SidebarController } from "@/state";
 import { type Route, routePath } from "@/router";
 import { REFRESH_TASK_DETAIL_EVENT } from "@/screens/task/TaskDetail";
-import { focusTaskSearch, toggleSidebarAndManageFocus } from "./taskSearch";
+import { toggleSidebarAndManageFocus } from "./sidebarFocus";
 
 const ZOOM_STEPS = [0.75, 0.85, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2] as const;
 const DEFAULT_ZOOM_INDEX = ZOOM_STEPS.indexOf(1);
@@ -61,6 +61,7 @@ export interface MenuCommandContext {
   route: Route;
   navigate: (route: Route) => void;
   checkForUpdates?: () => void;
+  onFindTask?: () => void;
 }
 
 function runMenuCommand(command: MenuCommand, context: MenuCommandContext): void {
@@ -115,14 +116,7 @@ function runMenuCommand(command: MenuCommand, context: MenuCommandContext): void
       window.history.forward();
       return;
     case "find-task":
-      // The search field lives in the sidebar, so a collapsed sidebar has to
-      // open before there is anything to type into.
-      if (context.sidebar.snapshot.sidebarCollapsed) {
-        context.sidebar.toggleSidebar();
-        requestAnimationFrame(focusTaskSearch);
-        return;
-      }
-      focusTaskSearch();
+      context.onFindTask?.();
       return;
   }
 }

@@ -1065,7 +1065,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     heading: "Finding your way",
     rows: [
-      { keys: [["⌘", "K"]], action: "Find a task" },
+      { keys: [["⌘", "K"]], action: "Go to any task" },
       { keys: [["⌘", "["]], action: "Go back" },
       { keys: [["⌘", "]"]], action: "Go forward" },
       { keys: [["⌘", ","]], action: "Open Settings" },

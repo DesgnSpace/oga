@@ -100,8 +100,17 @@ async fn respond(
         );
     }
     if request.uri().path() == "/api/state" {
-        let asks_for_needs_you = query.is_some_and(|query| query.contains("includeNeedsYou=1"));
-        let tasks = if asks_for_needs_you {
+        let asks_for_needs_you = query
+            .as_ref()
+            .is_some_and(|query| query.contains("includeNeedsYou=1"));
+        let searches_requests = query.is_some_and(|query| {
+            query.contains("search=lease") && query.contains("searchRequests=1")
+        });
+        let tasks = if searches_requests {
+            json!([{ "id": "found", "profileId": "claude", "model": "opus", "cwd": "/repo",
+                "state": "completed", "title": "Ship it", "promptPreview": "Check the lease",
+                "createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z" }])
+        } else if asks_for_needs_you {
             json!([{ "id": "old-question", "profileId": "claude", "model": "opus", "cwd": "/repo",
                 "state": "blocked", "promptPreview": "Publish", "scope": { "read": ["**"], "write": ["src/**"] },
                 "createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z" }])
@@ -372,4 +381,18 @@ async fn the_web_view_can_ask_for_every_task_that_needs_the_owner() {
 
     assert_eq!(summary["tasks"][0]["id"], "old-question");
     assert_eq!(summary["tasks"][0]["scope"]["write"], json!(["src/**"]));
+}
+
+#[tokio::test]
+async fn the_web_view_can_search_the_requests_of_every_task() {
+    let (client, _) = start(0, false).await;
+    let call: BrokerCall = serde_json::from_value(json!({
+        "call": "summary",
+        "query": { "compact": true, "archived": "include", "search": "lease", "searchRequests": true },
+    }))
+    .expect("the web view's call");
+
+    let summary = client.call(call).await.expect("summary");
+
+    assert_eq!(summary["tasks"][0]["id"], "found");
 }

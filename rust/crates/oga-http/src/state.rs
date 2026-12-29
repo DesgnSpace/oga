@@ -43,6 +43,10 @@ pub struct StateQuery {
     pub id_prefix: Option<String>,
     pub project: Option<String>,
     pub search: Option<String>,
+    /// Makes `search` read every task's request too, and lists title matches
+    /// first and archived tasks last.
+    #[serde(rename = "searchRequests")]
+    pub search_requests: Option<String>,
     /// Which grouping the summary's `groupCounts` are keyed by: `status`,
     /// `project`, `parent`, or `none`.
     pub group: Option<String>,
@@ -625,6 +629,22 @@ fn public_profiles(store: &Store) -> Result<Vec<ProfileView>, HttpError> {
         .collect()
 }
 
+/// What a list row shows as its name: the title, or the prompt without one.
+fn row_label(alias: &str) -> String {
+    format!(
+        "(CASE WHEN TRIM(COALESCE({alias}title,'')) <> '' THEN {alias}title ELSE {alias}prompt END)"
+    )
+}
+
+fn search_pattern(query: &StateQuery) -> Option<String> {
+    let search = query.search.as_deref()?.trim();
+    (!search.is_empty()).then(|| format!("%{}%", escape_like(search)))
+}
+
+fn searches_requests(query: &StateQuery) -> bool {
+    query.search_requests.as_deref() == Some("1")
+}
+
 /// The conditions a summary read and its per-group counts both select on, so a
 /// group's total always matches the rows the same filters would return.
 fn summary_filter(
@@ -657,18 +677,17 @@ fn summary_filter(
         clauses.push(format!("COALESCE({alias}origin_cwd,{alias}cwd)=?"));
         values.push(project.clone());
     }
-    if let Some(search) = query
-        .search
-        .as_deref()
-        .map(str::trim)
-        .filter(|search| !search.is_empty())
-    {
-        // The list row shows the title when it has one and the prompt
-        // otherwise, so the count searches the same field.
-        clauses.push(format!(
-            "(CASE WHEN TRIM(COALESCE({alias}title,'')) <> '' THEN {alias}title ELSE {alias}prompt END) LIKE ? ESCAPE '\\'"
-        ));
-        values.push(format!("%{}%", escape_like(search)));
+    if let Some(pattern) = search_pattern(query) {
+        let label = row_label(alias);
+        if searches_requests(query) {
+            clauses.push(format!(
+                "({label} LIKE ? ESCAPE '\\' OR {alias}prompt LIKE ? ESCAPE '\\')"
+            ));
+            values.push(pattern.clone());
+        } else {
+            clauses.push(format!("{label} LIKE ? ESCAPE '\\'"));
+        }
+        values.push(pattern);
     }
     Ok((clauses, values))
 }
@@ -789,6 +808,14 @@ fn list_tasks(
         format!(
             "SELECT * FROM (SELECT {columns} FROM tasks WHERE {filter} AND NOT {NEEDS_YOU} {newest_first} LIMIT {row_limit}) \
              UNION ALL SELECT {columns} FROM tasks WHERE {filter} AND {NEEDS_YOU} {newest_first}"
+        )
+    } else if let Some(pattern) = search_pattern(query).filter(|_| searches_requests(query)) {
+        values.push(pattern);
+        // Ranked before the limit, so newer request matches never push out an older title.
+        format!(
+            "SELECT {columns} FROM tasks WHERE {filter} \
+             ORDER BY archived_at IS NOT NULL,{} LIKE ? ESCAPE '\\' DESC,updated_at DESC,id DESC LIMIT {row_limit}",
+            row_label("")
         )
     } else {
         format!("SELECT {columns} FROM tasks WHERE {filter} {newest_first} LIMIT {row_limit}")

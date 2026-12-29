@@ -1168,6 +1168,9 @@ fn append_state_query(url: &mut Url, query: &StateQuery, summary: bool) {
     if let Some(search) = &query.search {
         url.query_pairs_mut().append_pair("search", search);
     }
+    if query.search_requests {
+        url.query_pairs_mut().append_pair("searchRequests", "1");
+    }
     if let Some(group) = &query.group {
         url.query_pairs_mut().append_pair("group", group);
     }

@@ -55,9 +55,13 @@ pub struct StateQuery {
     pub id_prefix: Option<String>,
     /// Narrows the list and its group counts to one project (its cwd).
     pub project: Option<String>,
-    /// Narrows the list and its group counts to tasks whose title or prompt
-    /// contains this text.
+    /// Narrows the list and its group counts to tasks whose title contains
+    /// this text, or whose prompt does when they have no title.
     pub search: Option<String>,
+    /// Makes `search` read every task's request too, and lists title matches
+    /// first and archived tasks last.
+    #[serde(rename = "searchRequests")]
+    pub search_requests: bool,
     /// Which grouping the summary's `groupCounts` are keyed by: `status`,
     /// `project`, `parent`, or `none`.
     pub group: Option<String>,
@@ -110,7 +114,8 @@ impl StateQuery {
         self
     }
 
-    /// Only tasks whose title or prompt contains this text.
+    /// Only tasks whose title contains this text, or whose prompt does when
+    /// they have no title.
     pub fn search(mut self, search: impl Into<String>) -> Self {
         self.search = Some(search.into());
         self

@@ -16,7 +16,8 @@ import { type Route, RouterProvider, handlesClick, routePath, useRouter } from "
 import { Modal } from "@/components/primitives/Modal";
 import { ToastViewport } from "@/components/ToastViewport";
 import { TitleBar, type TaskTitleBarInfo } from "./TitleBar";
-import { toggleSidebarAndManageFocus } from "./taskSearch";
+import { toggleSidebarAndManageFocus } from "./sidebarFocus";
+import { TaskSwitcher } from "./TaskSwitcher";
 import { useCopyOnSelect } from "./useCopyOnSelect";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 import { useAppUpdates } from "./useAppUpdates";
@@ -194,8 +195,15 @@ function Shell() {
   const openSettings = useCallback((tab: "workers" | "connections") => navigate({ kind: "settings", tab }), [navigate]);
   const openUsage = useCallback(() => navigate({ kind: "settings", tab: "usage" }), [navigate]);
 
-  const contextRef = useRef({ sidebar: sidebarController, route, navigate, checkForUpdates: () => void checkForUpdates() });
-  contextRef.current = { sidebar: sidebarController, route, navigate, checkForUpdates: () => void checkForUpdates() };
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const toggleSwitcher = useCallback(() => setSwitcherOpen((open) => !open), []);
+  const closeSwitcher = useCallback(() => setSwitcherOpen(false), []);
+  // A menu command or a notification can change the screen while the switcher is open.
+  useEffect(closeSwitcher, [route, closeSwitcher]);
+
+  const menuContext = { sidebar: sidebarController, route, navigate, checkForUpdates: () => void checkForUpdates(), onFindTask: toggleSwitcher };
+  const contextRef = useRef(menuContext);
+  contextRef.current = menuContext;
 
   useEffect(() => {
     let active = true;
@@ -245,7 +253,7 @@ function Shell() {
   const handleRetry = useCallback(() => void sidebarController.refresh(), [sidebarController]);
   const handleToggleSidebar = useCallback(() => toggleSidebarAndManageFocus(sidebarController), [sidebarController]);
   useCopyOnSelect();
-  useKeyboardShortcuts({ onBack: goBack, onForward: goForward, onSettings: () => navigate({ kind: "settings" }), onUsage: openUsage, onRefresh: handleRetry, onToggleSidebar: handleToggleSidebar });
+  useKeyboardShortcuts({ onFindTask: toggleSwitcher, onBack: goBack, onForward: goForward, onSettings: () => navigate({ kind: "settings" }), onUsage: openUsage, onRefresh: handleRetry, onToggleSidebar: handleToggleSidebar });
   const sidebarCollapsed = useSyncExternalStore(
     sidebarController.subscribe.bind(sidebarController),
     () => sidebarController.snapshot.sidebarCollapsed,
@@ -338,6 +346,16 @@ function Shell() {
           </Suspense>
         </ScreenErrorBoundary>
       </Modal>
+      {switcherOpen && (
+        <TaskSwitcher
+          openTaskId={underlyingRoute.kind === "task" ? underlyingRoute.id : undefined}
+          onOpenTask={(id) => {
+            closeSwitcher();
+            selectTask(id);
+          }}
+          onClose={closeSwitcher}
+        />
+      )}
       <ToastViewport />
     </main>
   );

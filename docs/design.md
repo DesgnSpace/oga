@@ -42,14 +42,14 @@ Motion shows what changed. It is never decoration.
 - Interruptible: CSS transitions with `@starting-style` for entrances. A
   keyframe only where the element already exists, like a row that moves.
 - Nothing moves on load, on scroll, or on a keystroke. Keyboard actions such
-  as task search open at once.
+  as the task switcher (`⌘K`) open and close at once.
 - Reduced motion cuts every duration to almost zero.
 
 | What | Motion |
 | --- | --- |
 | Pressing a button (`.icon-button`, `.text-button`, `.settings-button`) | Scales to 0.97, 160ms |
 | A menu opening | Fades in from 0.97 scale, from its top edge, 150ms |
-| A dialog opening | Fades in from 0.97 scale over its fading backdrop, 200ms |
+| A dialog opening, except the task switcher | Fades in from 0.97 scale over its fading backdrop, 200ms |
 | A task status mark changing | Grows in from 0.4 scale, 200ms, only when it changed while shown |
 | A task arriving or changing status in the sidebar or on home | Fades in and drops 4px into place, 200ms |
 
@@ -170,7 +170,8 @@ and compact controls grow to `--control-height`, so touch targets stay large.
   its edge drags from 240px to 420px. `⌘B` hides and shows it. Below
   900px it floats over the content with a hairline and a shadow.
 - The top bar holds icon buttons: hide the sidebar, back and forward,
-  Settings, filters, and search (`⌘K`). Search opens a field under the bar.
+  Settings, filters, and search. Search opens a field under the bar that
+  narrows the sidebar and Home; `⌘K` opens the task switcher instead.
 - The filter popover sets Group by (status by default), Sort by, Show
   (Active, Archived, All), and Project. Reset puts them all back.
 - Rows are the title alone; worker, project, time and cost show on hover.
@@ -337,3 +338,20 @@ and compact controls grow to `--control-height`, so touch targets stay large.
 The settings dialog keeps `--space-7` clear on every side of the window
 (`--space-4` below 800px), uses `--radius-window`, and places its close button
 `--space-5` from the corner.
+
+### Task switcher
+
+- `⌘K` opens it from any screen, over Settings too, and `⌘K` or Escape closes
+  it. Nothing in it moves.
+- It hangs `--space-8` from the top of the window, at most 40rem wide. The
+  field (`--text-lg`) stays put while the list under it changes height.
+- Before typing it lists up to 8 "Recent" tasks: those that need you first, and
+  never the one already open.
+- Typing searches the titles and requests of every task in every project,
+  whatever the sidebar's filters say. Title matches come first, archived tasks
+  last with a muted "Archived" tag.
+- A row is the status mark, the title (`--text-row`, 500) over a muted
+  "status · project" line, and the time on the right. Long titles are cut with
+  an ellipsis.
+- The first row is always highlighted. Up and Down move the highlight, Enter
+  opens it, and the focus never leaves the field.
