@@ -74,11 +74,13 @@ fn visit(
         "list" => conditional(node, source, start, states, paths),
         "redirected_statement" => {
             let body = node.child_by_field_name("body")?;
-            if body.kind() != "command"
-                || matches!(
-                    literal(body.child_by_field_name("name")?.named_child(0)?, source)?,
-                    "cd" | "true"
-                )
+            // The parser hangs `a && b >file` on the list; the shell redirects `b`.
+            let redirected = match body.kind() {
+                "list" => body.named_child(1)?,
+                _ => body,
+            };
+            if redirected.kind() != "command"
+                || matches!(command_name(redirected, source)?, "cd" | "true")
             {
                 return None;
             }
@@ -133,7 +135,7 @@ fn run_command(
     states: Vec<State>,
     paths: &mut Vec<PathUse>,
 ) -> Option<Vec<State>> {
-    let name = literal(node.child_by_field_name("name")?.named_child(0)?, source)?;
+    let name = command_name(node, source)?;
     let mut cursor = node.walk();
     let arguments = node
         .children_by_field_name("argument", &mut cursor)
@@ -155,20 +157,19 @@ fn run_command(
         return change_directory(start, states, target, paths);
     }
     // A command that can mutate a later cd target makes the folder uncertain.
-    if !matches!(
-        name,
-        "ls" | "cat" | "head" | "tail" | "wc" | "grep" | "pwd" | "true" | "false"
-    ) {
-        return None;
-    }
+    let operands = match name {
+        "ls" | "cat" | "head" | "tail" | "wc" | "pwd" | "true" | "false" => arguments.as_slice(),
+        "grep" | "rg" => searched_files(&arguments, &states)?,
+        _ => return None,
+    };
     // Options can hide paths that collide with another operand's stale location.
-    if arguments.iter().any(|argument| argument.starts_with('-')) {
+    if operands.iter().any(|operand| operand.starts_with('-')) {
         return None;
     }
     let mut outcomes = Vec::new();
     for state in states {
-        for argument in &arguments {
-            record(start, &state.directory, argument, paths)?;
+        for operand in operands {
+            record(start, &state.directory, operand, paths)?;
         }
         for success in [true, false] {
             if (name == "true" && !success) || (name == "false" && success) {
@@ -181,6 +182,32 @@ fn run_command(
         }
     }
     Some(outcomes)
+}
+
+/// The files in `[-n] PATTERN FILE...`. Other options can read a file or run a
+/// program, and a folder, or no file at all, searches files nobody named.
+fn searched_files<'a, 'source>(
+    arguments: &'a [&'source str],
+    states: &[State],
+) -> Option<&'a [&'source str]> {
+    let (pattern, files) = match arguments {
+        ["-n", rest @ ..] => rest,
+        all => all,
+    }
+    .split_first()?;
+    if pattern.starts_with('-') || files.is_empty() {
+        return None;
+    }
+    for state in states {
+        for file in files {
+            match std::fs::metadata(state.directory.join(file)) {
+                Ok(metadata) if metadata.is_file() => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                _ => return None,
+            }
+        }
+    }
+    Some(files)
 }
 
 fn change_directory(
@@ -222,12 +249,22 @@ fn change_directory(
     Some(states)
 }
 
+fn command_name<'a>(command: Node<'_>, source: &'a str) -> Option<&'a str> {
+    literal(command.child_by_field_name("name")?.named_child(0)?, source)
+}
+
 fn literal<'a>(node: Node<'_>, source: &'a str) -> Option<&'a str> {
     let text = source.get(node.byte_range())?;
     match node.kind() {
         "raw_string" => text.strip_prefix('\'')?.strip_suffix('\''),
         "string" if !text.contains(['$', '`', '\\']) => text.strip_prefix('"')?.strip_suffix('"'),
-        "word" if !text.contains(['$', '`', '\\', '~', '*', '?', '[', '{']) => Some(text),
+        // zsh reads `=name` as the path of that program.
+        "word"
+            if !text.starts_with('=')
+                && !text.contains(['$', '`', '\\', '~', '*', '?', '[', '{']) =>
+        {
+            Some(text)
+        }
         _ => None,
     }
 }

@@ -1071,6 +1071,25 @@ async fn shell_scope_follows_cd_before_reading_the_field_scripts() {
     assert_eq!(task.scope, src_only(), "checking must not widen scope");
 }
 
+const SEARCH_SCREENS_COMMAND: &str = "cd ROOT/web/src/screens && cat ComposerTray 2>/dev/null; cat task/ComposerTray.tsx task/TaskMetadata.tsx; rg -n \"useState\" task/Transcript.tsx; rg -n \"TaskDetail\" ../shell/TitleBar.tsx";
+
+#[tokio::test]
+async fn shell_scope_follows_cd_into_a_search_of_a_sibling_folder() {
+    let harness = shell_scope_harness();
+    fs::create_dir_all(harness.cwd.join("web/src/screens/task")).expect("screens directory");
+    fs::create_dir_all(harness.cwd.join("web/src/shell")).expect("shell directory");
+    let command = SEARCH_SCREENS_COMMAND.replace("ROOT", &harness.cwd.display().to_string());
+    let reported = harness.cwd.join("../shell/TitleBar.tsx");
+    let dispatched = harness
+        .dispatcher
+        .dispatch(shell_scope_fixture(&harness, &command, &reported))
+        .await
+        .expect("dispatched");
+    let task = harness.settle(&dispatched.task.id).await;
+    assert_eq!(task.state, TaskState::Completed, "{task:?}");
+    assert!(task.output.contains("step: allow"), "{}", task.output);
+}
+
 #[tokio::test]
 async fn shell_scope_still_parks_a_cd_that_leaves_the_project() {
     let harness = shell_scope_harness();
@@ -1260,6 +1279,49 @@ async fn shell_scope_does_not_reinterpret_paths_in_options_or_after_a_failed_red
             task.output
         );
         assert_eq!(task.scope, scope, "refusal must not widen scope");
+    }
+}
+
+/// `private.txt` sits beside `src`, outside the scope. Each command either
+/// reads it or leaves the folder it runs in or the files it reads uncertain.
+#[tokio::test]
+async fn shell_scope_still_asks_about_searches_it_cannot_follow() {
+    for command in [
+        "cd ./src; rg -n needle ../private.txt",
+        "cd ./src; rg -nf private.txt needle lib.rs",
+        "cd ./src; rg --pre private.txt needle lib.rs",
+        "cd ./src; rg -e needle private.txt",
+        "cd ./src; rg -n -- needle private.txt",
+        "cd ./src; rg private.txt",
+        "cd ./src; rg -n private.txt lib.rs",
+        "cd ./src; grep private.txt lib.rs",
+        "cd ./src; rg -n needle folder private.txt",
+        "cd ./src; grep needle folder private.txt",
+        "cd ./src; rg -n needle linked/private.txt",
+        "cd ./src; rg -n needle =private.txt private.txt",
+        "cd ./src || rg -n needle private.txt 2>/dev/null; cat ../private.txt",
+        "cd ./missing && cat lib.rs 2>/dev/null; rg -n needle private.txt",
+        "(cd ./src && cat lib.rs 2>/dev/null); rg -n needle private.txt",
+        "cd ./src && cat lib.rs 2>private.txt; rg -n needle private.txt",
+        "cat src/lib.rs && cd ./src 999999>/dev/null; rg -n needle private.txt",
+        "cd ./src && true 999999>/dev/null || cd ..; rg -n needle private.txt",
+    ] {
+        let harness = shell_scope_harness();
+        fs::create_dir_all(harness.cwd.join("src/folder")).expect("searched folder");
+        std::os::unix::fs::symlink(&harness.cwd, harness.cwd.join("src/linked")).expect("symlink");
+        let scope = TaskScope {
+            read: vec!["src/**".into()],
+            write: vec!["src/**".into()],
+        };
+        let request = shell_scope_fixture(&harness, command, &harness.cwd.join("private.txt"))
+            .scope(scope.clone());
+        let dispatched = harness
+            .dispatcher
+            .dispatch(request)
+            .await
+            .expect("dispatched");
+        let task = harness.settle(&dispatched.task.id).await;
+        assert_eq!(task.state, TaskState::NeedsInput, "{command}: {task:?}");
     }
 }
 
