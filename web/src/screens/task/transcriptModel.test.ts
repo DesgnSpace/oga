@@ -210,6 +210,21 @@ describe("buildTranscript across resumed attempts", () => {
   });
 });
 
+describe("buildTranscript for an Antigravity run", () => {
+  it("answers with the task's report when some reads failed on the way", async () => {
+    const fixture = new URL("../../domain/activity/fixtures/subagents/antigravity.json", import.meta.url);
+    // SAFETY: the fixture is the Rust mapper's `TaskEventView[]` for a recorded run.
+    const events = (await Bun.file(fixture).json()) as TaskEventView[];
+    expect(events.some((event) => event.phase === "failed")).toBe(true);
+
+    const items = buildTranscript(task({ output: "All three parts are surveyed." }), events);
+    const responses = items.flatMap((item) => (item.type === "response" ? [item.block] : []));
+
+    expect(responses.at(-1)).toMatchObject({ text: "All three parts are surveyed.", error: false });
+    expect(responses.some((block) => block.error)).toBe(false);
+  });
+});
+
 describe("currentRunEvents", () => {
   it("reads the run the task is on, oldest event first", () => {
     const items = buildTranscript(task({ state: "running" }), [event(1, 10), event(2, 11)]);

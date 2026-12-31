@@ -925,9 +925,11 @@
     "detail": "/Users/malico/desgn/oga/CHANGELOG.md",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/CHANGELOG.md",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/CHANGELOG.md"
+      "path": "/Users/malico/desgn/oga/CHANGELOG.md",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_1147838\"\n}",
     "createdAt": "2026-09-24T19:16:21.211Z",
@@ -946,9 +948,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-acp/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-acp/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-acp/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-acp/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_659005\"\n}",
     "createdAt": "2026-09-24T19:16:21.211Z",
@@ -967,9 +971,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-advisor/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-advisor/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-advisor/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-advisor/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_659007\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -988,9 +994,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-client/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-client/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-client/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-client/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_659011\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -1009,9 +1017,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-config/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-config/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-config/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-config/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_659013\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -1030,9 +1040,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-context/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-context/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-context/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-context/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_659015\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -1051,9 +1063,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-domain/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-domain/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-domain/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-domain/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_659017\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -1072,9 +1086,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-events/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-events/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-events/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-events/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_659019\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -1093,9 +1109,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-http/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-http/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-http/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-http/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_659021\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -1114,9 +1132,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-acp/src/lib.rs:1",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-acp/src/lib.rs:1",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-acp/src/lib.rs:1"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-acp/src/lib.rs:1",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_412061\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -1135,9 +1155,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-advisor/src/lib.rs:1",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-advisor/src/lib.rs:1",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-advisor/src/lib.rs:1"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-advisor/src/lib.rs:1",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_412063\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -1156,9 +1178,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-client/src/lib.rs:1",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-client/src/lib.rs:1",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-client/src/lib.rs:1"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-client/src/lib.rs:1",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_412065\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -1177,9 +1201,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-config/src/lib.rs:1",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-config/src/lib.rs:1",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-config/src/lib.rs:1"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-config/src/lib.rs:1",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_412067\"\n}",
     "createdAt": "2026-09-24T19:16:21.212Z",
@@ -1198,9 +1224,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-context/src/lib.rs:1",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-context/src/lib.rs:1",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-context/src/lib.rs:1"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-context/src/lib.rs:1",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_412069\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1219,9 +1247,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-domain/src/lib.rs:1",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-domain/src/lib.rs:1",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-domain/src/lib.rs:1"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-domain/src/lib.rs:1",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_412071\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1240,9 +1270,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-events/src/lib.rs:1",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-events/src/lib.rs:1",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-events/src/lib.rs:1"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-events/src/lib.rs:1",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_412073\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1261,9 +1293,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-http/src/lib.rs:1",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-http/src/lib.rs:1",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-http/src/lib.rs:1"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-http/src/lib.rs:1",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_412075\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1282,9 +1316,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-mcp/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-mcp/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-mcp/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-mcp/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_772000\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1303,9 +1339,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-pricing/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-pricing/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-pricing/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-pricing/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_772003\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1324,9 +1362,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-providers/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-providers/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-providers/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-providers/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_772005\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1345,9 +1385,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-routing/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-routing/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-routing/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-routing/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_772007\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1366,9 +1408,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-runner/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-runner/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-runner/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-runner/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_772009\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1387,9 +1431,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-service/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-service/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-service/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-service/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_772011\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1408,9 +1454,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-store/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-store/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-store/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-store/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_772013\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",
@@ -1429,9 +1477,11 @@
     "detail": "/Users/malico/desgn/oga/rust/crates/oga-worktree/Cargo.toml",
     "verb": "Read",
     "target": "/Users/malico/desgn/oga/rust/crates/oga-worktree/Cargo.toml",
+    "result": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c",
     "presentation": {
       "type": "file",
-      "path": "/Users/malico/desgn/oga/rust/crates/oga-worktree/Cargo.toml"
+      "path": "/Users/malico/desgn/oga/rust/crates/oga-worktree/Cargo.toml",
+      "outcome": "Model produced invalid output. (\"model output error: model output must contain either output text or tool calls, these c"
     },
     "rawText": "{\n  \"rawOutput\": \"Model produced invalid output. (\\\"model output error: model output must contain either output text or tool calls, these cannot both be empty, please try again\\\")\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"failed\",\n  \"toolCallId\": \"call_772015\"\n}",
     "createdAt": "2026-09-24T19:16:21.213Z",

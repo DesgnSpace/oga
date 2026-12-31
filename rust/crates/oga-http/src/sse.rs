@@ -431,7 +431,7 @@ fn load_pointer_contexts(
                 .collect::<Vec<_>>()
                 .join(",");
             let sql = format!(
-                "SELECT t.id,t.kind,t.title,t.tldr,p.provider,t.state FROM tasks t LEFT JOIN profiles p ON p.id=t.profile_id AND p.deleted_at IS NULL WHERE t.id IN ({placeholders})"
+                "SELECT t.id,t.kind,t.title,t.tldr,p.provider,t.state FROM tasks t LEFT JOIN profiles p ON p.id=t.profile_id WHERE t.id IN ({placeholders})"
             );
             let mut values: Vec<&dyn ToSql> = Vec::with_capacity(task_ids.len());
             values.extend(task_ids.iter().map(|id| id as &dyn ToSql));

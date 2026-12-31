@@ -506,7 +506,7 @@ fn load_task_contexts(
     profile_ids.dedup();
     let providers = store.with_connection(|connection| {
         let sql = format!(
-            "SELECT id,provider FROM profiles WHERE deleted_at IS NULL{}",
+            "SELECT id,provider FROM profiles WHERE 1=1{}",
             task_clause(&profile_ids, "id")
         );
         let mut statement = connection.prepare(&sql)?;

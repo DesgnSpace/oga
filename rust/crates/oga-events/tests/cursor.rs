@@ -1,7 +1,7 @@
 use std::{fs, path::PathBuf};
 
 use oga_domain::{EventPhase, Provider, TaskEvent, TaskEventView};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// A real Cursor run over ACP, trimmed to the calls that read badly: a new
 /// file, edits, a file search, a text search, ranged reads and shell runs.
@@ -152,6 +152,102 @@ fn the_model_reads_without_its_settings() {
         .find(|view| view.title == "Worker started" && view.detail.is_some())
         .unwrap();
     assert_eq!(spawned.detail.as_deref(), Some("Cursor Composer 2.5"));
+}
+
+/// A finished call as Cursor sends it, with what it returned.
+fn finished(kind: &str, input: Value, output: Option<Value>) -> TaskEventView {
+    let mut payload = json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "tool_1",
+        "kind": kind,
+        "status": "completed",
+        "title": "Tool call",
+        "rawInput": input,
+    });
+    if let Some(output) = output {
+        payload["rawOutput"] = output;
+    }
+    let event = serde_json::from_value::<TaskEvent>(json!({
+        "id": 1,
+        "taskId": "task",
+        "type": "agent.tool_call_update",
+        "state": "running",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "payload": payload,
+    }))
+    .unwrap();
+    oga_events::event_views(
+        vec![event],
+        &oga_events::ProviderTimeline::single(Provider::Cursor),
+    )
+    .remove(0)
+}
+
+#[test]
+fn an_edit_that_returns_nothing_says_no_change_was_reported() {
+    let edit = finished("edit", json!({"path": "/repo/src/menu.ts"}), None);
+    assert_eq!(edit.phase, EventPhase::Completed);
+    assert_eq!(edit.result.as_deref(), Some("No change reported"));
+
+    let read = finished("read", json!({"path": "/repo/src/menu.ts"}), None);
+    assert_eq!(read.result, None);
+}
+
+#[test]
+fn a_call_that_returned_an_error_reads_as_failed_with_its_reason() {
+    let error = json!({"error": "Path does not exist: /repo/src/menu.ts"});
+    for (kind, input) in [
+        ("read", json!({"path": "/repo/src/menu.ts"})),
+        ("other", json!({"_toolName": "remember"})),
+    ] {
+        let call = finished(kind, input, Some(error.clone()));
+        assert_eq!(call.phase, EventPhase::Failed, "{kind}");
+        assert_eq!(
+            call.result.as_deref(),
+            Some("Path does not exist: /repo/src/menu.ts"),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn a_refused_file_search_reads_as_failed_with_its_reason() {
+    let mut events = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cursor/events.jsonl"),
+    )
+    .unwrap()
+    .lines()
+    .map(|line| serde_json::from_str::<TaskEvent>(line).unwrap())
+    .filter(|event| {
+        event.payload.get("toolCallId") == Some(&json!("tool_7da32222-3a55-4584-b503-8a8430db1e0"))
+    })
+    .collect::<Vec<_>>();
+    events.last_mut().unwrap().payload.insert(
+        "rawOutput".to_owned(),
+        json!({"error": "That pattern matches every file"}),
+    );
+    let views = oga_events::event_views(
+        events,
+        &oga_events::ProviderTimeline::single(Provider::Cursor),
+    );
+    let search = views.last().unwrap();
+    assert_eq!(search.title, "Find files");
+    assert_eq!(search.phase, EventPhase::Failed);
+    assert_eq!(
+        search.result.as_deref(),
+        Some("That pattern matches every file")
+    );
+}
+
+#[test]
+fn a_clean_command_that_wrote_only_to_its_error_stream_shows_that_text() {
+    let run = finished(
+        "execute",
+        json!({"command": "git switch menu"}),
+        Some(json!({"exitCode": 0, "stdout": "", "stderr": "Switched to branch 'menu'\n"})),
+    );
+    assert_eq!(run.phase, EventPhase::Completed);
+    assert_eq!(run.result.as_deref(), Some("Switched to branch 'menu'"));
 }
 
 /// Rewrites the rows the web tests read: `cargo test -p oga-events --test

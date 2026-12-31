@@ -1,7 +1,7 @@
 use std::{fs, path::PathBuf};
 
 use oga_domain::{EventPhase, Provider, TaskEvent, TaskEventView};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// A real Command Code run, trimmed to the calls that read badly: its task
 /// tools, a skill load, a multi-file read, searches, edits and shell runs.
@@ -130,8 +130,8 @@ fn a_run_that_prints_its_failure_reads_as_failed_and_a_clean_one_does_not() {
 
 #[test]
 fn another_agents_output_is_not_read_for_failure() {
-    // Only Command Code lacks an exit status; for the rest, a line starting
-    // with `error:` in a command's output (a `cat` of a log) is just output.
+    // Only Command Code hides the exit code of a piped test run; for the rest,
+    // a failing summary in a command's output is just output.
     let views = views_as(Provider::Claude);
     let run = shell(&views, "cargo test -p oga-routing");
     assert_eq!(run.phase, EventPhase::Completed);
@@ -141,6 +141,74 @@ fn another_agents_output_is_not_read_for_failure() {
             .unwrap_or_default()
             .starts_with("Failed")
     );
+}
+
+/// A finished shell call that returned `text`.
+fn finished_shell(text: &str) -> TaskEventView {
+    let event = serde_json::from_value::<TaskEvent>(json!({
+        "id": 1,
+        "taskId": "task",
+        "type": "agent.tool_call_update",
+        "state": "running",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "payload": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "call_1",
+            "kind": "execute",
+            "status": "completed",
+            "title": "shell_command",
+            "rawInput": {"command": "make release"},
+            "content": [{"type": "content", "content": {"type": "text", "text": text}}],
+        },
+    }))
+    .unwrap();
+    oga_events::event_views(
+        vec![event],
+        &oga_events::ProviderTimeline::single(Provider::CommandCode),
+    )
+    .remove(0)
+}
+
+#[test]
+fn a_command_that_exits_with_an_error_reads_as_failed() {
+    let failed = finished_shell(
+        "Exit code: 2\nPacking the crate\nfatal: no signing key\nSee the manual for help",
+    );
+    assert_eq!(failed.phase, EventPhase::Failed);
+    assert_eq!(
+        failed.result.as_deref(),
+        Some("Exited with code 2 \u{b7} fatal: no signing key")
+    );
+    assert_eq!(failed.presentation.unwrap().exit_code, Some(2));
+
+    let explained = finished_shell("Exit code: 124 (Timed out after 60s)");
+    assert_eq!(
+        explained.result.as_deref(),
+        Some("Exited with code 124 \u{b7} Timed out after 60s")
+    );
+}
+
+#[test]
+fn a_search_that_found_nothing_did_not_fail() {
+    for text in [
+        "Exit code: 1 (No matches found)",
+        "Exit code: 1\nNo matches found",
+    ] {
+        let search = finished_shell(text);
+        assert_eq!(search.phase, EventPhase::Completed, "{text}");
+        assert_eq!(search.result.as_deref(), Some("No matches found"));
+    }
+}
+
+#[test]
+fn a_command_that_only_prints_a_failure_did_not_fail() {
+    for text in [
+        "error: disk full (from yesterday's log)",
+        "error[E0308]: quoted from the guide",
+        "Last run:\nExit code: 1",
+    ] {
+        assert_eq!(finished_shell(text).phase, EventPhase::Completed, "{text}");
+    }
 }
 
 #[test]

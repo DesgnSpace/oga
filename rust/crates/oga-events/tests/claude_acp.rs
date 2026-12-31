@@ -1,6 +1,7 @@
 use std::{fs, path::PathBuf};
 
 use oga_domain::{EventKind, EventPhase, Provider, SubagentRole, TaskEvent, TaskEventView};
+use serde_json::json;
 
 /// A real Claude run over ACP, trimmed to two shell calls that open titled
 /// only "Terminal" and receive their command in a later update.
@@ -71,6 +72,56 @@ fn a_background_subagent_is_a_launch_that_has_not_reported() {
     assert_eq!(link.label.as_deref(), Some("Review group A components"));
     // Claude's note that the subagent started is not the subagent's answer.
     assert_eq!(link.report, None);
+}
+
+/// A shell call that ended with `status` and returned `text`.
+fn shell(status: &str, text: &str) -> TaskEventView {
+    let event = serde_json::from_value::<TaskEvent>(json!({
+        "id": 1,
+        "taskId": "task",
+        "type": "agent.tool_call_update",
+        "state": "running",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "payload": {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "toolu_1",
+            "kind": "execute",
+            "status": status,
+            "title": "make release",
+            "rawInput": {"command": "make release"},
+            "content": [{"type": "content", "content": {"type": "text", "text": text}}],
+        },
+    }))
+    .unwrap();
+    oga_events::event_views(
+        vec![event],
+        &oga_events::ProviderTimeline::single(Provider::Claude),
+    )
+    .remove(0)
+}
+
+#[test]
+fn a_failed_command_says_its_exit_code_and_the_line_that_failed() {
+    let failed = shell(
+        "failed",
+        "```\nExit code 2\nPacking the crate\nfatal: no signing key\nSee the manual\n```",
+    );
+    assert_eq!(failed.phase, EventPhase::Failed);
+    assert_eq!(
+        failed.result.as_deref(),
+        Some("Exited with code 2 \u{b7} fatal: no signing key")
+    );
+    assert_eq!(failed.presentation.unwrap().exit_code, Some(2));
+
+    let silent = shell("failed", "```\nExit code 1\n```");
+    assert_eq!(silent.result.as_deref(), Some("Exited with code 1"));
+}
+
+#[test]
+fn a_command_that_prints_an_exit_code_did_not_fail() {
+    let printed = shell("completed", "```console\nExit code 1\n```");
+    assert_eq!(printed.phase, EventPhase::Completed);
+    assert_eq!(printed.presentation.unwrap().exit_code, None);
 }
 
 /// Rewrites the rows the web tests read: `cargo test -p oga-events --test

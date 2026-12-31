@@ -793,3 +793,75 @@ describe("codex shell rows", () => {
     expect(rows[0].children).toHaveLength(1);
   });
 });
+
+describe("what a finished call opens onto", () => {
+  function search(over: Partial<TaskEventView>, payload: Record<string, unknown>): TaskEventView {
+    return {
+      ...event(1, "tool", "Web search"),
+      verb: "Searched",
+      presentation: { type: "tool", text: "winter soup" },
+      rawText: JSON.stringify(payload),
+      ...over,
+    };
+  }
+
+  it("shows what a Pi command and a Pi file read returned", () => {
+    const returned = JSON.stringify({
+      type: "tool_execution_end",
+      result: { content: [{ type: "text", text: "leek" }, { type: "text", text: "potato" }] },
+    });
+    const command: TaskEventView = {
+      ...event(1, "command", "Run command"),
+      source: "pi",
+      presentation: { type: "command", command: "cat soup.txt" },
+      rawText: returned,
+    };
+    const read: TaskEventView = {
+      ...event(2, "file", "Read file"),
+      source: "pi",
+      presentation: { type: "file", path: "/repo/soup.txt" },
+      rawText: returned,
+    };
+
+    expect(expansionFromEvent(command)).toMatchObject({ type: "command", output: "leek\npotato" });
+    expect(expansionFromEvent(read)).toMatchObject({ type: "content", text: "leek\npotato" });
+  });
+
+  it("lists the pages a Codex search returned, whatever each one leaves out", () => {
+    const found = search({ source: "codex" }, {
+      type: "item.completed",
+      item: {
+        type: "web_search",
+        query: "winter soup",
+        results: [
+          { title: "Leek soup", url: "https://example.com/leek", snippet: "Ready in 30 minutes." },
+          { url: "https://example.com/potato" },
+          { ref_id: "3" },
+        ],
+      },
+    });
+
+    expect(expansionFromEvent(found)).toMatchObject({
+      type: "content",
+      text: "Leek soup · https://example.com/leek · Ready in 30 minutes.\nhttps://example.com/potato",
+    });
+  });
+
+  it("does not claim a search found nothing when the provider sent no result", () => {
+    const silent = search({ source: "codex" }, { type: "item.completed", item: { type: "web_search", query: "winter soup" } });
+    expect(expansionFromEvent(silent)).toBeUndefined();
+
+    const none = search({ source: "cursor", result: "0 matches" }, { rawOutput: { totalMatches: 0, truncated: false } });
+    expect(expansionFromEvent(none)).toMatchObject({ text: "No matches found." });
+  });
+
+  it("shows why a search failed", () => {
+    const failed = search(
+      { source: "cursor", phase: "failed", result: "Path does not exist: /repo/menu" },
+      { rawOutput: { error: "Path does not exist: /repo/menu" } },
+    );
+    const [row] = traceRows([failed]);
+    expect(row.result).toBe("Path does not exist: menu");
+    expect(row.expansion).toMatchObject({ text: "Path does not exist: /repo/menu" });
+  });
+});

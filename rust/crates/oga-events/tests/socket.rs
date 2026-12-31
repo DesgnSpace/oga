@@ -259,6 +259,36 @@ async fn socket_batches_carry_settlement_outcomes() {
 }
 
 #[tokio::test]
+async fn a_deleted_worker_account_does_not_change_how_its_task_reads() {
+    let fixture = Fixture::new(TaskState::Running);
+    fixture.append(
+        "agent.assistant",
+        TaskState::Running,
+        json!({"type": "assistant", "message": {"content": []}}),
+    );
+    fixture
+        .store
+        .repositories()
+        .profiles()
+        .remove("profile", "2026-01-01T00:00:02.000Z")
+        .expect("profile removal");
+    let path = fixture.path("deleted.sock");
+    let handle = start_event_socket(
+        fixture.store.clone(),
+        options(path.clone(), Duration::from_secs(5)),
+    )
+    .expect("socket start");
+
+    let (mut reader, _writer) = subscribe(&path, &["task"], 0).await;
+    let _: oga_domain::HelloFrame =
+        serde_json::from_value(next_json(&mut reader).await).expect("hello");
+    let batch: oga_domain::BatchFrame =
+        serde_json::from_value(next_json(&mut reader).await).expect("replay batch");
+    assert_eq!(batch.events[0].kind, oga_domain::EventKind::Raw);
+    handle.stop();
+}
+
+#[tokio::test]
 async fn socket_keepalive_sends_an_empty_batch_for_a_quiet_task() {
     let fixture = Fixture::new(TaskState::Running);
     let path = fixture.path("keepalive.sock");
