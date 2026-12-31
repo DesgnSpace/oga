@@ -222,11 +222,19 @@ pub fn parse_opencode_v2_models(
     raw: &str,
     profile: &Profile,
 ) -> serde_json::Result<Vec<ModelInfo>> {
+    parse_opencode_v2_catalog(raw, profile).map(|(models, _)| models)
+}
+
+pub fn parse_opencode_v2_catalog(
+    raw: &str,
+    profile: &Profile,
+) -> serde_json::Result<(Vec<ModelInfo>, Vec<String>)> {
     let parsed: Value = serde_json::from_str(raw)?;
     let Some(rows) = parsed.get("data").and_then(Value::as_array) else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
-    Ok(rows
+    let mut disabled = Vec::new();
+    let models = rows
         .iter()
         .filter_map(|item| {
             let provider_id = item.get("providerID")?.as_str()?;
@@ -238,10 +246,11 @@ pub fn parse_opencode_v2_models(
             if provider_id.is_empty() || model_id.is_empty() {
                 return None;
             }
+            let id = format!("{provider_id}/{model_id}");
             if item.get("enabled").and_then(Value::as_bool) == Some(false) {
+                disabled.push(id);
                 return None;
             }
-            let id = format!("{provider_id}/{model_id}");
             let label = item
                 .get("name")
                 .and_then(Value::as_str)
@@ -285,7 +294,8 @@ pub fn parse_opencode_v2_models(
                 .into_info(profile, id, label, ModelInfoSource::Discovered),
             )
         })
-        .collect())
+        .collect();
+    Ok((models, disabled))
 }
 
 pub fn parse_antigravity_models(raw: &str, profile: &Profile) -> Vec<ModelInfo> {

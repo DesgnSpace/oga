@@ -437,7 +437,7 @@ impl McpServer {
             .map(|cwd| canonical_cwd(cwd).display().to_string())
             .unwrap_or_else(|| global_cwd().display().to_string());
         let include_usage = optional_bool(args, "usage").unwrap_or(true);
-        let mut rows = oga_http::settings::model_rows(
+        let (mut rows, warnings) = oga_http::settings::model_rows(
             &self.state.store,
             &SettingsModelQuery {
                 profile: profile_filter,
@@ -464,6 +464,9 @@ impl McpServer {
             body["usage"] = Value::Object(shaping::usage_by_profile(&mut rows));
         }
         body["models"] = Value::Array(rows.iter().map(shaping::model_view).collect());
+        if !warnings.is_empty() {
+            body["warnings"] = json!(warnings);
+        }
         if more_rows > 0 {
             body["moreRows"] = json!(more_rows);
         }
