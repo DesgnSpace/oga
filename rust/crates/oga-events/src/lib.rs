@@ -1315,19 +1315,9 @@ fn event_view_base(
         })
         .or_else(|| hook_lifecycle_detail(&event.payload))
         .or_else(|| event_detail(&event.kind, &event.payload));
-    let phase = if event.kind == "worker_stderr" {
-        EventPhase::Info
-    } else {
-        phase
-    };
     let hook_result = hook_view_presentation
         .as_ref()
         .and_then(|presentation| presentation.outcome.clone());
-    let title = if event.kind == "worker_stderr" {
-        "Worker log".to_owned()
-    } else {
-        title
-    };
     TaskEventView {
         id: event.id,
         task_id: event.task_id.clone(),
@@ -4763,6 +4753,7 @@ fn format_cost(value: f64) -> String {
 /// asking for. Only a `permission_answered` row carries one.
 struct PermissionAnswer<'a> {
     allowed: bool,
+    runs_command: bool,
     writes: bool,
     subject: Option<&'a str>,
     outside: Vec<&'a str>,
@@ -4773,6 +4764,7 @@ struct PermissionAnswer<'a> {
 fn permission_answer(payload: &BTreeMap<String, Value>) -> Option<PermissionAnswer<'_>> {
     Some(PermissionAnswer {
         allowed: payload.get("allowed")?.as_bool()?,
+        runs_command: text_value(payload.get("kind")) == Some("execute"),
         writes: text_value(payload.get("access")) == Some("write"),
         subject: text_value(payload.get("title")),
         outside: payload
@@ -4797,13 +4789,15 @@ fn permission_answer(payload: &BTreeMap<String, Value>) -> Option<PermissionAnsw
 }
 
 fn permission_title(answer: &PermissionAnswer<'_>) -> String {
-    match (answer.writes, answer.allowed) {
-        (true, true) => "Write allowed",
-        (true, false) => "Write refused",
-        (false, true) => "Read allowed",
-        (false, false) => "Read refused",
-    }
-    .to_owned()
+    let step = if answer.runs_command {
+        "Command"
+    } else if answer.writes {
+        "Write"
+    } else {
+        "Read"
+    };
+    let verdict = if answer.allowed { "allowed" } else { "refused" };
+    format!("{step} {verdict}")
 }
 
 /// What the worker wanted, and why it did not get it.
@@ -4858,7 +4852,7 @@ fn event_detail(event_type: &str, payload: &BTreeMap<String, Value>) -> Option<S
                 (provider, None) => provider,
             }
         }
-        "model_changed" => tree_value(payload, &["model"]),
+        "model_changed" => tree_value(payload, &["model"]).map(|model| format!("now using {model}")),
         "handed_off" => {
             let from_profile = tree_value(payload, &["fromProfile"]);
             let to_profile = tree_value(payload, &["toProfile"]);
@@ -4891,13 +4885,13 @@ fn event_detail(event_type: &str, payload: &BTreeMap<String, Value>) -> Option<S
                 (None, Some(context)) => Some(context.into()),
             }
         }
-        "steered" | "instruction_added" => tree_value(payload, &["instruction"]),
+        "steered" | "instruction_added" | "rearmed" => tree_value(payload, &["instruction"]),
         "steer_accepted" | "follow_up_queued" | "follow_up_started" | "resumed" => {
             let instruction = tree_value(payload, &["instruction"]).or_else(|| {
                 (event_type == "resumed")
                     .then(|| tree_value(payload, &["previousState"]))
                     .flatten()
-                    .map(|state| format!("Resuming from {state} state"))
+                    .and_then(|state| resumed_from(&state).map(str::to_owned))
             });
             match (instruction, tree_value(payload, &["reason"])) {
                 (Some(instruction), Some(reason)) => Some(format!("{instruction} · {reason}")),
@@ -4908,7 +4902,8 @@ fn event_detail(event_type: &str, payload: &BTreeMap<String, Value>) -> Option<S
             tree_value(payload, &["reason"]).map(|reason| format!("Reason: {reason}"))
         }
         "run_interrupted" => tree_value(payload, &["reason"]),
-        "queued" => tree_value(payload, &["note"]),
+        // The note is the wait that just ended, which the row before it reports.
+        "queued" => None,
         "needs_input" => tree_value(payload, &["question"]),
         "answered" => tree_value(payload, &["answer"]),
         "follow_ups_paused" => number_u64(payload.get("waiting"))
@@ -4946,16 +4941,28 @@ fn event_detail(event_type: &str, payload: &BTreeMap<String, Value>) -> Option<S
                 _ => None,
             }
         }
+        // The app reads the kind of brief off the first word.
         "handoff_brief" => {
             let tier = tree_value(payload, &["tier"]);
             let chars = number_u64(payload.get("chars"));
             match (tier, chars) {
-                (Some(tier), Some(chars)) => Some(format!("{tier} carry-over, {chars} chars")),
+                (Some(tier), Some(chars)) => {
+                    let brief = if tier == "verbatim" {
+                        "verbatim copy"
+                    } else {
+                        tier.as_str()
+                    };
+                    Some(format!(
+                        "{brief} of the earlier conversation, {chars} characters"
+                    ))
+                }
                 (tier, None) => tier,
-                (None, Some(chars)) => Some(format!("{chars} chars")),
+                (None, Some(chars)) => Some(format!("{chars} characters")),
             }
         }
-        "hold_armed" | "hold_released" => tree_value(payload, &["note"]),
+        "hold_armed" => tree_value(payload, &["note"])
+            .map(|note| note.strip_prefix("rearmed: ").unwrap_or(&note).to_owned()),
+        "hold_released" => ended_wait_detail(&tree_value(payload, &["note"])?),
         "hold_released_late" => {
             let note = tree_value(payload, &["note"]);
             let late = number_u64(payload.get("lateMinutes"));
@@ -4982,19 +4989,12 @@ fn event_detail(event_type: &str, payload: &BTreeMap<String, Value>) -> Option<S
         "hold_cross_cwd" => tree_value(payload, &["blockerId"]).map(|id| format!("Task {id}")),
         "session_rejected" => tree_value(payload, &["profile"])
             .map(|profile| format!("{profile} could not reopen it; starting fresh")),
-        "network_retry_scheduled" => {
-            let error = tree_value(payload, &["originalError"]);
-            let expires = tree_value(payload, &["expiresAt"]);
-            match (error, expires) {
-                (Some(error), Some(expires)) => {
-                    Some(format!("{error} — retries expire at {expires}"))
-                }
-                (error, None) => error,
-                (None, Some(expires)) => Some(format!("retries expire at {expires}")),
-            }
-        }
-        "network_retry_exhausted" => number_u64(payload.get("attempts"))
-            .map(|attempts| format!("{attempts} attempts, giving up")),
+        "network_retry_scheduled" => tree_value(payload, &["originalError"]),
+        "network_retry_exhausted" => match number_u64(payload.get("attempts"))? {
+            0 => None,
+            1 => Some("after 1 attempt".into()),
+            attempts => Some(format!("after {attempts} attempts")),
+        },
         // One shape across all three, so a trace that drops output twice reads
         // as one notice with one total rather than a stack of near-identical
         // rows.
@@ -5004,25 +5004,20 @@ fn event_detail(event_type: &str, payload: &BTreeMap<String, Value>) -> Option<S
             skipped_detail(malformed + oversized, "line")
         }
         "event_dropped" => skipped_detail(1, "event"),
-        "provider_retry" => Some(provider_retry_detail(payload)),
+        "provider_retry" => provider_retry_detail(payload),
         "history_dropped" => {
             let count = number_u64(payload.get("dropped"))?;
-            (count > 0).then(|| {
-                format!(
-                    "Older activity removed: {count} update{}",
-                    if count == 1 { "" } else { "s" }
-                )
-            })
+            (count > 0).then(|| format!("{count} update{}", if count == 1 { "" } else { "s" }))
         }
         "checkout_kept" | "checkout_removal_failed" => {
-            let reason = checkout_reason(&tree_value(payload, &["reason", "error"])?);
-            let lead = if event_type == "checkout_kept" {
-                "Checkout kept"
-            } else {
-                "Checkout not removed"
-            };
-            Some(format!("{lead}: {reason}"))
+            Some(checkout_reason(&tree_value(payload, &["reason", "error"])?))
         }
+        "checkout_preparation_failed" => tree_value(payload, &["error"]).map(|error| {
+            error
+                .strip_prefix("could not prepare checkout: ")
+                .unwrap_or(&error)
+                .to_owned()
+        }),
         "events_truncated" => skipped_detail(number_u64(payload.get("dropped"))?, "event"),
         "scope_auto_completed" => {
             let added = payload
@@ -5060,16 +5055,39 @@ fn event_detail(event_type: &str, payload: &BTreeMap<String, Value>) -> Option<S
     }
 }
 
+/// Where a continued run left off, for one sent on without an instruction.
+fn resumed_from(state: &str) -> Option<&'static str> {
+    match state {
+        "failed" => Some("Continued after it failed"),
+        "blocked" => Some("Continued after it was blocked"),
+        "cancelled" => Some("Continued after it was cancelled"),
+        "completed" => Some("Continued after it finished"),
+        "needs_input" => Some("Continued without an answer"),
+        "pending" => Some("Started without waiting any longer"),
+        _ => None,
+    }
+}
+
+/// A hold's note once the hold is over. A note about when or why the task would
+/// start no longer holds, so only what it waited for is kept.
+fn ended_wait_detail(note: &str) -> Option<String> {
+    if note.starts_with("moved to ") {
+        return Some(note.to_owned());
+    }
+    let note = note.strip_prefix("rearmed: ").unwrap_or(note);
+    let waited_for = note
+        .strip_prefix("waiting for ")
+        .or_else(|| note.strip_prefix("Waiting for "))?;
+    let waited_for = waited_for.split(" · ").next()?.split("; ").next()?;
+    Some(format!("no longer waiting for {waited_for}"))
+}
+
 /// What a retry the broker made on its own says: which attempt, and why the
 /// last one failed, without the transport's wording.
-fn provider_retry_detail(payload: &BTreeMap<String, Value>) -> String {
-    let stage = match (
-        number_u64(payload.get("attempt")),
-        number_u64(payload.get("maxAttempts")),
-    ) {
-        (Some(attempt), Some(limit)) => format!("retrying, attempt {attempt} of {limit}"),
-        _ => "retrying".to_owned(),
-    };
+fn provider_retry_detail(payload: &BTreeMap<String, Value>) -> Option<String> {
+    let attempt = number_u64(payload.get("attempt"))
+        .zip(number_u64(payload.get("maxAttempts")))
+        .map(|(attempt, limit)| format!("attempt {attempt} of {limit}"));
     let reason = tree_value(payload, &["error"]).map(|error| {
         let error = error
             .strip_prefix("the agent answered session/prompt with an error: ")
@@ -5079,10 +5097,8 @@ fn provider_retry_detail(payload: &BTreeMap<String, Value>) -> String {
             .unwrap_or(error)
             .to_owned()
     });
-    match reason {
-        Some(reason) => format!("Provider error · {stage} · {reason}"),
-        None => format!("Provider error · {stage}"),
-    }
+    let parts: Vec<String> = [attempt, reason].into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// A checkout notice's reason without the broker's phrasing or the absolute
@@ -5172,23 +5188,28 @@ fn event_phase(
     state: TaskState,
     payload: &BTreeMap<String, Value>,
 ) -> EventPhase {
-    if event_type == "permission_answered" {
-        // The answer is already given, so the row never reads as work in
-        // flight; only a refusal reads as something that went wrong.
-        return match permission_answer(payload) {
-            Some(answer) if !answer.allowed => EventPhase::Failed,
-            _ => EventPhase::Info,
-        };
+    if !event_type.starts_with("agent.") {
+        return own_event_phase(event_type, payload);
     }
-    if matches!(
-        event_type,
-        "agent.system" | "agent.assistant" | "transport_fallback" | "provider_retry"
-    ) || (event_type == "agent.hook" && !payload.contains_key("tool_name"))
+    if matches!(event_type, "agent.system" | "agent.assistant")
+        || (event_type == "agent.hook" && !payload.contains_key("tool_name"))
     {
         EventPhase::Info
     } else {
         phase_for_state(state)
     }
+}
+
+/// Oga's own rows record something that already happened, so none reads as work
+/// in flight, and the task's state says nothing about how the row itself went.
+fn own_event_phase(event_type: &str, payload: &BTreeMap<String, Value>) -> EventPhase {
+    if default_kind(event_type, payload) == EventKind::Error {
+        return EventPhase::Failed;
+    }
+    if event_type == "completed" {
+        return EventPhase::Completed;
+    }
+    EventPhase::Info
 }
 
 fn hook_phase(event_type: &str, state: TaskState) -> EventPhase {
@@ -5331,25 +5352,27 @@ fn lifecycle_title(event_type: &str) -> String {
         "checkout_removal_failed" => "Checkout removal failed",
         "line_dropped" | "event_dropped" | "events_truncated" => ACTIVITY_SKIPPED_TITLE,
         "history_dropped" => "Older activity removed",
-        "provider_retry" => "Provider error",
+        "provider_retry" => "Provider error, retrying",
         "handed_off" => "Handed off",
-        "handoff_brief" => "Handoff brief",
-        "run_interrupted" => "Run stopped",
-        "hold_armed" => "Waiting",
+        "handoff_brief" => "Brief for the next worker",
+        "run_interrupted" => "Run interrupted",
+        "hold_armed" => "Waiting to start",
         "hold_released" => "Continuing",
         "hold_released_late" => "Continuing (late)",
         "hold_expired" => "Wait timed out",
         "hold_dropped" => "Waiting ended",
         "hold_cross_cwd" => "Blocked by another task",
         "network_retry_scheduled" => "Network error, retrying",
-        "network_retry_exhausted" => "Network retries exhausted",
+        "network_retry_exhausted" => "Network still down, stopped retrying",
         "effort_mismatch" => "Effort mismatch",
         "steered" => "Instruction sent",
         "background_wait" => "Asked to wait for its background work",
         "instruction_added" => "Instruction added",
         "edited" => "Changed before starting",
-        "requeued" => "Back in line",
-        "permission_asked" => "Waiting for your go-ahead",
+        "requeued" => "Queued again",
+        "rearmed" => "Set to run again after other tasks",
+        "rearm_dropped" => "No longer set to run again",
+        "permission_asked" => "Asked for your permission",
         "steer_accepted" => "Instruction accepted",
         "steer_rejected" => "Instruction rejected",
         "model_changed" => "Model changed",
@@ -5364,8 +5387,8 @@ fn lifecycle_title(event_type: &str) -> String {
         "scope_ungranted" => "Default scope used",
         "resume_fallback" => "Session rebuilt from message history",
         "session_rejected" => "Previous session unavailable",
-        "worker_stderr" => "Worker stderr",
-        "completion_asserted" => "Completion asserted",
+        "worker_stderr" => "Worker log",
+        "completion_asserted" => "Marked as complete",
         "oga.orchestrator" => "Orchestrator started",
         "oga.spawned" => "Spawned by orchestrator",
         "oga.decision" => "Orchestrator decided",
@@ -5433,12 +5456,17 @@ fn event_title(event_type: &str, payload: &BTreeMap<String, Value>) -> String {
             .as_ref()
             .map_or_else(|| lifecycle_title(event_type), permission_title),
         "permission_replied" => match text_value(payload.get("answer")) {
-            Some("allow") => "You allowed it".into(),
-            Some("refuse") => "You refused it".into(),
+            Some("allow") => "You gave permission".into(),
+            Some("refuse") => "You refused permission".into(),
             Some("instead") if payload.get("scopeUpdated") == Some(&Value::Bool(true)) => {
                 "You changed what it may touch and added instructions".into()
             }
-            _ => "You refused it and said what to do instead".into(),
+            _ => "You refused permission and said what to do instead".into(),
+        },
+        "hold_armed" => match text_value(payload.get("wait")) {
+            Some("rate_limit") => "Usage limit reached".into(),
+            Some("network") => "No network connection".into(),
+            _ => lifecycle_title(event_type),
         },
         "background_wait" if ended_without_a_word(payload) => {
             "Asked for a report after it stopped without writing anything".into()
@@ -8255,17 +8283,14 @@ mod tests {
         assert_eq!(view.phase, EventPhase::Info);
         assert_eq!(
             view.detail.as_deref(),
-            Some("Provider error · retrying, attempt 1 of 2 · The usage limit has been reached")
+            Some("attempt 1 of 2 · The usage limit has been reached")
         );
     }
 
     /// Recorded: the same trace carried tombstones of 2, 3, 1 and 573.
     #[test]
     fn removed_history_says_how_many_updates_went() {
-        for (dropped, detail) in [
-            (573, "Older activity removed: 573 updates"),
-            (1, "Older activity removed: 1 update"),
-        ] {
+        for (dropped, detail) in [(573, "573 updates"), (1, "1 update")] {
             let view = event_view(
                 &provider_event(
                     617065,
@@ -8291,7 +8316,7 @@ mod tests {
         );
         assert_eq!(
             kept.detail.as_deref(),
-            Some("Checkout kept: it still has uncommitted changes")
+            Some("it still has uncommitted changes")
         );
 
         let failed = event_view(
@@ -8302,10 +8327,7 @@ mod tests {
             ),
             Provider::Claude,
         );
-        assert_eq!(
-            failed.detail.as_deref(),
-            Some("Checkout not removed: it has uncommitted work")
-        );
+        assert_eq!(failed.detail.as_deref(), Some("it has uncommitted work"));
     }
 
     /// Recorded: the update carries every model the provider offers, ~41 KB.
@@ -8414,7 +8436,7 @@ mod tests {
             ),
             Provider::OpenCode,
         );
-        assert_eq!(asked.title, "Waiting for your go-ahead");
+        assert_eq!(asked.title, "Asked for your permission");
         assert!(
             asked
                 .detail
@@ -8433,7 +8455,10 @@ mod tests {
             ),
             Provider::OpenCode,
         );
-        assert_eq!(told.title, "You refused it and said what to do instead");
+        assert_eq!(
+            told.title,
+            "You refused permission and said what to do instead"
+        );
         assert_eq!(told.detail.as_deref(), Some("keep it in the project"));
 
         let widened = event_view(
@@ -8644,7 +8669,7 @@ mod tests {
             &lifecycle_event("hold_armed", TaskState::Pending, waiting),
             Provider::Claude,
         );
-        assert_eq!(view.title, "Waiting");
+        assert_eq!(view.title, "Usage limit reached");
         assert_eq!(
             view.detail.as_deref(),
             Some("Waiting for usage to reset · resumes 14:00")
