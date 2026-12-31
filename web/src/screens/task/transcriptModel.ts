@@ -5,7 +5,6 @@ import {
   ActivityStory,
   ActivityStoryProjection,
   deriveTurnIds,
-  normalizeAntigravityEvents,
   type ActivityComposition,
   type ActivityEnding,
 } from "@/domain/activity";
@@ -528,12 +527,6 @@ function messageResponse(segment: TaskEventView[]): ResponseBlock | undefined {
 }
 
 function finalResponse(task: Task, segment: TaskEventView[], live: boolean): ResponseBlock | undefined {
-  const failure = normalizeAntigravityEvents(segment).find(
-    (event) => event.source === "antigravity" && event.phase === "failed",
-  );
-  if (failure?.detail !== undefined && failure.detail !== "") {
-    return { id: REQUEST_ID, text: failure.detail, error: true };
-  }
   if (live || task.state === "blocked" || task.state === "failed") return undefined;
   if (task.error !== undefined && task.error !== "") {
     return { id: REQUEST_ID, text: task.error, error: true };

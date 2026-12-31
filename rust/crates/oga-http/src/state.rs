@@ -390,7 +390,7 @@ fn load_event_context(store: &Store, id: &str) -> Result<Option<TaskEventContext
         .with_connection(|connection| {
             Ok(connection
                 .query_row(
-                    "SELECT t.id,t.kind,t.state,p.provider FROM tasks t LEFT JOIN profiles p ON p.id=t.profile_id AND p.deleted_at IS NULL WHERE t.id=?",
+                    "SELECT t.id,t.kind,t.state,p.provider FROM tasks t LEFT JOIN profiles p ON p.id=t.profile_id WHERE t.id=?",
                     [id],
                     |row| {
                         let kind = decode_json::<TaskKind>(

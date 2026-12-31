@@ -32,6 +32,8 @@ const TASK_LIST_ACTION_ID: &str = "task-list";
 pub struct ModelRecovery {
     /// The agent has stopped trying and needs something to change.
     pub paused: bool,
+    /// A request went through again after the failed ones.
+    pub recovered: bool,
     /// Why the provider failed, in the agent's own vocabulary.
     pub cause: Option<String>,
     pub attempt: Option<u64>,
@@ -43,8 +45,10 @@ pub struct ModelRecovery {
 impl ModelRecovery {
     pub fn from_meta(meta: &Value) -> Option<Self> {
         let recovery = meta.get("fx")?.get("modelResponseRecovery")?;
+        let state = text_value(recovery.get("state"));
         Some(Self {
-            paused: text_value(recovery.get("state")) == Some("paused"),
+            paused: state == Some("paused"),
+            recovered: state == Some("recovered"),
             cause: text_value(recovery.get("cause")).map(str::to_owned),
             attempt: number_u64(recovery.get("attempt")),
             attempt_limit: number_u64(recovery.get("attemptLimit")),
@@ -120,6 +124,9 @@ pub(crate) fn acp_event_view(
         // provider failing, and that is the one thing here a reader needs.
         "session_info_update" => Some(
             match payload.get("_meta").and_then(ModelRecovery::from_meta) {
+                Some(recovery) if recovery.recovered => {
+                    retry_view(event, provider, &Retry::Cleared)
+                }
                 Some(recovery) => recovery_view(event, provider, &recovery),
                 None => match payload.get("_meta").and_then(Retry::from_meta) {
                     Some(retry) => retry_view(event, provider, &retry),
@@ -411,6 +418,10 @@ fn tool_view(
         Some("completed") => EventPhase::Completed,
         _ => EventPhase::Started,
     };
+    let cursor_error = cursor_error(provider, payload);
+    if cursor_error.is_some() {
+        phase = EventPhase::Failed;
+    }
     let subject = text_value(payload.get("title"))
         .map(|title| cap(title.trim(), SUBJECT_LIMIT).0)
         .filter(|title| !title.is_empty());
@@ -443,26 +454,41 @@ fn tool_view(
 
     let category = category(kind);
     let mut presentation = tool_presentation(provider, &category, payload, subject.clone());
-    // A command that ran but exited non-zero is a failed call, whatever status
-    // the agent reports for the call itself.
-    if category.subject == Subject::Command
-        && let Some(code) = command_exit(payload).filter(|code| *code != 0)
-    {
-        phase = EventPhase::Failed;
-        presentation.exit_code = Some(code);
-        presentation.outcome = Some(exit_outcome(provider, code, payload));
+    if cursor_error.is_some() {
+        presentation.outcome = cursor_error;
+    } else if is_unreported_cursor_edit(provider, payload) {
+        presentation.outcome = Some("No change reported".to_owned());
     }
-    // Command Code sends no exit status, so a run that printed its own failure
-    // is the only sign it failed. Other agents report one, and their output
-    // is not read for it.
-    if provider == Provider::CommandCode
-        && category.subject == Subject::Command
-        && phase == EventPhase::Completed
-        && command_exit(payload).is_none()
-        && let Some(reason) = result_text(payload).as_deref().and_then(reported_failure)
-    {
-        phase = EventPhase::Failed;
-        presentation.outcome = Some(failed_summary(&reason));
+    if phase == EventPhase::Failed && presentation.outcome.is_none() {
+        presentation.outcome = plain_reason(payload);
+    }
+    if category.subject == Subject::Command {
+        match command_exit(provider, payload) {
+            Some(exit) if exit.is_empty_search(provider) => {
+                presentation.outcome = exit.output;
+            }
+            // A command that ran but exited non-zero is a failed call, whatever
+            // status the agent reports for the call itself.
+            Some(exit) if exit.code != 0 => {
+                phase = EventPhase::Failed;
+                presentation.exit_code = Some(exit.code);
+                presentation.outcome = Some(exit_summary(exit.code, exit.output.as_deref()));
+            }
+            Some(_) => {}
+            // Command Code writes an exit code only when it is not zero, and a
+            // pipe ends with its last program's code, so a failing test run
+            // piped into another program shows only in its own summary line.
+            None if provider == Provider::CommandCode && phase == EventPhase::Completed => {
+                if let Some(summary) = result_text(payload)
+                    .as_deref()
+                    .and_then(failed_test_summary)
+                {
+                    phase = EventPhase::Failed;
+                    presentation.outcome = Some(failed_summary(&summary));
+                }
+            }
+            None => {}
+        }
     }
     // Nothing but the agent's own title says what an uncategorised call did,
     // so that title names the row.
@@ -749,7 +775,8 @@ fn named_tool_view(
     )?;
     let mut presentation = named.presentation;
     if provider == Provider::Cursor && presentation.outcome.is_none() {
-        presentation.outcome = cursor_search_outcome(payload);
+        presentation.outcome =
+            cursor_error(provider, payload).or_else(|| cursor_search_outcome(payload));
     }
     let phase = if named.failed {
         EventPhase::Failed
@@ -1105,22 +1132,13 @@ fn outcome_beyond_path(outcome: &str, path: &str) -> Option<String> {
     }
 }
 
-/// The line of a command's output that says it failed, for an agent that
-/// reports no exit status: a failing test run, or a compiler or bun error.
-fn reported_failure(output: &str) -> Option<String> {
-    let lines = output
+/// The line a failing test run ends with, when the output holds one.
+fn failed_test_summary(output: &str) -> Option<String> {
+    output
         .lines()
         .map(|line| strip_terminal_codes(line).trim().to_owned())
-        .collect::<Vec<_>>();
-    lines
-        .iter()
         .find(|line| line.starts_with("test result: FAILED"))
-        .or_else(|| {
-            lines
-                .iter()
-                .find(|line| line.starts_with("error[") || line.starts_with("error:"))
-        })
-        .map(|line| cap(line, 120).0)
+        .map(|line| cap(&line, SUBJECT_LIMIT).0)
 }
 
 fn location_path(payload: &BTreeMap<String, Value>) -> Option<String> {
@@ -1184,7 +1202,38 @@ fn result_text(payload: &BTreeMap<String, Value>) -> Option<String> {
         .or_else(|| payload.get("rawOutput").and_then(mcp_result_text))
 }
 
-fn command_exit(payload: &BTreeMap<String, Value>) -> Option<i64> {
+/// How a command ended, and what it printed.
+struct CommandExit {
+    code: i64,
+    output: Option<String>,
+}
+
+impl CommandExit {
+    /// A search that matches nothing exits with 1, which is an answer rather
+    /// than a failure. Command Code says so in words.
+    fn is_empty_search(&self, provider: Provider) -> bool {
+        provider == Provider::CommandCode
+            && self.code == 1
+            && self.output.as_deref() == Some("No matches found")
+    }
+}
+
+fn command_exit(provider: Provider, payload: &BTreeMap<String, Value>) -> Option<CommandExit> {
+    if let Some(exit) = printed_exit(provider, payload) {
+        return Some(exit);
+    }
+    let output = content_text(payload)
+        .filter(|text| !text.starts_with("Exited with code "))
+        .map(str::to_owned)
+        .or_else(|| {
+            (provider == Provider::Cursor)
+                .then(|| command_stream(payload, true))
+                .flatten()
+        });
+    reported_exit_code(payload).map(|code| CommandExit { code, output })
+}
+
+fn reported_exit_code(payload: &BTreeMap<String, Value>) -> Option<i64> {
     let from_output = payload
         .get("rawOutput")
         .and_then(Value::as_object)
@@ -1201,16 +1250,41 @@ fn command_exit(payload: &BTreeMap<String, Value>) -> Option<i64> {
     })
 }
 
-fn exit_outcome(provider: Provider, code: i64, payload: &BTreeMap<String, Value>) -> String {
-    let streams = (provider == Provider::Cursor)
-        .then(|| command_stream(payload, true))
-        .flatten();
-    exit_summary(
-        code,
-        content_text(payload)
-            .filter(|text| !text.starts_with("Exited with code "))
-            .or(streams.as_deref()),
-    )
+/// The exit code an agent writes on the first line, above the output: Command
+/// Code as `Exit code: 1` or `Exit code: 1 (reason)`, and Claude as
+/// `Exit code 1` inside a code fence, only on a call it reports as failed.
+/// Any later line belongs to what the command printed.
+fn printed_exit(provider: Provider, payload: &BTreeMap<String, Value>) -> Option<CommandExit> {
+    let status = text_value(payload.get("status"));
+    let text = content_text(payload)?;
+    let (label, text) = match (provider, status) {
+        (Provider::CommandCode, Some("completed" | "failed")) => ("Exit code: ", text),
+        (Provider::Claude, Some("failed")) => ("Exit code ", without_fence(text)),
+        _ => return None,
+    };
+    let (first, printed) = text.split_once('\n').unwrap_or((text, ""));
+    let exit = first.trim_end().strip_prefix(label)?;
+    let (code, reason) = match exit.split_once(' ') {
+        Some((code, reason)) => (code, reason.strip_prefix('(')?.strip_suffix(')')?),
+        None => (exit, ""),
+    };
+    let output = [printed.trim(), reason]
+        .into_iter()
+        .find(|text| !text.is_empty())
+        .map(str::to_owned);
+    Some(CommandExit {
+        code: code.parse().ok()?,
+        output,
+    })
+}
+
+/// The text inside a Markdown code fence, or the text itself without one.
+fn without_fence(text: &str) -> &str {
+    text.strip_prefix("```")
+        .and_then(|rest| rest.split_once('\n'))
+        .map_or(text, |(_, body)| {
+            body.trim_end().trim_end_matches('`').trim_end()
+        })
 }
 
 /// The line range a Cursor read names in its title: "Read a.rs (281 - 730)".
@@ -1231,8 +1305,9 @@ fn location_file(payload: &BTreeMap<String, Value>) -> Option<String> {
     text_value(first.get("path")).map(str::to_owned)
 }
 
-/// What a Cursor command printed: its errors when `errors_first`, else only
-/// what it wrote to standard output.
+/// What a Cursor command printed, from the stream that says most about it: its
+/// errors when `errors_first`, else its standard output. The other stream
+/// stands in when that one is empty.
 fn command_stream(payload: &BTreeMap<String, Value>, errors_first: bool) -> Option<String> {
     let output = payload.get("rawOutput")?.as_object()?;
     let stream = |key: &str| {
@@ -1243,8 +1318,39 @@ fn command_stream(payload: &BTreeMap<String, Value>, errors_first: bool) -> Opti
     if errors_first {
         stream("stderr").or_else(|| stream("stdout"))
     } else {
-        stream("stdout")
+        stream("stdout").or_else(|| stream("stderr"))
     }
+}
+
+/// The reason a failed call gives as plain text in place of a result.
+fn plain_reason(payload: &BTreeMap<String, Value>) -> Option<String> {
+    text_value(payload.get("rawOutput")).and_then(first_line)
+}
+
+/// Why a Cursor call failed. Cursor reports such a call as completed and puts
+/// the reason in its raw output.
+fn cursor_error(provider: Provider, payload: &BTreeMap<String, Value>) -> Option<String> {
+    let finished = matches!(
+        text_value(payload.get("status")),
+        Some("completed" | "failed")
+    );
+    if provider != Provider::Cursor || !finished {
+        return None;
+    }
+    text_value(payload.get("rawOutput")?.get("error")).and_then(first_line)
+}
+
+/// Whether a Cursor edit finished without a diff, a message or an error, so
+/// nothing says that the file changed.
+fn is_unreported_cursor_edit(provider: Provider, payload: &BTreeMap<String, Value>) -> bool {
+    let is_finished_edit = text_value(payload.get("kind")) == Some("edit")
+        && text_value(payload.get("status")) == Some("completed");
+    let returned_nothing = payload.get("rawOutput").is_none_or(Value::is_null)
+        && payload
+            .get("content")
+            .and_then(Value::as_array)
+            .is_none_or(Vec::is_empty);
+    provider == Provider::Cursor && is_finished_edit && returned_nothing
 }
 
 /// How much of a file an edit changed, as lines added and removed. A new file
@@ -1802,6 +1908,47 @@ mod tests {
             "the agent's own reason stays readable without leading the row"
         );
         assert_eq!(paused.action_id.as_deref(), Some(RECOVERY_ACTION_ID));
+    }
+
+    #[test]
+    fn a_failed_read_says_why_rather_than_naming_its_own_path() {
+        let read = settled(vec![
+            json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "read-1",
+                "title": "Read notes.md",
+                "kind": "read",
+                "status": "in_progress",
+                "locations": [{"path": "/repo/notes.md"}],
+            }),
+            json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "read-1",
+                "status": "failed",
+                "rawOutput": "The model provider turned the request away.",
+            }),
+        ]);
+        assert_eq!(read.phase, EventPhase::Failed);
+        assert_eq!(
+            read.result.as_deref(),
+            Some("The model provider turned the request away.")
+        );
+    }
+
+    #[test]
+    fn a_provider_that_came_back_ends_the_retry_row() {
+        let recovered = view(json!({
+            "sessionUpdate": "session_info_update",
+            "_meta": {"fx": {"modelResponseRecovery": {
+                "state": "recovered",
+                "kind": "auto_recovered",
+                "attempt": 3,
+                "attemptLimit": 10,
+            }}},
+        }));
+        assert_eq!(recovered.title, "Retry succeeded");
+        assert_eq!(recovered.phase, EventPhase::Completed);
+        assert_eq!(recovered.action_id.as_deref(), Some(RECOVERY_ACTION_ID));
     }
 
     #[test]

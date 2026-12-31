@@ -2132,16 +2132,26 @@ fn item_event_view(
     // with, and as a call its message would print twice on one row.
     if item_type == "error" {
         let message = string_value(item, &["message", "error"]);
+        let (kind, phase, title, minor) = if is_codex_warning(item, message.as_deref()) {
+            (
+                EventKind::Lifecycle,
+                EventPhase::Info,
+                "Warning",
+                Some(true),
+            )
+        } else {
+            (EventKind::Error, EventPhase::Failed, "Error", None)
+        };
         return Some(provider_view(
             event,
             provider,
-            EventKind::Error,
-            EventPhase::Failed,
-            "Error",
+            kind,
+            phase,
+            title,
             ProviderViewOptions {
                 detail: message,
                 presentation: None,
-                minor: None,
+                minor,
             },
         ));
     }
@@ -2243,9 +2253,8 @@ fn item_event_view(
         // completed event's `action.queries` is the real, possibly multi-query,
         // search plan and is what the row must show.
         "web_search" => {
-            let queries = item
-                .get("action")
-                .and_then(Value::as_object)
+            let action = item.get("action").and_then(Value::as_object);
+            let queries = action
                 .and_then(|action| action.get("queries"))
                 .and_then(Value::as_array)
                 .map(|values| {
@@ -2263,29 +2272,49 @@ fn item_event_view(
                 .or_else(|| string_value(item, &["query"]));
             presentation.outcome =
                 (queries.len() > 1).then(|| format!("{} queries", queries.len()));
-            // Codex runs a page fetch through this item too: an `other` action
-            // whose query is the address. The started event has no query yet,
-            // so it reads as a search until the address arrives.
-            let fetch = item
-                .get("action")
-                .and_then(|action| text_value(action.get("type")))
-                == Some("other")
-                && presentation
-                    .text
-                    .as_deref()
-                    .is_some_and(|query| query.starts_with("http"));
-            if fetch {
-                (
+            let address = action.and_then(|action| string_value(action, &["url"]));
+            let query_is_address = presentation
+                .text
+                .as_deref()
+                .is_some_and(|query| query.starts_with("http"));
+            // Codex opens pages and looks inside them through this item too.
+            // The started event does not say which yet, so it reads as a
+            // search until the action arrives.
+            match action.and_then(|action| text_value(action.get("type"))) {
+                Some("open_page") => {
+                    presentation.text = address.or(presentation.text);
+                    (
+                        "Fetch page".to_owned(),
+                        tool_verb("webfetch", complete),
+                        Some(presentation),
+                    )
+                }
+                Some("other") if query_is_address => (
                     "Fetch page".to_owned(),
                     tool_verb("webfetch", complete),
                     Some(presentation),
-                )
-            } else {
-                (
+                ),
+                Some("find_in_page") => {
+                    let pattern = action.and_then(|action| string_value(action, &["pattern"]));
+                    if let (Some(pattern), Some(address)) = (pattern, address) {
+                        presentation.text = Some(format!("{pattern} in {address}"));
+                    }
+                    let verb = if complete {
+                        "Looked for"
+                    } else {
+                        "Looking for"
+                    };
+                    (
+                        "Find in page".to_owned(),
+                        verb.to_owned(),
+                        Some(presentation),
+                    )
+                }
+                _ => (
                     "Web search".to_owned(),
                     tool_verb("websearch", complete),
                     Some(presentation),
-                )
+                ),
             }
         }
         "todo_list" => {
@@ -2386,6 +2415,33 @@ fn item_event_view(
     view.action_id = item_id.clone();
     view.source_id = Some(item_id);
     Some(view)
+}
+
+/// Whether a Codex error item is only advice, so the run goes on unharmed. An
+/// item without a severity counts only when its text is a known notice.
+fn is_codex_warning(item: &Map<String, Value>, message: Option<&str>) -> bool {
+    match text_value(item.get("severity")) {
+        Some(severity) => severity == "warning",
+        None => message.is_some_and(|message| {
+            is_codex_deprecation(message)
+                || is_codex_instruction_size_notice(message)
+                || message.starts_with("Skill descriptions were shortened")
+        }),
+    }
+}
+
+/// "`old_setting` is deprecated. Use `new_setting`."
+fn is_codex_deprecation(message: &str) -> bool {
+    message.starts_with('`') && message.contains("` is deprecated")
+}
+
+/// Codex read only part of the project's instructions, or found them long.
+fn is_codex_instruction_size_notice(message: &str) -> bool {
+    let cut_short =
+        message.starts_with("Loaded only ") && message.contains("project instruction budget");
+    let too_long = message.starts_with("Combined user instructions use ")
+        && message.contains("`project_doc_max_bytes`");
+    cut_short || too_long
 }
 
 /// The most useful phrase in an error message: the words after the last `: `,
@@ -4778,7 +4834,14 @@ fn event_detail(event_type: &str, payload: &BTreeMap<String, Value>) -> Option<S
             .and_then(permission_detail),
         "permission_asked" => tree_value(payload, &["question"]),
         "permission_replied" => tree_value(payload, &["instruction"]),
-        "transport_fallback" => tree_value(payload, &["detail"]),
+        "transport_fallback" => tree_value(payload, &["detail"]).map(|detail| {
+            if detail.starts_with("spawn: could not spawn") {
+                "This worker's direct connection is not available, so Oga runs its command line instead."
+                    .to_owned()
+            } else {
+                detail
+            }
+        }),
         "worker_spawned" => {
             let cursor = tree_value(payload, &["provider"]).as_deref() == Some("cursor");
             let provider = tree_value(payload, &["provider"]).map(|value| humanize(&value));
@@ -5356,6 +5419,14 @@ fn default_kind(event_type: &str, payload: &BTreeMap<String, Value>) -> EventKin
     }
 }
 
+/// Whether the worker had written nothing when Oga asked it to go on.
+fn ended_without_a_word(payload: &BTreeMap<String, Value>) -> bool {
+    payload
+        .get("said")
+        .and_then(Value::as_str)
+        .is_some_and(|said| said.trim().is_empty())
+}
+
 fn event_title(event_type: &str, payload: &BTreeMap<String, Value>) -> String {
     match event_type {
         "permission_answered" => permission_answer(payload)
@@ -5364,8 +5435,14 @@ fn event_title(event_type: &str, payload: &BTreeMap<String, Value>) -> String {
         "permission_replied" => match text_value(payload.get("answer")) {
             Some("allow") => "You allowed it".into(),
             Some("refuse") => "You refused it".into(),
+            Some("instead") if payload.get("scopeUpdated") == Some(&Value::Bool(true)) => {
+                "You changed what it may touch and added instructions".into()
+            }
             _ => "You refused it and said what to do instead".into(),
         },
+        "background_wait" if ended_without_a_word(payload) => {
+            "Asked for a report after it stopped without writing anything".into()
+        }
         "agent.system" => match system_subtype(payload) {
             "init" => "Session started".into(),
             "task_started" => SUBAGENT_STARTED_TITLE.into(),
@@ -7286,6 +7363,77 @@ mod tests {
         assert_eq!(item.result, None);
     }
 
+    #[test]
+    fn codex_notices_are_warnings_and_unknown_messages_stay_errors() {
+        for item in [
+            serde_json::json!({
+                "type": "error",
+                "severity": "warning",
+                "message": "The old cache folder will be removed soon.",
+            }),
+            serde_json::json!({
+                "type": "error",
+                "message": "`[features].old_switch` is deprecated. Use `[tools].new_switch`.",
+            }),
+            serde_json::json!({
+                "type": "error",
+                "message": "Loaded only 100 of 250 bytes from `/repo/AGENTS.md` under the 100-byte project instruction budget.",
+            }),
+            serde_json::json!({
+                "type": "error",
+                "message": "Combined user instructions use 250 bytes, above the 100-byte `project_doc_max_bytes` setting.",
+            }),
+        ] {
+            let notice = codex_view(item.clone());
+            assert_eq!(notice.title, "Warning", "{item}");
+            assert_eq!(notice.kind, EventKind::Lifecycle);
+            assert_eq!(notice.phase, EventPhase::Info);
+            assert_eq!(notice.minor, Some(true));
+            assert_eq!(notice.detail.as_deref(), item["message"].as_str());
+        }
+
+        for item in [
+            serde_json::json!({"type": "error", "message": "The model `old-model` is deprecated and cannot be used."}),
+            serde_json::json!({
+                "type": "error",
+                "severity": "error",
+                "message": "`[features].old_switch` is deprecated.",
+            }),
+        ] {
+            let error = codex_view(item.clone());
+            assert_eq!(error.title, "Error", "{item}");
+            assert_eq!(error.phase, EventPhase::Failed);
+        }
+    }
+
+    #[test]
+    fn codex_opening_a_page_or_looking_inside_it_is_not_a_web_search() {
+        let opened = codex_view(serde_json::json!({
+            "type": "web_search",
+            "query": "",
+            "action": {"type": "open_page", "url": "https://example.com/guide"}
+        }));
+        assert_eq!(opened.title, "Fetch page");
+        assert_eq!(opened.verb.as_deref(), Some("Fetched"));
+        assert_eq!(opened.target.as_deref(), Some("https://example.com/guide"));
+
+        let looked = codex_view(serde_json::json!({
+            "type": "web_search",
+            "query": "'refunds' in https://example.com/guide",
+            "action": {
+                "type": "find_in_page",
+                "url": "https://example.com/guide",
+                "pattern": "refunds"
+            }
+        }));
+        assert_eq!(looked.title, "Find in page");
+        assert_eq!(looked.verb.as_deref(), Some("Looked for"));
+        assert_eq!(
+            looked.target.as_deref(),
+            Some("refunds in https://example.com/guide")
+        );
+    }
+
     /// Bug: a wait that names no subagent rendered as "Used Waiting for
     /// subagents".
     #[test]
@@ -8288,6 +8436,23 @@ mod tests {
         assert_eq!(told.title, "You refused it and said what to do instead");
         assert_eq!(told.detail.as_deref(), Some("keep it in the project"));
 
+        let widened = event_view(
+            &lifecycle_event(
+                "permission_replied",
+                TaskState::Running,
+                payload(serde_json::json!({
+                    "answer": "instead",
+                    "scopeUpdated": true,
+                    "instruction": "you can use the docs folder",
+                })),
+            ),
+            Provider::OpenCode,
+        );
+        assert_eq!(
+            widened.title,
+            "You changed what it may touch and added instructions"
+        );
+
         let refused = event_view(
             &lifecycle_event(
                 "permission_answered",
@@ -8311,7 +8476,7 @@ mod tests {
     /// Recorded from Codex's and Pi's probes, both of which fell back to their
     /// command line when ACP could not be reached.
     #[test]
-    fn falling_back_to_the_command_line_says_so_and_keeps_the_reason() {
+    fn falling_back_to_the_command_line_says_so_in_plain_words() {
         let view = event_view(
             &lifecycle_event(
                 "transport_fallback",
@@ -8338,8 +8503,52 @@ mod tests {
         assert_eq!(
             view.detail.as_deref(),
             Some(
-                "spawn: could not spawn provider in /repo: No such file or directory (os error 2)"
+                "This worker's direct connection is not available, so Oga runs its command line instead."
             )
+        );
+        assert!(
+            view.raw_text
+                .is_some_and(|raw| raw.contains("could not spawn provider in /repo")),
+            "the reason stays in the record"
+        );
+
+        let refused = event_view(
+            &lifecycle_event(
+                "transport_fallback",
+                TaskState::Running,
+                BTreeMap::from([(
+                    "detail".to_owned(),
+                    serde_json::json!("initialize: sign in to continue"),
+                )]),
+            ),
+            Provider::Codex,
+        );
+        assert_eq!(
+            refused.detail.as_deref(),
+            Some("initialize: sign in to continue")
+        );
+    }
+
+    #[test]
+    fn asking_a_silent_worker_for_its_report_is_not_waiting_for_background_work() {
+        let asked = |said: &str| {
+            event_view(
+                &lifecycle_event(
+                    "background_wait",
+                    TaskState::Running,
+                    BTreeMap::from([("said".to_owned(), serde_json::json!(said))]),
+                ),
+                Provider::Claude,
+            )
+            .title
+        };
+        assert_eq!(
+            asked(""),
+            "Asked for a report after it stopped without writing anything"
+        );
+        assert_eq!(
+            asked("The build is still running."),
+            "Asked to wait for its background work"
         );
     }
 

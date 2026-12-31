@@ -486,6 +486,13 @@ describe("a Command Code run", () => {
     expect(edits.length).toBeGreaterThan(0);
     for (const row of edits) expect(row.result ?? "").not.toContain("/");
   });
+
+  it("opens an edit onto its diff, not the note that ended it", async () => {
+    const edits = (await rows()).filter((row) => row.event?.title === "Edit file");
+
+    expect(edits.length).toBeGreaterThan(0);
+    expect(edits.map((row) => row.expansion?.type)).toEqual(edits.map(() => "changes"));
+  });
 });
 
 describe("a Cursor run", () => {
@@ -512,6 +519,46 @@ describe("a Cursor run", () => {
     expect(failed?.expansion?.type).toBe("command");
     const output = failed?.expansion?.type === "command" ? failed.expansion.output : undefined;
     expect(output).toContain("error: route 5");
+  });
+});
+
+describe("an agent call whose updates bring it in parts", () => {
+  function part(id: number, over: Partial<TaskEventView>, payload: Record<string, unknown>): TaskEventView {
+    return { ...agentCall(id, "call_1", over.phase !== "started"), result: undefined, ...over, rawText: JSON.stringify(payload) };
+  }
+
+  it("opens an Antigravity command onto the output its last update brought", () => {
+    const shell = { kind: "command", title: "Run command", target: "ls menu", detail: "ls menu" } as const;
+    const presentation = { type: "command", command: "ls menu", text: "ls menu" } as const;
+    const [row] = callRows([
+      part(1, { ...shell, presentation, phase: "started" }, { kind: "execute", rawInput: { CommandLine: "ls menu" } }),
+      part(2, { ...shell, presentation, phase: "completed" }, {
+        status: "completed",
+        rawOutput: { commandLine: "ls menu", exitCode: 0, combinedOutput: "soups.md\nsalads.md\n" },
+      }),
+    ]);
+
+    expect(expansionFromEvent(row)).toEqual({ type: "command", command: "ls menu", output: "soups.md\nsalads.md" });
+  });
+
+  it("names a call by the tool that arrives after a stand-in title", () => {
+    const named = (title: string) => ({
+      kind: "tool" as const,
+      title,
+      target: title,
+      detail: title,
+      presentation: { type: "tool" as const, text: title },
+    });
+    const [row] = callRows([
+      part(1, { ...named("MCP: tool"), verb: "Using", phase: "started" }, { title: "MCP: tool", rawInput: {} }),
+      part(2, { ...named("recipes: search"), verb: "Using", phase: "started", complete: false }, { title: "recipes: search" }),
+      part(3, { ...named("recipes: search"), verb: "Used", phase: "completed" }, { status: "completed", rawOutput: { success: true } }),
+    ]);
+
+    expect(row.title).toBe("recipes: search");
+    expect(row.target).toBe("recipes: search");
+    expect(row.presentation?.text).toBe("recipes: search");
+    expect(row.verb).toBe("Used");
   });
 });
 

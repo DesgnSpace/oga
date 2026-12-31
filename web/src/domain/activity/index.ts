@@ -1493,21 +1493,43 @@ function settleAction(first: TaskEventView, later: TaskEventView): TaskEventView
  * Whether an update brought the call's diff, output, or result along, or only
  * moved its status: a status-only update must not replace the payload the
  * row expands into. A file change can be sized from input sent earlier, so it
- * counts only when the update holds the change itself.
+ * counts only when the update holds the change itself, and a row that already
+ * holds one gives it up only for another.
  */
-function carriesPayload(update: TaskEventView): boolean {
+function carriesPayload(row: TaskEventView, update: TaskEventView): boolean {
+  if (row.kind === "file" && holdsChange(row)) return holdsChange(update);
   if (update.result !== undefined || update.presentation?.outcome !== undefined) return true;
-  if (update.presentation?.change === undefined) return false;
-  return update.rawText !== undefined && fileChangeFromRaw(update.rawText) !== undefined;
+  if (holdsOutput(update)) return true;
+  return update.presentation?.change !== undefined && holdsChange(update);
+}
+
+function holdsChange(event: TaskEventView): boolean {
+  return event.rawText !== undefined && fileChangeFromRaw(event.rawText) !== undefined;
+}
+
+const OUTPUT_FIELDS = ["stdout", "stderr", "combinedOutput", "error"];
+
+/**
+ * Whether an update holds what the call printed or why it failed. Antigravity
+ * also sends a plain sentence as `rawOutput`, which describes the call.
+ */
+function holdsOutput(update: TaskEventView): boolean {
+  if (update.rawText === undefined) return false;
+  const payload = parseRawJson(update.rawText);
+  if (typeof payload !== "object" || payload === null || !("rawOutput" in payload)) return false;
+  const output = payload.rawOutput;
+  return typeof output === "object" && output !== null && OUTPUT_FIELDS.some((field) => field in output);
 }
 
 /**
- * Claude opens a call before it has the input, titled only "Read File", so the
- * first update that brings the file or the tool's readable name names the row.
+ * Claude opens a call before it has the input, titled only "Read File", and
+ * Cursor titles one "MCP: tool" until it knows which, so the update that
+ * brings the file or the tool's readable name names the row.
  */
 function namedAgentCall(first: TaskEventView, later: TaskEventView): TaskEventView {
   const bringsFile = first.presentation?.path === undefined && later.presentation?.path !== undefined;
-  const bringsName = namedByAgentTitle(first) && !namedByAgentTitle(later) && later.presentation?.text !== undefined;
+  const isRenamed = !namedByAgentTitle(later) || later.title !== first.title;
+  const bringsName = namedByAgentTitle(first) && isRenamed && later.presentation?.text !== undefined;
   if (!bringsFile && !bringsName) return first;
   return {
     ...first,
@@ -1577,7 +1599,7 @@ function settleAgentCall(opened: TaskEventView, later: TaskEventView): TaskEvent
     verb,
     target: named.target ?? unnamed.target,
     result: later.result ?? first.result,
-    rawText: carriesPayload(later) ? (later.rawText ?? first.rawText) : first.rawText,
+    rawText: carriesPayload(first, later) ? (later.rawText ?? first.rawText) : first.rawText,
     presentation: first.presentation && {
       ...first.presentation,
       text: named.presentation?.text ?? unnamed.presentation?.text,

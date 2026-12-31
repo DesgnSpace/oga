@@ -292,20 +292,13 @@ export function expansionFromEvent(event: TaskEventView): EventExpansion | undef
 
   if (raw) {
     const isSearch = event.verb === "Searched" || event.verb === "Found";
-    const keys =
-      event.kind === "file"
-        ? ["content", "text", "file_text", "fileText", "output", "result"]
-        : ["stdout", "result", "output", "matches", "content", "message"];
-    // A hook-driven tool call nests its output one level down, under
-    // `tool_response`; only fall back to that wrapper itself once none of the
-    // keys above turned up anywhere inside it.
-    let text = acpContentText(raw) ?? findText(raw, keys) ?? (event.kind === "file" ? undefined : findText(raw, ["tool_response"]));
-    // A search that reports a count without its hits has found something.
-    const reportedHits = /^[1-9]\d*\+? (file|match)/.test(event.result ?? "");
-    if (isSearch && !reportedHits && (text === undefined || text.trim() === "")) {
-      text = event.verb === "Found" ? "No files found." : "No matches found.";
+    let text = returnedText(event, raw);
+    if (isSearch && (text === undefined || text.trim() === "")) {
+      const nothing = event.verb === "Found" ? "No files found." : "No matches found.";
+      text = foundNothing(event, raw) ? nothing : undefined;
     }
-    const path = event.presentation?.path;
+    // A read that failed returns its reason, which is not the file's own text.
+    const path = event.phase === "failed" ? undefined : event.presentation?.path;
     const previewKind = event.kind === "file" ? previewKindFromPath(path) : undefined;
     const imageDataUrl = previewKind === "image" ? imageDataUrlFromRaw(raw) : undefined;
     const imageReadFailed = previewKind === "image" && imageDataUrl === undefined && /"status"\s*:\s*"error"/.test(raw);
@@ -1295,18 +1288,82 @@ function imageDataUrlFromRaw(raw: string): string | undefined {
   return findImageDataUrl(value);
 }
 
-function commandOutput(raw: string): string | undefined {
-  return streamsText(raw) ?? findText(raw, ["stdout", "stderr", "output", "rawOutput", "aggregated_output"]) ?? acpContentText(raw) ?? findText(raw, ["tool_response"]);
+/** What a tool other than a shell returned, from whichever field its provider reports it in. */
+function returnedText(event: TaskEventView, raw: string): string | undefined {
+  const reported = acpContentText(raw) ?? webResultsText(raw) ?? streamsText(raw) ?? piResultText(raw);
+  if (reported !== undefined) return reported;
+  if (event.kind === "file") return findText(raw, ["content", "text", "file_text", "fileText", "output", "result"]);
+  // A hook-driven tool call nests its output one level down, under
+  // `tool_response`; only fall back to that wrapper itself once none of the
+  // keys before it turned up anywhere inside it.
+  return findText(raw, ["stdout", "result", "output", "matches", "content", "message"]) ?? findText(raw, ["tool_response"]);
 }
 
-/** A result that keeps what a command wrote and what it complained about apart reads as both, errors last. */
+/** Whether a search reports a count of zero or an empty output field. One that sends neither has not said what it found. */
+function foundNothing(event: TaskEventView, raw: string): boolean {
+  if (event.phase !== "completed") return false;
+  const count = /^(\d+)\+? (?:file|match)/.exec(event.result ?? event.presentation?.outcome ?? "")?.[1];
+  if (count !== undefined) return Number(count) === 0;
+
+  const payload = parseRawJson(raw);
+  const output = findValue(payload, ["stdout", "combinedOutput", "result", "output", "content"]);
+  const hits = findValue(payload, ["matches", "results"]);
+  const isOutputEmpty = typeof output === "string" && output.trim() === "";
+  const isHitListEmpty = Array.isArray(hits) && hits.length === 0;
+  return isOutputEmpty || isHitListEmpty;
+}
+
+/** The pages a Codex web search or page visit returned, one per line. */
+function webResultsText(raw: string): string | undefined {
+  const item = objectValue(objectValue(parseRawJson(raw))?.item);
+  if (item?.type !== "web_search" || !Array.isArray(item.results)) return undefined;
+  const lines = item.results.map(webResultLine).filter((line) => line !== "");
+  return lines.length > 0 ? lines.join("\n") : undefined;
+}
+
+function webResultLine(result: unknown): string {
+  const page = objectValue(result);
+  return [page?.title, page?.url, page?.snippet]
+    .filter(hasText)
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .join(" · ");
+}
+
+/** Pi wraps a tool's text blocks in its `result`. */
+function piResultText(raw: string): string | undefined {
+  const content = objectValue(objectValue(parseRawJson(raw))?.result)?.content;
+  return Array.isArray(content) ? stringValue(content) : undefined;
+}
+
+function objectValue(value: unknown): Record<string, unknown> | undefined {
+  // SAFETY: parsed JSON that is an object and not an array is keyed by strings.
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function hasText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function commandOutput(raw: string): string | undefined {
+  return (
+    streamsText(raw) ??
+    piResultText(raw) ??
+    findText(raw, ["stdout", "stderr", "output", "rawOutput", "aggregated_output"]) ??
+    acpContentText(raw) ??
+    findText(raw, ["tool_response"])
+  );
+}
+
+/**
+ * A result that keeps what a command wrote and what it complained about apart
+ * reads as both, errors last. Antigravity joins the two itself, and Cursor
+ * gives only the error for a call that could not run.
+ */
 function streamsText(raw: string): string | undefined {
-  const value = parseRawJson(raw);
-  if (typeof value !== "object" || value === null) return undefined;
-  const output = (value as { rawOutput?: unknown }).rawOutput;
-  if (typeof output !== "object" || output === null) return undefined;
-  const { stdout, stderr } = output as { stdout?: unknown; stderr?: unknown };
-  const parts = [stdout, stderr].filter((part): part is string => typeof part === "string" && part.trim() !== "");
+  const output = objectValue(objectValue(parseRawJson(raw))?.rawOutput);
+  if (output === undefined) return undefined;
+  const streams = [output.stdout, output.stderr].filter(hasText);
+  const parts = [...(streams.length > 0 ? streams : [output.combinedOutput]), output.error].filter(hasText);
   return parts.length > 0 ? parts.map((part) => part.replace(/\s+$/, "")).join("\n") : undefined;
 }
 

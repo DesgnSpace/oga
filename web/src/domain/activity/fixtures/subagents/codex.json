@@ -27,7 +27,7 @@
     "kind": "lifecycle",
     "phase": "info",
     "title": "Using the command line",
-    "detail": "spawn: could not spawn provider in /Users/malico/desgn/oga: No such file or directory (os error 2)",
+    "detail": "This worker's direct connection is not available, so Oga runs its command line instead.",
     "rawText": "{\n  \"detail\": \"spawn: could not spawn provider in /Users/malico/desgn/oga: No such file or directory (os error 2)\",\n  \"reason\": \"unavailable\",\n  \"transport\": \"cli\"\n}",
     "createdAt": "2026-09-24T19:15:06.595Z"
   },
@@ -86,12 +86,13 @@
     "taskId": "subagent-fixture",
     "source": "codex",
     "type": "agent.item.completed",
-    "kind": "error",
-    "phase": "failed",
-    "title": "Error",
+    "kind": "lifecycle",
+    "phase": "info",
+    "title": "Warning",
     "detail": "Skill descriptions were shortened to fit the skills context budget. Codex can still see every skill, but some descriptions are shorter. Disable unused skills or plugins to leave more room for the rest.",
     "rawText": "{\n  \"item\": {\n    \"id\": \"item_0\",\n    \"message\": \"Skill descriptions were shortened to fit the skills context budget. Codex can still see every skill, but some descriptions are shorter. Disable unused skills or plugins to leave more room for the rest.\",\n    \"type\": \"error\"\n  },\n  \"type\": \"item.completed\"\n}",
-    "createdAt": "2026-09-24T19:15:10.558Z"
+    "createdAt": "2026-09-24T19:15:10.558Z",
+    "minor": true
   },
   {
     "id": 499688,

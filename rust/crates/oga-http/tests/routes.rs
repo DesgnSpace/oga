@@ -1174,6 +1174,58 @@ async fn sse_pointers_carry_the_task_state_not_the_one_stamped_on_the_row() {
 }
 
 #[tokio::test]
+async fn activity_still_loads_after_its_worker_account_is_deleted() {
+    let fixture = Fixture::new();
+    let event = fixture
+        .store
+        .repositories()
+        .events()
+        .append(&TaskEvent {
+            id: 0,
+            task_id: "task".into(),
+            kind: "agent.assistant".into(),
+            state: TaskState::Completed,
+            payload: BTreeMap::from([(String::from("type"), json!("assistant"))]),
+            created_at: "2026-01-01T00:01:00.000Z".into(),
+            turn_id: None,
+        })
+        .expect("worker event");
+    let deleted = request(
+        &fixture.router,
+        Method::DELETE,
+        "/api/profiles/profile",
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+
+    let (status, activity) = json_response(
+        request(
+            &fixture.router,
+            Method::GET,
+            "/api/tasks/task/events",
+            Body::empty(),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{activity}");
+    assert!(activity.to_string().contains("Task queued"), "{activity}");
+
+    // The live feed reads the row as the worker's own kind of update too.
+    let live = request(
+        &fixture.router,
+        Method::GET,
+        &format!("/api/events?after={}&task=task", event - 1),
+        Body::empty(),
+    )
+    .await;
+    let frames = sse_frames(live, 2).await;
+    assert_eq!(frames[1].1["id"], event);
+    assert_eq!(frames[1].1["kind"], "raw");
+}
+
+#[tokio::test]
 async fn sse_route_reports_stale_cursors_and_invalid_queries() {
     let fixture = Fixture::new();
     let saved_cursor = fixture
