@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use oga_domain::{
-    ArchivedFilter, ConsumerCursor, HoldArgs, ListOrder, MemoryEntry, Profile, ProfileFailure,
-    ProfileSuccess, ScopeGrant, SpendTotals, StateFilter, Task, TaskEvent, TaskHold, TaskKind,
-    TaskListQuery, TaskMatch, TaskScope, TaskState, TaskTurn, TaskTurnStatus,
+    ArchivedFilter, ConsumerCursor, HoldArgs, ListOrder, MemoryEntry, Prerequisite, Profile,
+    ProfileFailure, ProfileSuccess, ScopeGrant, SpendTotals, StateFilter, Task, TaskEvent,
+    TaskHold, TaskKind, TaskListQuery, TaskMatch, TaskScope, TaskState, TaskTurn, TaskTurnStatus,
 };
 use rusqlite::{OptionalExtension, Row, params, params_from_iter};
 use serde::{Serialize, de::DeserializeOwned};
@@ -60,11 +60,23 @@ pub fn attach_task_dependencies(
     task: &mut Task,
 ) -> rusqlite::Result<()> {
     let mut statement = connection.prepare_cached(
-        "SELECT blocker_id FROM task_dependencies WHERE task_id=? ORDER BY rowid",
+        "SELECT tasks.id,tasks.title,tasks.state FROM task_dependencies JOIN tasks ON tasks.id=task_dependencies.blocker_id WHERE task_dependencies.task_id=? ORDER BY task_dependencies.rowid",
     )?;
-    task.depends_on = statement
-        .query_map([&task.id], |row| row.get(0))?
+    task.prerequisites = statement
+        .query_map([&task.id], |row| {
+            Ok(Prerequisite {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                state: decode(&format!("\"{}\"", row.get::<_, String>(2)?))
+                    .map_err(store_row_error)?,
+            })
+        })?
         .collect::<Result<_, _>>()?;
+    task.depends_on = task
+        .prerequisites
+        .iter()
+        .map(|prerequisite| prerequisite.id.clone())
+        .collect();
     if task.depends_on.is_empty() {
         return Ok(());
     }
@@ -664,6 +676,7 @@ fn task_from_row(r: &Row<'_>) -> rusqlite::Result<Task> {
         hold: None,
         attachments: Vec::new(),
         depends_on: Vec::new(),
+        prerequisites: Vec::new(),
         on_blocker_failure: None,
     })
 }

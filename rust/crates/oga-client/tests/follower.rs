@@ -199,6 +199,7 @@ fn pointer(task_id: &str, cursor: i64) -> EventPointer {
         at: "2026-01-01T00:00:00.000Z".to_owned(),
         title: "Step".to_owned(),
         summary: "step".to_owned(),
+        reason: None,
         turn_id: None,
     }
 }

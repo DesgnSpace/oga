@@ -373,12 +373,11 @@ impl<C: Clock> HoldSweep<C> {
                 .iter()
                 .find(|blocker| blocker.stops_dependents(policy))
             {
-                let reason = format!(
-                    "prerequisite {} ended {}; {}",
-                    blocker.id,
-                    blocker.state.as_str(),
-                    hold.note
-                );
+                let name = lifecycle::load_task(&self.store, &blocker.id)?
+                    .and_then(|task| task.title)
+                    .unwrap_or_else(|| blocker.id.clone());
+                let ending = format!("prerequisite {name} ended {}", blocker.state.as_str());
+                let reason = format!("{ending}; {}", hold.note);
                 // A rearmed task ran before, so it is never revived as one
                 // that has yet to start; it waits for the next rearm.
                 let dependency_blocked = hold.args.rearm.is_none();
@@ -387,7 +386,7 @@ impl<C: Clock> HoldSweep<C> {
                     &self.store,
                     hold,
                     "hold_dropped",
-                    json!({"reason": format!("prerequisite {} ended {}", blocker.id, blocker.state.as_str())}),
+                    json!({"reason": ending}),
                     now_iso,
                 )?;
                 return Ok(HoldAction::Blocked);
@@ -872,6 +871,7 @@ pub(crate) mod tests {
             hold: None,
             attachments: Vec::new(),
             depends_on: Vec::new(),
+            prerequisites: Vec::new(),
             on_blocker_failure: None,
         }
     }
@@ -1172,6 +1172,58 @@ pub(crate) mod tests {
         fn network_available(&self) -> Result<bool, String> {
             *self.network_checks.lock().expect("count") += 1;
             Ok(false)
+        }
+    }
+
+    #[test]
+    fn a_task_blocked_by_an_ended_prerequisite_names_it() {
+        let (_directory, store, clock, cwd) = service();
+        let sweep = HoldSweep::with_clock(store.clone(), clock.clone());
+        let now = lifecycle::iso_from_system_time(clock.now());
+        let blocker = Task {
+            title: Some("Draft the menu".into()),
+            ..task("9f31c2d4", &cwd, TaskState::Failed)
+        };
+        store
+            .repositories()
+            .tasks()
+            .insert(&blocker)
+            .expect("blocker");
+        store
+            .transaction(|tx| {
+                tx.execute(
+                    "UPDATE tasks SET title=? WHERE id=?",
+                    params![blocker.title, blocker.id],
+                )?;
+                Ok(())
+            })
+            .expect("title");
+        dependencies::add_dependencies(&store, "held", std::slice::from_ref(&blocker.id), &now)
+            .expect("dependency");
+        arm_as_stored(
+            &store,
+            &dependencies::dependency_hold(
+                "held",
+                &[blocker],
+                oga_domain::OnBlockerFailure::Hold,
+                None,
+                &now,
+            ),
+        );
+
+        sweep
+            .sweep_with(&answer(Availability::available(), true))
+            .expect("sweep");
+
+        let events = store.repositories().events().list("held").expect("events");
+        for (kind, field) in [("blocked", "error"), ("hold_dropped", "reason")] {
+            let text = events
+                .iter()
+                .find(|event| event.kind == kind)
+                .and_then(|event| event.payload[field].as_str())
+                .expect(kind);
+            assert!(text.contains("Draft the menu ended failed"), "{text}");
+            assert!(!text.contains("9f31c2d4"), "{text}");
         }
     }
 

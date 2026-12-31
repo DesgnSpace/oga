@@ -16,9 +16,9 @@ pub use context::SymbolKind;
 pub use delivery::{ConsumerCursor, ConsumerDelivery, DeliveryStatus};
 pub use diff::{TaskDiff, TaskDiffBasis, TaskDiffFile, TaskDiffFileStatus};
 pub use event::{
-    EventKind, EventLevel, EventPhase, EventPointer, EventSource, PresentationType, SubagentLink,
-    SubagentRole, TaskEvent, TaskEventPresentation, TaskEventView, TaskTurn, TaskTurnStatus,
-    WaitedTaskEvent,
+    EventKind, EventLevel, EventPhase, EventPointer, EventSource, PERMISSION_REPLY_HINT,
+    PresentationType, SubagentLink, SubagentRole, TaskEvent, TaskEventPresentation, TaskEventView,
+    TaskTurn, TaskTurnStatus, WaitedTaskEvent,
 };
 pub use health::{HealthReport, MCP_CONTRACT_VERSION, Staleness, VERSION};
 pub use profile::{
@@ -43,10 +43,10 @@ pub use store::{
 pub use task::{
     AcpAgentIdentity, AcpRestore, AcpSteering, ActivityCounts, ArchivedFilter, BranchOutcome,
     CheckoutOutcome, CompletionCode, HoldArgs, HoldVerb, HoldViewKind, InFlightTask, ListOrder,
-    NetworkHoldArgs, OnBlockerFailure, Provider, RearmHoldArgs, RestartHoldArgs, StateFilter, Task,
-    TaskAttempt, TaskCompletion, TaskCompletionOverride, TaskControlState, TaskHold, TaskHoldView,
-    TaskKind, TaskListQuery, TaskMatch, TaskScope, TaskState, TaskSummary, TaskTransport,
-    TaskWorker, TaskWorktree, Transport, TransportPreference, TransportReason,
+    NetworkHoldArgs, OnBlockerFailure, Prerequisite, Provider, RearmHoldArgs, RestartHoldArgs,
+    StateFilter, Task, TaskAttempt, TaskCompletion, TaskCompletionOverride, TaskControlState,
+    TaskHold, TaskHoldView, TaskKind, TaskListQuery, TaskMatch, TaskScope, TaskState, TaskSummary,
+    TaskTransport, TaskWorker, TaskWorktree, Transport, TransportPreference, TransportReason,
     WorktreeDeleteBatchResult, WorktreeDeleteEntry, WorktreeDeleteResult, WorktreeDeleteSkipped,
     WorktreeOption, WorktreeRequest, image_mime,
 };

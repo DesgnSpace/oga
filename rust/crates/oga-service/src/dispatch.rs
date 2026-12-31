@@ -554,6 +554,7 @@ impl Dispatcher {
             hold: None,
             attachments: request.attachments.clone(),
             depends_on: Vec::new(),
+            prerequisites: Vec::new(),
             on_blocker_failure: None,
         };
         let prompt = WorkerPromptInput {
