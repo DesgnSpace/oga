@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- If a worker returns an incomplete model list, Oga keeps the last good list and retries without you opening Settings. `oga models` tells you when the list may be incomplete.
+
 - Press ⌘K to jump to any task. It lists recent tasks first, with those that need you on top, and typing searches titles and requests in every project, archived tasks included. Use the arrow keys and Enter to open one. The search button in the sidebar still narrows the sidebar and Home.
 - Usage now shows how much of each account's limits is used, when each limit resets, and how old the reading is.
 - When a worker's account runs out of usage, the task offers "Hand off to another worker…". Handoff now shows how much of each account is used and suggests a worker with room.

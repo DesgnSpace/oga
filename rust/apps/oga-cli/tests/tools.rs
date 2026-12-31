@@ -67,6 +67,10 @@ impl Oga {
             )
             .expect("model settings");
         drop(store);
+        Self::serve(home)
+    }
+
+    fn serve(home: TempDir) -> Self {
         fs::create_dir_all(home.path().join("project")).expect("project");
         let shell = home.path().join("shell");
         fs::write(
@@ -359,4 +363,100 @@ fn worktree_remove_on_a_clean_project_says_nothing_is_there() {
         "{}",
         stdout(&output)
     );
+}
+
+#[test]
+fn models_recovers_without_refresh_and_keeps_the_last_complete_catalog() {
+    let home = TempDir::new().unwrap();
+    let binary = home.path().join("opencode2");
+    let answer = home.path().join("answer");
+    fs::write(
+        &binary,
+        r#"#!/bin/sh
+if [ "$1" = models ]; then
+    echo opencode/a-free
+    echo opencode/b-free
+else
+    cat "$HOME/answer"
+fi
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+    let store = Store::open_writable(home.path().join("oga.db")).unwrap();
+    let now = "2026-01-01T00:00:00.000Z";
+    store
+        .repositories()
+        .profiles()
+        .insert(
+            &Profile {
+                id: "opencode2".into(),
+                label: "OpenCode".into(),
+                provider: Provider::OpenCode2,
+                default_model: "openai/default".into(),
+                enabled: true,
+                env: [("OPENCODE2_BIN".into(), binary.display().to_string())].into(),
+                capabilities: vec![],
+                command: None,
+            },
+            now,
+        )
+        .unwrap();
+    store
+        .repositories()
+        .settings()
+        .put(
+            &oga_config::canonical_cwd(home.path()).display().to_string(),
+            oga_config::MODEL_SETTINGS_KEY,
+            &json!({"profiles":{"opencode2":{"models":{
+                "openai/default":true, "opencode/a-free":true, "opencode/b-free":true
+            }}}})
+            .to_string(),
+            now,
+        )
+        .unwrap();
+    drop(store);
+    let oga = Oga::serve(home);
+    let list = || oga.json(&["models", "--json", "--worker", "opencode2"]);
+    let first = list();
+    assert_eq!(first["models"][0]["model"], "openai/default");
+    let a = json!({"providerID":"opencode","id":"a-free"});
+    let b = json!({"providerID":"opencode","id":"b-free"});
+    let wait_for_model = |id: &str| {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let result = list();
+            if result["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["model"] == id)
+            {
+                return result;
+            }
+            assert!(Instant::now() < deadline, "still missing {id}: {result}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    fs::write(&answer, json!({"data":[a]}).to_string()).unwrap();
+    let partial = wait_for_model("opencode/a-free");
+    assert!(partial["warnings"].is_array());
+    fs::write(&answer, json!({"data":[a,b]}).to_string()).unwrap();
+    let recovered = wait_for_model("opencode/b-free");
+    assert_eq!(recovered["usage"]["opencode2"]["known"], false);
+    assert!(recovered.get("warnings").is_none());
+    assert!(first["warnings"].is_array());
+    let subset = json!({"data":[a]}).to_string();
+    for incomplete in [subset.clone(), subset, "{".into()] {
+        fs::write(&answer, incomplete).unwrap();
+        let result = oga.json(&["models", "--json", "--refresh"]);
+        assert_eq!(result["models"][0]["model"], "opencode/a-free");
+        assert_eq!(result["models"][1]["model"], "opencode/b-free");
+        assert!(result["warnings"].is_array());
+    }
+    let disabled = json!({"providerID":"opencode","id":"b-free","enabled":false});
+    fs::write(&answer, json!({"data":[a,disabled]}).to_string()).unwrap();
+    let result = oga.json(&["models", "--json", "--refresh"]);
+    assert_eq!(result["models"].as_array().unwrap().len(), 1);
+    assert_eq!(result["models"][0]["model"], "opencode/a-free");
 }

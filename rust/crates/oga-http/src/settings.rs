@@ -29,10 +29,11 @@ use oga_providers::{
     COMMAND_CODE_LOGIN, CURSOR_LOGIN, cannot_start, codex_home, cursor_executable, environment_for,
     opencode_executable, opencode2_executable, unset_environment_for,
 };
+use oga_routing::catalog::parse_opencode_v2_catalog;
 use oga_routing::{
     acp_session_models, claude_models, claude_models_from_catalog, format_rfc3339_ms, now_ms,
     parse_antigravity_models, parse_codex_models, parse_fx_models, parse_opencode_models,
-    parse_opencode_v2_models, parse_pi_models, select_model_rows, summarize_usage,
+    parse_pi_models, select_model_rows, summarize_usage,
 };
 use oga_runner::worker_path::worker_path;
 use oga_store::Store;
@@ -670,7 +671,7 @@ pub async fn model_rows(
     store: &Store,
     query: &ModelQuery,
     include_usage: bool,
-) -> Result<Vec<ModelSettingsRow>, HttpError> {
+) -> Result<(Vec<ModelSettingsRow>, Vec<String>), HttpError> {
     let profiles = store.repositories().profiles().list()?;
     let provider = query.provider.as_deref().map(parse_provider).transpose()?;
     if let Some(profile_id) = &query.profile
@@ -691,8 +692,16 @@ pub async fn model_rows(
     let profiles = profiles
         .into_iter()
         .filter(|profile| profile.enabled)
+        .filter(|profile| query.profile.as_ref().is_none_or(|id| profile.id == *id))
+        .filter(|profile| provider.is_none_or(|value| profile.provider == value))
         .collect::<Vec<_>>();
-    let models = discover_catalog(&profiles, query.refresh == Some(true)).await;
+    if query.refresh == Some(true) {
+        refresh_catalog(&profiles, true).await;
+    } else {
+        // Dropping the receivers leaves slow probes running for the next listing.
+        let _ = timeout(LIST_WAIT, refresh_catalog(&profiles, false)).await;
+    }
+    let (models, warnings) = catalog_snapshot(&profiles);
     let empty_overrides = Default::default();
     let checked = profiles.clone();
     let unavailable = tokio::task::spawn_blocking(move || {
@@ -726,7 +735,7 @@ pub async fn model_rows(
     })
     .collect::<Vec<_>>();
     if !include_usage || rows.is_empty() {
-        return Ok(rows);
+        return Ok((rows, warnings));
     }
     let needed = rows
         .iter()
@@ -741,7 +750,7 @@ pub async fn model_rows(
         .iter()
         .map(|row| (row.profile.as_str(), row))
         .collect();
-    Ok(rows
+    let rows = rows
         .into_iter()
         .map(|mut row| {
             if let Some(usage) = usage_by_profile.get(row.profile.as_str()) {
@@ -749,7 +758,8 @@ pub async fn model_rows(
             }
             row
         })
-        .collect())
+        .collect();
+    Ok((rows, warnings))
 }
 
 /// Reads and merges usage for the profiles a query selects — shared by the
@@ -1047,51 +1057,123 @@ const CATALOG_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 /// How long one provider CLI gets to answer before its catalog call is given up on.
 const PROVIDER_TIMEOUT: Duration = Duration::from_secs(150);
 
-type CatalogCache = HashMap<String, (Instant, Vec<ModelInfo>)>;
+const CATALOG_RETRY: Duration = Duration::from_secs(2);
+const LIST_WAIT: Duration = Duration::from_millis(400);
 
-static CATALOG_CACHE: OnceLock<Mutex<CatalogCache>> = OnceLock::new();
-static CATALOG_REFRESHES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-
-fn catalog_cache() -> &'static Mutex<CatalogCache> {
-    CATALOG_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Default)]
+struct CatalogRead {
+    models: Vec<ModelInfo>,
+    disabled: Vec<String>,
+    complete: bool,
 }
 
-/// Re-reads, off the caller's path, only the catalogs that are missing or
-/// older than `CATALOG_CACHE_TTL`.
-fn refresh_catalog_in_background(profiles: &[Profile]) {
-    let pending = CATALOG_REFRESHES.get_or_init(|| Mutex::new(HashSet::new()));
-    let profiles = {
-        let cache = catalog_cache().lock().expect("catalog cache poisoned");
-        profiles
-            .iter()
-            .filter(|profile| profile.provider != Provider::Claude)
-            .filter(|profile| {
-                cache
-                    .get(&profile.id)
-                    .is_none_or(|(at, _)| at.elapsed() >= CATALOG_CACHE_TTL)
-            })
-            .cloned()
-            .collect::<Vec<_>>()
-    };
-    let mut pending_profiles = pending.lock().expect("catalog refresh lock poisoned");
-    let profiles = profiles
-        .into_iter()
-        .filter(|profile| pending_profiles.insert(profile.id.clone()))
-        .collect::<Vec<_>>();
-    drop(pending_profiles);
-    if profiles.is_empty() {
-        return;
-    }
-    tokio::spawn(async move {
-        let _ = discover_catalog(&profiles, false).await;
-        let mut pending = CATALOG_REFRESHES
-            .get_or_init(|| Mutex::new(HashSet::new()))
-            .lock()
-            .expect("catalog refresh lock poisoned");
-        for profile in profiles {
-            pending.remove(&profile.id);
+struct CachedCatalog {
+    profile: Profile,
+    models: Option<Vec<ModelInfo>>,
+    fresh_until: Option<Instant>,
+    refreshing: Option<tokio::sync::watch::Sender<()>>,
+    retry_after: Option<Instant>,
+    unconfirmed: Option<HashSet<String>>,
+}
+
+impl CachedCatalog {
+    fn new(profile: &Profile) -> Self {
+        Self {
+            profile: profile.clone(),
+            models: None,
+            fresh_until: None,
+            refreshing: None,
+            retry_after: None,
+            unconfirmed: None,
         }
-    });
+    }
+
+    fn fresh(&self) -> bool {
+        self.fresh_until.is_some_and(|until| Instant::now() < until)
+    }
+
+    fn due(&self) -> bool {
+        if self.fresh() {
+            return false;
+        }
+        self.retry_after.is_none_or(|at| Instant::now() >= at)
+    }
+
+    fn finish_refresh(&mut self, read: CatalogRead) {
+        self.refreshing = None;
+        if let Some(previous) = &mut self.models {
+            previous.retain(|model| !read.disabled.contains(&model.id));
+        } else if read.disabled.contains(&self.profile.default_model) {
+            self.models = Some(Vec::new());
+        }
+        let ids: HashSet<_> = read.models.iter().map(|model| model.id.clone()).collect();
+        let missing = self
+            .models
+            .iter()
+            .flatten()
+            .any(|model| !ids.contains(&model.id));
+        // Require a second matching list before retiring a previously offered model.
+        let unconfirmed_removal = missing && self.unconfirmed.as_ref() != Some(&ids);
+        let keep_previous = !read.complete || unconfirmed_removal;
+        if keep_previous {
+            self.fresh_until = None;
+            self.retry_after = Some(Instant::now() + CATALOG_RETRY);
+            self.unconfirmed = read.complete.then_some(ids);
+            if self.models.is_none() && !read.models.is_empty() {
+                self.models = Some(read.models);
+            }
+            return;
+        }
+        self.models = Some(read.models);
+        self.fresh_until = Some(Instant::now() + CATALOG_CACHE_TTL);
+        self.retry_after = None;
+        self.unconfirmed = None;
+    }
+}
+
+type CatalogCache = HashMap<String, CachedCatalog>;
+
+fn catalog_cache() -> &'static Mutex<CatalogCache> {
+    static CACHE: OnceLock<Mutex<CatalogCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn start_catalog_refresh(
+    profiles: &[Profile],
+    force: bool,
+) -> Vec<tokio::sync::watch::Receiver<()>> {
+    let mut cache = catalog_cache().lock().expect("catalog cache poisoned");
+    let mut pending = Vec::new();
+    for profile in profiles {
+        let entry = cache
+            .entry(profile.id.clone())
+            .or_insert_with(|| CachedCatalog::new(profile));
+        if entry.profile != *profile {
+            *entry = CachedCatalog::new(profile);
+        }
+        if let Some(sender) = &entry.refreshing {
+            pending.push(sender.subscribe());
+            continue;
+        }
+        if !force && !entry.due() {
+            continue;
+        }
+        let (sender, receiver) = tokio::sync::watch::channel(());
+        entry.refreshing = Some(sender);
+        pending.push(receiver);
+        let profile = profile.clone();
+        tokio::spawn(async move {
+            let read = read_catalog(&profile).await;
+            let mut cache = catalog_cache().lock().expect("catalog cache poisoned");
+            if let Some(entry) = cache
+                .get_mut(&profile.id)
+                .filter(|entry| entry.profile == profile)
+            {
+                entry.finish_refresh(read);
+            }
+        });
+    }
+    pending
 }
 
 fn fallback_model(profile: &Profile) -> ModelInfo {
@@ -1115,49 +1197,62 @@ fn fallback_model(profile: &Profile) -> ModelInfo {
 /// as route planning on the hot dispatch path; a profile never yet
 /// discovered falls back to its configured model.
 pub fn cached_catalog(profiles: &[Profile]) -> Vec<ModelInfo> {
+    catalog_snapshot(profiles).0
+}
+
+fn catalog_snapshot(profiles: &[Profile]) -> (Vec<ModelInfo>, Vec<String>) {
     let cache = catalog_cache().lock().expect("catalog cache poisoned");
     let mut models = Vec::new();
+    let mut warnings = Vec::new();
     for profile in profiles {
-        match cache.get(&profile.id) {
-            Some((_, cached)) => models.extend(cached.clone()),
-            None if profile.provider == Provider::Claude => models.extend(claude_models(profile)),
-            None => models.push(fallback_model(profile)),
+        let entry = cache
+            .get(&profile.id)
+            .filter(|entry| entry.profile == *profile);
+        if let Some(cached) = entry.and_then(|entry| entry.models.as_ref()) {
+            models.extend_from_slice(cached);
+        } else if profile.provider == Provider::Claude {
+            models.extend(claude_models(profile));
+        } else {
+            models.push(fallback_model(profile));
         }
+        if profile.provider == Provider::Claude || entry.is_some_and(CachedCatalog::fresh) {
+            continue;
+        }
+        let reason = if entry.is_some_and(|entry| entry.refreshing.is_some()) {
+            "Still loading models."
+        } else {
+            "Oga couldn't verify the full model list. Try again in a few seconds."
+        };
+        warnings.push(format!("{} — {reason}", profile.id));
     }
     models.sort_by(|left, right| {
         left.profile_id
             .cmp(&right.profile_id)
             .then_with(|| left.id.cmp(&right.id))
     });
-    models
+    (models, warnings)
 }
 
-/// Every model every profile currently offers, including models nobody has
-/// turned on yet — callers narrow that down with `select_model_rows`. Claude's
-/// catalog comes from models.dev; every other provider is asked live, with a
-/// per-profile cache so a settings screen opening twice in a row doesn't
-/// re-spawn a CLI each time.
+async fn refresh_catalog(profiles: &[Profile], force: bool) {
+    // A single probe can have both Settings and the CLI waiting on it.
+    for mut receiver in start_catalog_refresh(profiles, force) {
+        let _ = receiver.changed().await;
+    }
+}
+
 pub(crate) async fn discover_catalog(profiles: &[Profile], refresh: bool) -> Vec<ModelInfo> {
-    let mut handles = Vec::with_capacity(profiles.len());
-    for profile in profiles {
-        let profile = profile.clone();
-        handles.push(tokio::spawn(async move {
-            models_for_profile(&profile, refresh).await
-        }));
-    }
-    let mut models = Vec::new();
-    for handle in handles {
-        models.extend(handle.await.unwrap_or_default());
-    }
-    models.sort_by(|left, right| {
-        left.profile_id
-            .cmp(&right.profile_id)
-            .then_with(|| left.id.cmp(&right.id))
-    });
-    models
+    refresh_catalog(profiles, refresh).await;
+    cached_catalog(profiles)
 }
 
-async fn models_for_profile(profile: &Profile, refresh: bool) -> Vec<ModelInfo> {
+async fn read_catalog(profile: &Profile) -> CatalogRead {
+    if profile.provider == Provider::OpenCode2 {
+        return timeout(PROVIDER_TIMEOUT, read_opencode2(profile))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+    }
     if profile.provider == Provider::Claude {
         let models = pricing_catalogue()
             .await
@@ -1169,41 +1264,22 @@ async fn models_for_profile(profile: &Profile, refresh: bool) -> Vec<ModelInfo> 
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let models = claude_models_from_catalog(profile, models);
-        catalog_cache()
-            .lock()
-            .expect("catalog cache poisoned")
-            .insert(profile.id.clone(), (Instant::now(), models.clone()));
-        return models;
+        return CatalogRead {
+            complete: !models.is_empty(),
+            models: claude_models_from_catalog(profile, models),
+            ..Default::default()
+        };
     }
-    if !refresh
-        && let Some((at, cached)) = catalog_cache()
-            .lock()
-            .expect("catalog cache poisoned")
-            .get(&profile.id)
-        && at.elapsed() < CATALOG_CACHE_TTL
-    {
-        return cached.clone();
+    let mut models = discover(profile).await.unwrap_or_default();
+    let complete = !models.is_empty();
+    if profile.provider == Provider::OpenCode {
+        models = merge_model_catalogs(models, cached_opencode_models(profile).await);
     }
-    let discovered = discover(profile).await.unwrap_or_default();
-    let models = if profile.provider == Provider::OpenCode {
-        let cached = cached_opencode_models(profile).await;
-        let models = merge_model_catalogs(discovered, cached);
-        if models.is_empty() {
-            vec![fallback_model(profile)]
-        } else {
-            models
-        }
-    } else if !discovered.is_empty() {
-        discovered
-    } else {
-        vec![fallback_model(profile)]
-    };
-    catalog_cache()
-        .lock()
-        .expect("catalog cache poisoned")
-        .insert(profile.id.clone(), (Instant::now(), models.clone()));
-    models
+    CatalogRead {
+        models,
+        complete,
+        ..Default::default()
+    }
 }
 
 /// Gives a probe the same account the worker would run under: the profile's
@@ -1215,10 +1291,45 @@ fn apply_profile_environment(command: &mut Command, profile: &Profile) {
     }
 }
 
-/// Spawns the provider's own model-listing command in a throwaway directory
-/// and parses its output. A provider that fails, times out, or is not
-/// understood yields no models, so the caller falls back to the profile's
-/// configured model rather than showing nothing at all.
+// The API has no completeness flag. Compare IDs with the plain listing
+// in the same directory so a partial first answer cannot look fresh.
+async fn read_opencode2(profile: &Profile) -> Result<CatalogRead, ()> {
+    let dir = tempfile::tempdir().map_err(|_| ())?;
+    let binary = opencode2_executable(profile);
+    let argv = [
+        binary.clone(),
+        "api".into(),
+        "GET".into(),
+        "/api/model".into(),
+        "--param".into(),
+        format!("location[directory]={}", dir.path().display()),
+    ];
+    let raw = catalog_output(profile, &argv, dir.path()).await?;
+    let (models, disabled) =
+        parse_opencode_v2_catalog(&String::from_utf8_lossy(&raw), profile).map_err(|_| ())?;
+    let mut read = CatalogRead {
+        models,
+        disabled,
+        complete: false,
+    };
+    if read.models.is_empty() && read.disabled.is_empty() {
+        return Ok(read);
+    }
+    let argv = [binary, "models".into()];
+    let Ok(stdout) = catalog_output(profile, &argv, dir.path()).await else {
+        return Ok(read);
+    };
+    let raw = String::from_utf8_lossy(&stdout);
+    let listed: HashSet<_> = raw
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .filter(|line| !read.disabled.iter().any(|id| id == line))
+        .collect();
+    read.complete = listed == read.models.iter().map(|model| model.id.as_str()).collect();
+    Ok(read)
+}
+
 async fn discover(profile: &Profile) -> Result<Vec<ModelInfo>, ()> {
     if profile.provider == Provider::Cursor {
         return discover_cursor_models(profile).await;
@@ -1227,20 +1338,12 @@ async fn discover(profile: &Profile) -> Result<Vec<ModelInfo>, ()> {
         return discover_command_code_models(profile).await;
     }
     let dir = tempfile::tempdir().map_err(|_| ())?;
-    let cwd = dir.path().display().to_string();
     let argv: Vec<String> = match profile.provider {
         Provider::Codex => vec!["codex".into(), "debug".into(), "models".into()],
         Provider::Antigravity => vec!["agy".into(), "models".into()],
         Provider::Pi => vec!["pi".into(), "--list-models".into()],
         Provider::Fx => vec!["fx".into(), "models".into()],
-        Provider::OpenCode2 => vec![
-            opencode2_executable(profile),
-            "api".into(),
-            "GET".into(),
-            "/api/model".into(),
-            "--param".into(),
-            format!("location[directory]={cwd}"),
-        ],
+        Provider::OpenCode2 => unreachable!("OpenCode 2 verifies two catalogs"),
         Provider::OpenCode => vec![
             opencode_executable(profile).map_err(|_| ())?,
             "models".into(),
@@ -1251,10 +1354,27 @@ async fn discover(profile: &Profile) -> Result<Vec<ModelInfo>, ()> {
         Provider::Cursor => unreachable!("cursor models come from an ACP session"),
         Provider::CommandCode => unreachable!("command-code models come from an ACP session"),
     };
+    let stdout = catalog_output(profile, &argv, dir.path()).await?;
+    let raw = String::from_utf8_lossy(&stdout);
+    let parsed = match profile.provider {
+        Provider::Codex => parse_codex_models(&raw, profile).map_err(|_| ())?,
+        Provider::Antigravity => parse_antigravity_models(&raw, profile),
+        Provider::Pi => parse_pi_models(&raw, profile),
+        Provider::Fx => parse_fx_models(&raw, profile),
+        Provider::OpenCode2 => unreachable!("OpenCode 2 verifies two catalogs"),
+        Provider::OpenCode => parse_opencode_models(&raw, profile),
+        Provider::Claude => unreachable!("claude models come from models.dev"),
+        Provider::Cursor => unreachable!("cursor models come from an ACP session"),
+        Provider::CommandCode => unreachable!("command-code models come from an ACP session"),
+    };
+    Ok(parsed)
+}
+
+async fn catalog_output(profile: &Profile, argv: &[String], dir: &Path) -> Result<Vec<u8>, ()> {
     let mut command = Command::new(&argv[0]);
     command
         .args(&argv[1..])
-        .current_dir(&cwd)
+        .current_dir(dir)
         .env("PATH", worker_path())
         .kill_on_drop(true)
         .stdin(std::process::Stdio::null())
@@ -1263,7 +1383,7 @@ async fn discover(profile: &Profile) -> Result<Vec<ModelInfo>, ()> {
     apply_profile_environment(&mut command, profile);
     // OpenCode 2 exits before a pipe drains, cutting a long answer short, so
     // its catalogue is written to a file instead.
-    let answer_file = dir.path().join("models.json");
+    let answer_file = dir.join("models.json");
     if profile.provider == Provider::OpenCode2 {
         let file = std::fs::File::create(&answer_file).map_err(|_| ())?;
         command.stdout(file);
@@ -1283,19 +1403,7 @@ async fn discover(profile: &Profile) -> Result<Vec<ModelInfo>, ()> {
     } else {
         output.stdout
     };
-    let raw = String::from_utf8_lossy(&stdout);
-    let parsed = match profile.provider {
-        Provider::Codex => parse_codex_models(&raw, profile).map_err(|_| ())?,
-        Provider::Antigravity => parse_antigravity_models(&raw, profile),
-        Provider::Pi => parse_pi_models(&raw, profile),
-        Provider::Fx => parse_fx_models(&raw, profile),
-        Provider::OpenCode2 => parse_opencode_v2_models(&raw, profile).map_err(|_| ())?,
-        Provider::OpenCode => parse_opencode_models(&raw, profile),
-        Provider::Claude => unreachable!("claude models come from models.dev"),
-        Provider::Cursor => unreachable!("cursor models come from an ACP session"),
-        Provider::CommandCode => unreachable!("command-code models come from an ACP session"),
-    };
-    Ok(parsed)
+    Ok(stdout)
 }
 
 /// The models a Cursor account can reach, read from a session of its own.
@@ -1663,7 +1771,7 @@ async fn model_settings_view(store: &Store, refresh: bool) -> Result<Value, Http
         discover_catalog(&profiles, true).await
     } else {
         let models = cached_catalog(&profiles);
-        refresh_catalog_in_background(&profiles);
+        start_catalog_refresh(&profiles, false);
         models
     };
     let checked = profiles.clone();
@@ -2355,10 +2463,16 @@ mod catalog_tests {
                 tool_call: None,
             },
         ];
+        let mut entry = CachedCatalog::new(&opencode);
+        entry.finish_refresh(CatalogRead {
+            models: seeded.clone(),
+            complete: true,
+            ..Default::default()
+        });
         catalog_cache()
             .lock()
             .expect("catalog cache poisoned")
-            .insert(opencode.id.clone(), (Instant::now(), seeded.clone()));
+            .insert(opencode.id.clone(), entry);
 
         // Not refreshing must reuse the cached catalog rather than collapsing
         // back to the single configured-model fallback.

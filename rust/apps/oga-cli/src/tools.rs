@@ -1414,11 +1414,25 @@ fn paths(list: &Value) -> String {
 }
 
 fn model_table(body: &Value) -> String {
+    let mut table = model_rows_table(body);
+    if let Some(warnings) = body["warnings"].as_array() {
+        for warning in warnings.iter().filter_map(Value::as_str) {
+            table.push('\n');
+            table.push_str(warning);
+        }
+    }
+    table
+}
+
+fn model_rows_table(body: &Value) -> String {
     let rows = body["models"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
     if rows.is_empty() {
+        if body["warnings"].is_array() {
+            return "The model list is incomplete.".into();
+        }
         return "No enabled models match.".into();
     }
     let usage = |row: &Value| {
