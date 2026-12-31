@@ -328,6 +328,7 @@ fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
         hold: None,
         attachments,
         depends_on: Vec::new(),
+        prerequisites: Vec::new(),
         on_blocker_failure: None,
     })
 }

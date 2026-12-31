@@ -307,6 +307,46 @@ pub struct EventPointer {
     pub at: String,
     pub title: String,
     pub summary: String,
+    /// See [`EventPointer::stop_reason`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<i64>,
+}
+
+/// Closes a permission question with the replies it takes, for a reader who can
+/// type one.
+pub const PERMISSION_REPLY_HINT: &str = "Reply allow or refuse, or say what it should do instead.";
+
+/// The longest reason a pointer carries.
+const MAX_REASON_CHARS: usize = 500;
+
+impl EventPointer {
+    /// What a stopped task tells the person who has to act on it: the question
+    /// it asks, or why it stopped. `None` for an event that is not such a stop,
+    /// which includes an interrupted run that Oga starts again by itself.
+    pub fn stop_reason<'a>(
+        event_type: &str,
+        field: impl Fn(&str) -> Option<&'a Value>,
+    ) -> Option<String> {
+        let stops = matches!(
+            event_type,
+            "failed"
+                | "blocked"
+                | "needs_input"
+                | "permission_asked"
+                | "checkout_preparation_failed"
+                | "run_interrupted"
+        );
+        let starts_again = event_type == "run_interrupted" && field("attempt").is_some();
+        if !stops || starts_again {
+            return None;
+        }
+        ["question", "reason", "error"]
+            .into_iter()
+            .filter_map(|name| field(name)?.as_str())
+            .map(str::trim)
+            .find(|text| !text.is_empty())
+            .map(|text| text.chars().take(MAX_REASON_CHARS).collect())
+    }
 }

@@ -1173,6 +1173,155 @@ async fn sse_pointers_carry_the_task_state_not_the_one_stamped_on_the_row() {
     assert_eq!(frames[1].1["state"], "completed");
 }
 
+/// A notification is written from the pointer alone, so the frame has to carry
+/// what the person must know, and nothing for a run Oga starts again itself.
+#[tokio::test]
+async fn sse_pointers_say_why_a_task_stopped() {
+    let fixture = Fixture::new();
+    let question = "Stopped when Oga restarted. The step did not happen. How should it go on?";
+    let mut last = 0;
+    for (kind, state, payload) in [
+        (
+            "run_interrupted",
+            TaskState::NeedsInput,
+            json!({"reason": "Stopped when Oga restarted.", "trigger": "broker_start", "question": question}),
+        ),
+        (
+            "run_interrupted",
+            TaskState::Cancelled,
+            json!({"reason": "Stopped when Oga restarted.", "trigger": "broker_start"}),
+        ),
+        (
+            "run_interrupted",
+            TaskState::Cancelled,
+            json!({"reason": "Stopped when Oga restarted.", "trigger": "broker_start", "attempt": 1}),
+        ),
+        (
+            "checkout_preparation_failed",
+            TaskState::Failed,
+            json!({"error": "could not prepare checkout: the branch is gone"}),
+        ),
+    ] {
+        last = fixture
+            .store
+            .repositories()
+            .events()
+            .append(&TaskEvent {
+                id: 0,
+                task_id: "task".into(),
+                kind: kind.into(),
+                state,
+                payload: serde_json::from_value(payload).expect("payload"),
+                created_at: "2026-01-01T00:03:00.000Z".into(),
+                turn_id: None,
+            })
+            .expect("event");
+    }
+
+    let response = request(
+        &fixture.router,
+        Method::GET,
+        &format!("/api/events?after={}&task=task", last - 4),
+        Body::empty(),
+    )
+    .await;
+    let frames = sse_frames(response, 5).await;
+    let reasons: Vec<Option<&str>> = frames[1..]
+        .iter()
+        .map(|(_, frame)| frame["reason"].as_str())
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            Some(question),
+            Some("Stopped when Oga restarted."),
+            None,
+            Some("could not prepare checkout: the branch is gone"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_waiting_task_names_everything_it_waits_for() {
+    let fixture = Fixture::new();
+    let now = "2026-01-01T00:02:00.000Z";
+    let task = |id: &str, title: Option<&str>, state| Task {
+        id: id.into(),
+        kind: Some(TaskKind::Delegated),
+        profile_id: "profile".into(),
+        model: "fake".into(),
+        cwd: fixture.cwd.clone(),
+        state,
+        created_at: now.into(),
+        updated_at: now.into(),
+        title: title.map(str::to_owned),
+        ..Task::default()
+    };
+    let blockers = [
+        task(
+            "menu",
+            Some("Get the menu to finish on one page"),
+            TaskState::Running,
+        ),
+        task("photos", None, TaskState::Queued),
+        task("prices", Some("Check the prices"), TaskState::Completed),
+    ];
+    let waiting = task("print", Some("Print the menu"), TaskState::Queued);
+    for task in blockers.iter().chain([&waiting]) {
+        fixture.insert_task(task);
+        fixture
+            .store
+            .transaction(|tx| {
+                tx.execute(
+                    "UPDATE tasks SET title=? WHERE id=?",
+                    rusqlite::params![task.title, task.id],
+                )?;
+                Ok(())
+            })
+            .expect("title");
+    }
+    oga_service::add_dependencies(
+        &fixture.store,
+        "print",
+        &blockers.each_ref().map(|task| task.id.clone()),
+        now,
+    )
+    .expect("dependencies");
+    let hold = oga_service::dependency_hold(
+        "print",
+        &blockers[..1],
+        oga_domain::OnBlockerFailure::Run,
+        None,
+        now,
+    );
+    assert!(oga_service::arm_hold(&fixture.store, &hold, &waiting).expect("hold"));
+
+    let (status, body) = json_response(
+        request(
+            &fixture.router,
+            Method::GET,
+            "/api/tasks/print",
+            Body::empty(),
+        )
+        .await,
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["prerequisites"],
+        json!([
+            {"id": "menu", "title": "Get the menu to finish on one page", "state": "running"},
+            {"id": "photos", "state": "queued"},
+            {"id": "prices", "title": "Check the prices", "state": "completed"},
+        ])
+    );
+    assert_eq!(
+        body["hold"]["waitingOn"],
+        "Get the menu to finish on one page"
+    );
+}
+
 #[tokio::test]
 async fn activity_still_loads_after_its_worker_account_is_deleted() {
     let fixture = Fixture::new();

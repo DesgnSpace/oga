@@ -388,6 +388,7 @@ fn event_pointer(event: &TaskEvent, context: &PointerTaskContext) -> EventPointe
             .unwrap_or(&event.task_id)
             .to_owned(),
         summary: summary.chars().take(MAX_SUMMARY_CHARS).collect(),
+        reason: EventPointer::stop_reason(&event.kind, |name| event.payload.get(name)),
         turn_id: event.turn_id,
     }
 }

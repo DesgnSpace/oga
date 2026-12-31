@@ -4,7 +4,8 @@
 //! stream decides what is worth interrupting for. Only the states a task
 //! cannot leave on its own are worth a word: work that finished, work that
 //! stopped short, and work that is waiting on an answer. Cancelling is the
-//! user's own doing, so it passes in silence.
+//! user's own doing, so it passes in silence, and so does a stop that Oga
+//! follows up by itself.
 
 #[cfg(target_os = "macos")]
 mod mac;
@@ -19,7 +20,7 @@ use std::{
 };
 
 use oga_client::bridge::TaskFollower;
-use oga_domain::{EventPointer, TaskState};
+use oga_domain::{EventPointer, PERMISSION_REPLY_HINT, TaskState};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::sync::Notify;
 
@@ -36,6 +37,8 @@ const COALESCE_WINDOW: Duration = Duration::from_millis(1_500);
 const REMEMBERED_STOPS: usize = 256;
 /// The longest task name a notification carries.
 const MAX_NAME: usize = 80;
+/// The longest question or reason a notification carries.
+const MAX_REASON: usize = 180;
 /// How many task names a grouped notification lists before counting the rest.
 const NAMED_IN_GROUP: usize = 3;
 
@@ -84,6 +87,29 @@ pub struct Stop {
     pub task_id: String,
     pub name: String,
     pub outcome: Outcome,
+    /// The question it asks, or why it stopped.
+    pub reason: Option<String>,
+}
+
+impl Stop {
+    fn of(pointer: &EventPointer) -> Option<Self> {
+        Some(Self {
+            task_id: pointer.task_id.clone(),
+            name: task_name(pointer),
+            outcome: stop_outcome(pointer)?,
+            reason: pointer.reason.clone(),
+        })
+    }
+
+    /// What the user has to know to act: the question or the reason when the
+    /// task gave one.
+    fn body(&self) -> String {
+        self.reason
+            .as_deref()
+            .map(banner_text)
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| self.outcome.line().to_owned())
+    }
 }
 
 /// One notification, ready to hand to the platform.
@@ -108,8 +134,8 @@ pub fn messages(stops: &[Stop]) -> Vec<Message> {
             match group.as_slice() {
                 [] => None,
                 [only] => Some(Message {
-                    title: shorten(&only.name),
-                    body: outcome.line().to_owned(),
+                    title: shorten(&only.name, MAX_NAME),
+                    body: only.body(),
                     task_id: Some(only.task_id.clone()),
                 }),
                 many => Some(Message {
@@ -127,7 +153,7 @@ fn names(stops: &[&Stop]) -> String {
     let mut named: Vec<String> = stops
         .iter()
         .take(NAMED_IN_GROUP)
-        .map(|stop| shorten(&stop.name))
+        .map(|stop| shorten(&stop.name, MAX_NAME))
         .collect();
     let last = match stops.len() - named.len() {
         0 => named.pop().unwrap_or_default(),
@@ -140,19 +166,56 @@ fn names(stops: &[&Stop]) -> String {
     format!("{} and {last}", named.join(", "))
 }
 
-fn shorten(name: &str) -> String {
-    let trimmed = name.trim();
-    if trimmed.chars().count() <= MAX_NAME {
+fn shorten(text: &str, limit: usize) -> String {
+    let trimmed = text.trim();
+    if trimmed.chars().count() <= limit {
         return trimmed.to_owned();
     }
-    let kept: String = trimmed.chars().take(MAX_NAME - 1).collect();
+    let kept: String = trimmed.chars().take(limit - 1).collect();
     format!("{}…", kept.trim_end())
 }
 
+/// A question or reason as one short line. A banner takes no typed reply, so
+/// the hint about what to type is left out.
+fn banner_text(reason: &str) -> String {
+    let line = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = line.strip_suffix(PERMISSION_REPLY_HINT).unwrap_or(&line);
+    let mut letters = line.chars();
+    let Some(first) = letters.next() else {
+        return String::new();
+    };
+    let sentence: String = first.to_uppercase().chain(letters).collect();
+    shorten(&sentence, MAX_REASON)
+}
+
+/// The stops of one burst, held until the window closes.
 #[derive(Default)]
 struct Pending {
     stops: Vec<Stop>,
     seen: VecDeque<i64>,
+}
+
+impl Pending {
+    /// Takes one frame, and answers whether it left something new to announce.
+    /// A task holds one stop at most: its latest, and none once it goes on.
+    fn note(&mut self, pointer: &EventPointer, on_screen: bool) -> bool {
+        if left_its_stop(pointer) {
+            self.stops.retain(|stop| stop.task_id != pointer.task_id);
+        }
+        let Some(stop) = Stop::of(pointer).filter(|_| !on_screen) else {
+            return false;
+        };
+        if self.seen.contains(&pointer.id) {
+            return false;
+        }
+        self.seen.push_back(pointer.id);
+        if self.seen.len() > REMEMBERED_STOPS {
+            self.seen.pop_front();
+        }
+        self.stops.retain(|held| held.task_id != stop.task_id);
+        self.stops.push(stop);
+        true
+    }
 }
 
 /// Decides what the user hears about, and when.
@@ -217,27 +280,17 @@ impl<R: Runtime> Notifier<R> {
         if !self.enabled.load(Ordering::Relaxed) {
             return;
         }
-        let Some(outcome) = Outcome::of(pointer.state) else {
-            return;
-        };
-        if !is_stop(&pointer.event_type) || self.on_screen(&pointer.task_id) {
-            return;
+        // Asked before the lock is taken: the window answers from the main
+        // thread, which may itself be waiting for the lock.
+        let on_screen = stop_outcome(pointer).is_some() && self.on_screen(&pointer.task_id);
+        let announce = self
+            .pending
+            .lock()
+            .expect("pending notifications lock")
+            .note(pointer, on_screen);
+        if announce {
+            self.stopped.notify_one();
         }
-        let mut pending = self.pending.lock().expect("pending notifications lock");
-        if pending.seen.contains(&pointer.id) {
-            return;
-        }
-        pending.seen.push_back(pointer.id);
-        if pending.seen.len() > REMEMBERED_STOPS {
-            pending.seen.pop_front();
-        }
-        pending.stops.push(Stop {
-            task_id: pointer.task_id.clone(),
-            name: task_name(pointer),
-            outcome,
-        });
-        drop(pending);
-        self.stopped.notify_one();
     }
 
     /// A task the user is already reading, in a window they are looking at,
@@ -302,8 +355,40 @@ fn task_name(pointer: &EventPointer) -> String {
 fn is_stop(event_type: &str) -> bool {
     matches!(
         event_type,
-        "completed" | "failed" | "needs_input" | "blocked"
+        "completed"
+            | "failed"
+            | "needs_input"
+            | "blocked"
+            | "permission_asked"
+            | "checkout_preparation_failed"
+            | INTERRUPTED
     )
+}
+
+/// The event a run writes when Oga restarting or the computer sleeping cut it
+/// short.
+const INTERRUPTED: &str = "run_interrupted";
+
+/// How the task stopped, when the frame is the one that says so.
+fn stop_outcome(pointer: &EventPointer) -> Option<Outcome> {
+    if !is_stop(&pointer.event_type) {
+        return None;
+    }
+    if pointer.event_type == INTERRUPTED {
+        // Without a reason, Oga starts the run again by itself.
+        pointer.reason.as_ref()?;
+        // Nobody asked for this cancel, unlike one a person makes.
+        if pointer.state == TaskState::Cancelled {
+            return Some(Outcome::Stopped);
+        }
+    }
+    Outcome::of(pointer.state)
+}
+
+/// Whether the frame shows the task past its stop: waiting for its next try,
+/// working again, or cancelled by a person.
+fn left_its_stop(pointer: &EventPointer) -> bool {
+    pointer.event_type == "cancelled" || !pointer.state.settled()
 }
 
 /// Turns notifications on or off for the rest of the session; the web view
@@ -315,28 +400,126 @@ pub fn set_task_notifications(notifier: tauri::State<'_, Notifier<tauri::Wry>>, 
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
 
-    #[test]
-    fn cancelling_a_task_says_nothing() {
-        assert_eq!(Outcome::of(TaskState::Cancelled), None);
-        assert_eq!(Outcome::of(TaskState::Running), None);
-        assert_eq!(Outcome::of(TaskState::Completed), Some(Outcome::Finished));
+    /// A frame as the service sends it.
+    fn frame(id: i64, task: &str, event_type: &str, state: &str, reason: Value) -> EventPointer {
+        let mut frame = json!({
+            "id": id, "cursor": id, "taskId": task, "type": event_type, "kind": "lifecycle",
+            "state": state, "at": "2026-01-01T00:00:00.000Z",
+            "title": format!("Task {task}"), "summary": "Update",
+        });
+        if !reason.is_null() {
+            frame["reason"] = reason;
+        }
+        serde_json::from_value(frame).expect("frame")
+    }
+
+    /// The banners one window of frames ends in.
+    fn banners(frames: &[EventPointer]) -> Vec<(String, String)> {
+        let mut pending = Pending::default();
+        for frame in frames {
+            pending.note(frame, false);
+        }
+        messages(&pending.stops)
+            .into_iter()
+            .map(|message| (message.title, message.body))
+            .collect()
+    }
+
+    fn banner(title: &str, body: &str) -> Vec<(String, String)> {
+        vec![(title.to_owned(), body.to_owned())]
     }
 
     #[test]
-    fn only_the_events_a_stop_writes_are_worth_a_word() {
-        assert!(is_stop("completed"));
-        assert!(is_stop("failed"));
-        assert!(!is_stop("agent.result"));
-        assert!(!is_stop("state_changed"));
+    fn every_stop_that_waits_on_the_user_says_what_it_needs() {
+        let asked =
+            "The worker wants to read /srv/notes, which this task isn't allowed to read. Allow it?";
+        for (event_type, state, reason, body) in [
+            (
+                "permission_asked",
+                "needs_input",
+                format!("{asked} Reply allow or refuse, or say what it should do instead."),
+                asked,
+            ),
+            (
+                "checkout_preparation_failed",
+                "failed",
+                "could not prepare checkout: the branch is gone".to_owned(),
+                "Could not prepare checkout: the branch is gone",
+            ),
+            (
+                "run_interrupted",
+                "needs_input",
+                "Stopped when Oga restarted. How should it go on?".to_owned(),
+                "Stopped when Oga restarted. How should it go on?",
+            ),
+            (
+                "run_interrupted",
+                "cancelled",
+                "Stopped when Oga restarted.".to_owned(),
+                "Stopped when Oga restarted.",
+            ),
+        ] {
+            assert_eq!(
+                banners(&[frame(1, "a", event_type, state, json!(reason))]),
+                banner("Task a", body),
+                "{event_type} {state}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_stop_that_is_left_to_the_user_is_announced() {
+        let cancelled = frame(1, "a", "cancelled", "cancelled", Value::Null);
+        assert_eq!(banners(&[cancelled]), []);
+
+        // Every later frame of a finished task carries its state too.
+        let after_finishing = frame(1, "a", "agent.result", "completed", Value::Null);
+        assert_eq!(banners(&[after_finishing]), []);
+
+        // The task may have moved on by the time the frame is sent.
+        for state in ["pending", "running", "cancelled", "failed"] {
+            let restarted = frame(1, "a", "run_interrupted", state, Value::Null);
+            assert_eq!(banners(&[restarted]), [], "{state}");
+        }
+    }
+
+    #[test]
+    fn a_failure_oga_waits_out_says_nothing() {
+        assert_eq!(
+            banners(&[
+                frame(1, "a", "failed", "failed", json!("usage limit reached")),
+                frame(2, "a", "hold_armed", "pending", Value::Null),
+            ]),
+            []
+        );
+    }
+
+    #[test]
+    fn a_task_that_stops_twice_in_one_burst_counts_once() {
+        assert_eq!(
+            banners(&[
+                frame(1, "a", "failed", "failed", json!("the connection dropped")),
+                frame(
+                    2,
+                    "a",
+                    "blocked",
+                    "blocked",
+                    json!("the plan was cancelled")
+                ),
+            ]),
+            banner("Task a", "The plan was cancelled")
+        );
     }
 
     #[test]
     fn a_long_task_name_is_cut_to_fit_a_banner() {
         let name = "x".repeat(200);
 
-        let shortened = shorten(&name);
+        let shortened = shorten(&name, MAX_NAME);
 
         assert_eq!(shortened.chars().count(), MAX_NAME);
         assert!(shortened.ends_with('…'));

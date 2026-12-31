@@ -91,6 +91,7 @@ fn task(id: &str, cwd: &str, state: TaskState) -> Task {
         hold: None,
         attachments: Vec::new(),
         depends_on: Vec::new(),
+        prerequisites: Vec::new(),
         on_blocker_failure: None,
     }
 }

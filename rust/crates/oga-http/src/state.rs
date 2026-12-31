@@ -1050,10 +1050,13 @@ fn hold_view_from_row_offset(row: &Row<'_>, first: usize) -> rusqlite::Result<Ta
         oga_domain::HoldViewKind::Time
     };
     let waiting_on = if kind == oga_domain::HoldViewKind::Dependency {
-        let note = note.strip_prefix("rearmed: ").unwrap_or(&note);
+        // A title can hold the closing words itself, so the last ones end the names.
+        let (note, ending) = match note.strip_prefix("rearmed: ") {
+            Some(note) => (note, " to complete again"),
+            None => (note.as_str(), " to finish"),
+        };
         note.strip_prefix("waiting for ")
-            .and_then(|text| text.split(" to finish").next())
-            .and_then(|text| text.split(" to complete again").next())
+            .map(|names| names.rsplit_once(ending).map_or(names, |(names, _)| names))
             .map(str::to_owned)
     } else {
         match (await_profile, await_model) {

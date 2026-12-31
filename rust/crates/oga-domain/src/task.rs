@@ -426,6 +426,16 @@ pub struct TaskHoldView {
     pub expires_at: String,
 }
 
+/// A task another one waits for, as it stands now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Prerequisite {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub state: TaskState,
+}
+
 /// A task's own checkout of its repository, when it was delegated with one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -585,6 +595,10 @@ pub struct Task {
     /// Single-task read only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub depends_on: Vec<String>,
+    /// The same tasks as `depends_on`, with what a reader needs to name them.
+    /// Single-task read only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prerequisites: Vec<Prerequisite>,
     /// What happens to this task if one it waits for does not complete.
     /// Present only while it still waits. Single-task read only.
     #[serde(skip_serializing_if = "Option::is_none")]

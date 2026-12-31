@@ -3,6 +3,7 @@
 
 use std::{future::Future, sync::Mutex, time::Duration};
 
+use oga_domain::PERMISSION_REPLY_HINT;
 use tokio::{
     sync::{Notify, oneshot},
     time::Instant,
@@ -170,9 +171,7 @@ pub(crate) fn permission_question(
         None if writes => format!("change {paths}, which this task isn't allowed to change"),
         None => format!("read {paths}, which this task isn't allowed to read"),
     };
-    format!(
-        "The worker wants to {step}. Allow it? Reply allow or refuse, or say what it should do instead."
-    )
+    format!("The worker wants to {step}. Allow it? {PERMISSION_REPLY_HINT}")
 }
 
 #[cfg(test)]

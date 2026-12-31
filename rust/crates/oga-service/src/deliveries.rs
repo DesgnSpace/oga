@@ -505,6 +505,7 @@ fn delivery_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConsumerDelive
             }
         });
     let kind = event_kind(&event_type, &payload);
+    let reason = EventPointer::stop_reason(&event_type, |name| payload.get(name));
     let event = EventPointer {
         id: row.get(1)?,
         cursor: row.get(1)?,
@@ -515,6 +516,7 @@ fn delivery_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConsumerDelive
         at: row.get(11)?,
         title,
         summary,
+        reason,
         turn_id: row.get(12)?,
     };
     Ok(ConsumerDelivery {
@@ -610,6 +612,7 @@ mod tests {
             hold: None,
             attachments: Vec::new(),
             depends_on: Vec::new(),
+            prerequisites: Vec::new(),
             on_blocker_failure: None,
         }
     }
