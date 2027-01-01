@@ -2150,6 +2150,30 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
         ),
         (
             "outside-read-steer",
+            "allow. You may read the README, nothing else.",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "allow. You may read the README, nothing else.",
+        ),
+        (
+            "outside-read-steer",
+            "allow. You may read docs—not .env",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "allow. You may read docs—not .env",
+        ),
+        (
+            "outside-read-steer",
+            "allow. You can skip this step.",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "allow. You can skip this step.",
+        ),
+        (
+            "outside-read-steer",
             "Allow. Read-only access, src excluded.",
             "reject",
             "instead",
@@ -2286,6 +2310,16 @@ async fn a_scope_that_points_outside_the_folder_is_refused_wherever_it_is_given(
             let refusal = refusal.expect(entry);
             assert!(refusal.contains(entry), "{refusal}");
         }
+
+        let mut remembered =
+            DispatchRequest::new("work", "look around", &harness.cwd).scope(elsewhere());
+        remembered.grant_id = Some("saved".into());
+        remembered.remember_scope = false;
+        let accepted = harness.dispatcher.dispatch(remembered).await;
+        let accepted = accepted.expect("a scope saved before still works").task;
+        cancel(&harness.dispatcher, CancelRequest::new(&accepted.id))
+            .await
+            .expect("cancelled");
     }
 }
 
