@@ -4178,11 +4178,16 @@ fn search_command_subject(command: &str) -> Option<String> {
 }
 
 /// Whether the exit code of a shell line can only be a search's own, as in
-/// `cat a | grep b`. In `make && grep b` it can also be `make`'s.
+/// `cat a | grep b`. In `make && grep b` it can also be `make`'s. A group, or
+/// `set -e`, can end the line early in ways this does not follow.
 fn ends_with_search(command: &str) -> bool {
     let mut last = Program::Quiet;
     let mut other_may_have_failed = false;
-    for (operator, segment) in joined_segments(command) {
+    let on_one_line = command.replace("\\\n", " ");
+    for (operator, segment) in joined_segments(&on_one_line) {
+        if segment.starts_with(['(', '{']) || command_words(segment).next() == Some("set") {
+            return false;
+        }
         // What `2>&1` leaves behind once the line is split on its operators.
         if operator == "&" && segment.chars().all(|character| character.is_ascii_digit()) {
             continue;

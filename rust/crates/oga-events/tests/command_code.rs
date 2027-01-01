@@ -206,6 +206,7 @@ fn only_a_search_may_find_nothing_without_failing() {
             "rg -q needle src && echo yes",
             "cd app && rg needle 2>&1",
             "make release; rg needle src",
+            "rg -n needle \\\n src",
         ] {
             let search = finished(command, text);
             assert_eq!(search.phase, EventPhase::Completed, "{command}: {text}");
@@ -217,6 +218,9 @@ fn only_a_search_may_find_nothing_without_failing() {
             "false && rg needle src",
             "test -f notes.md && rg needle notes.md",
             "rg needle src; test -f notes.md",
+            "test -f notes.md && \\\n rg needle notes.md",
+            "set -e\ntest -f notes.md\nrg needle notes.md",
+            "test -f notes.md && (cd src; rg needle)",
             "make release && cat log | grep needle",
         ] {
             let other = finished(command, text);
