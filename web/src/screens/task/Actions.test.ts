@@ -93,23 +93,90 @@ describe("explainBlocked", () => {
   test("a permission denial names only the newly-suggested write scope", () => {
     const current = scope(["**"], ["src/**"]);
     const suggested = scope(["**"], ["src/**", "docs/**"]);
-    const explanation = explainBlocked(completion("permission_denied", undefined, suggested), current);
+    const explanation = explainBlocked({ completion: completion("permission_denied", undefined, suggested), scope: current });
     expect(explanation.deniedPaths).toEqual(["docs/**"]);
     expect(explanation.suggestedScope).toEqual(suggested);
     expect(explanation.headline).not.toContain("permission_denied");
   });
 
-  test("a worker error shows its reason", () => {
-    const explanation = explainBlocked(
-      completion("worker_error", "worker exited without output", undefined),
-      undefined,
-    );
-    expect(explanation.rawReason).toBe("worker exited without output");
+  test("a task that never started says which prerequisite ended, not that a worker stopped", () => {
+    const { headline, reason } = explainBlocked({
+      completion: { ...completion("cancelled", "did not start: Draft the menu ended cancelled", undefined), dependencyBlocked: true },
+    });
+    expect(headline).toBe("This task didn't start because “Draft the menu” was cancelled.");
+    expect(reason).toBeUndefined();
   });
 
-  test("no completion at all gets the generic no-record headline", () => {
-    const explanation = explainBlocked(undefined, undefined);
-    expect(explanation.headline).toBe("This task stopped unexpectedly, and there's no record of why.");
+  test("a prerequisite with no title is not named by its id", () => {
+    const { headline } = explainBlocked({
+      completion: {
+        ...completion("cancelled", "prerequisite 0b7f3c1e-5a52-4f0e-9d3a-6f2f1f1c9a10 ended failed; waiting for it to finish", undefined),
+        dependencyBlocked: true,
+      },
+    });
+    expect(headline).toBe("This task didn't start because a task it waits for failed.");
+  });
+
+  test("a failed checkout, which leaves only an error, still says why", () => {
+    const explanation = explainBlocked({ error: "could not prepare checkout: branch 'menu' is already in use" });
+    expect(explanation.headline).toContain("checkout");
+    expect(explanation.reason).toBe("Branch 'menu' is already in use");
+  });
+
+  test("a restart is named as the cause, with what Oga tried since", () => {
+    const explanation = explainBlocked({
+      completion: completion(
+        "worker_error",
+        "Stopped when Oga restarted. Picked up 3 times without getting any further, so Oga stopped trying.",
+        undefined,
+      ),
+    });
+    expect(explanation.headline).toBe("The run was interrupted when Oga restarted.");
+    expect(explanation.reason).toBe("Picked up 3 times without getting any further, so Oga stopped trying.");
+  });
+
+  const wrapped = (cause: string) =>
+    `The worker stopped partway through (${cause}). Some of the work may already be done, so Oga didn't start it over; resume the task to continue.`;
+
+  test.each([
+    [wrapped("the agent answered session/prompt with an error: Internal error: the oven model is busy"), "The oven model is busy"],
+    ["could not spawn provider in /repo/kitchen: No such file or directory (os error 2)", "No such file or directory"],
+    ["the agent last wrote: pan not found", "Pan not found"],
+    ["(no final message: the provider stream carried no assistant text)", undefined],
+    ["exit 1", undefined],
+    ["HTTP 500 internal_server_error", undefined],
+  ])("shows the useful part of %p and keeps the rest as technical detail", (stored, reason) => {
+    const explanation = explainBlocked({ completion: completion("worker_error", stored, undefined) });
+    expect(explanation.reason).toBe(reason);
+    expect(explanation.rawReason).toBe(stored);
+  });
+
+  test("a dropped connection reads as one when the worker reports it as its own error", () => {
+    const lost = explainBlocked({
+      completion: completion("worker_error", wrapped("the agent answered session/prompt with an error: Connection reset by peer"), undefined),
+    });
+    expect(lost.headline).toBe(explainBlocked({ completion: completion("network", undefined, undefined) }).headline);
+    expect(lost.reason).toBe("Connection reset by peer");
+  });
+
+  test.each([
+    ["auth", "This worker needs you to sign in again (login expired). Sign in to that account, then resume the task."],
+    ["unfinished", "The worker ended its run without a reply, so Oga can't tell whether the task is done. Resume the task so it can finish."],
+    ["rate_limit", "This worker's account reached its usage limit. Oga waits for the usage to reset, then runs the task again."],
+    ["timeout", "provider run timed out"],
+  ] as const)("%s does not say the same thing twice", (code, stored) => {
+    const { headline, reason } = explainBlocked({ completion: completion(code, stored, undefined) });
+    expect(headline).not.toBe("The worker stopped before it could finish.");
+    expect(reason ?? "").not.toContain(headline.replace(/\.$/, ""));
+    expect(reason ?? "").not.toMatch(/usage|timed out|sign in again/);
+  });
+
+  test("a long reason is one short line, with the full text kept", () => {
+    const stored = `The whisk service refused the order ${"because the kitchen is closed ".repeat(20)}\nstack line`;
+    const { reason, rawReason } = explainBlocked({ completion: completion("worker_error", stored, undefined) });
+    expect(reason?.length).toBeLessThanOrEqual(181);
+    expect(reason).not.toContain("stack line");
+    expect(rawReason).toBe(stored.trim());
   });
 });
 

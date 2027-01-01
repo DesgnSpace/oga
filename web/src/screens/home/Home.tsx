@@ -145,7 +145,7 @@ function firstLine(source: string): string | undefined {
 function needsYouReason(task: SidebarTask): string | undefined {
   if (!needsYou(task) || task.staleOutcome) return undefined;
   if (task.state === "needs_input") return firstLine(task.question ?? "");
-  return explainBlocked(task.completion, task.scope).headline;
+  return explainBlocked(task).headline;
 }
 
 function dayLabel(task: SidebarTask, today: number): string {

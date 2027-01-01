@@ -1912,6 +1912,17 @@ h1 {
     font-size: var(--text-base);
 }
 
+p.waiting-task {
+    margin: 0;
+    padding-block: var(--space-3);
+    color: var(--color-text-muted);
+}
+
+.waiting-task a {
+    color: var(--color-text);
+    text-underline-offset: 2px;
+}
+
 .waiting-task-next {
     color: var(--color-text-muted);
     font-size: var(--text-md);
