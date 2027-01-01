@@ -1,6 +1,7 @@
 //! Event bounds, normalization, presentation, and wire records.
 
 mod acp;
+mod patches;
 pub mod socket;
 mod subagents;
 mod timeline;
@@ -679,6 +680,7 @@ pub fn event_views(events: Vec<TaskEvent>, timeline: &ProviderTimeline) -> Vec<T
             if provider == Provider::Cursor {
                 acp::tidy_cursor_diffs(&mut event);
             }
+            patches::keep_only_patches(&mut event);
             // The row shows the payload as recorded, before the patch fills it in.
             let mut raw_text = raw_text(&event);
             // A task-tool row expands into the whole checklist, which only the
@@ -4381,7 +4383,7 @@ fn named(title: String) -> String {
 
 fn presentation_target(presentation: Option<&TaskEventPresentation>) -> Option<String> {
     presentation.and_then(|value| match value.kind {
-        PresentationType::File => value.path.clone(),
+        PresentationType::File => value.path.clone().or_else(|| value.text.clone()),
         PresentationType::Command => value.text.clone().or_else(|| value.command.clone()),
         PresentationType::Tool | PresentationType::Message | PresentationType::Todo => {
             value.text.clone()
@@ -4392,11 +4394,13 @@ fn presentation_target(presentation: Option<&TaskEventPresentation>) -> Option<S
 
 fn presentation_detail(presentation: Option<&TaskEventPresentation>) -> Option<String> {
     presentation.and_then(|value| match value.kind {
-        PresentationType::File => match (&value.path, &value.change) {
-            (Some(path), Some(change)) => Some(format!("{path} · {change}")),
-            (Some(path), None) => Some(path.clone()),
-            _ => value.change.clone(),
-        },
+        PresentationType::File => {
+            match (value.path.as_ref().or(value.text.as_ref()), &value.change) {
+                (Some(path), Some(change)) => Some(format!("{path} · {change}")),
+                (Some(path), None) => Some(path.clone()),
+                _ => value.change.clone(),
+            }
+        }
         PresentationType::Command => value.command.clone(),
         PresentationType::Tool | PresentationType::Message | PresentationType::Todo => {
             value.text.clone()
