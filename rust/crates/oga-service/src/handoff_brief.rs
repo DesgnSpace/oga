@@ -387,7 +387,7 @@ fn transcript(events: &[TaskEvent], provider: Provider) -> Vec<TranscriptLine> {
             continue;
         }
         let view = event_summary_view(event, provider);
-        if !is_work_view(event, &view) {
+        if !is_work_view(event, &view) || is_subagent_message(&view) {
             continue;
         }
         let detail = view.detail.as_deref().map(str::trim);
@@ -426,6 +426,12 @@ fn transcript(events: &[TaskEvent], provider: Provider) -> Vec<TranscriptLine> {
         }
     }
     lines
+}
+
+/// A subagent speaks to the worker that started it, which has its own words
+/// for whatever mattered.
+fn is_subagent_message(view: &oga_domain::TaskEventView) -> bool {
+    view.kind == oga_domain::EventKind::Message && !view.subagents.is_empty()
 }
 
 fn is_work_view(event: &TaskEvent, view: &oga_domain::TaskEventView) -> bool {

@@ -1054,11 +1054,57 @@ async fn append_turn_event(
 
 const ANSWER_BREAK: &str = "\n\n---\n\n";
 
-// Streamed message and thought chunks become one event per sentence.
+/// The subagent an update comes from, by the key the agent gives it, with the
+/// part of the update's metadata that says so.
+struct Owner {
+    key: String,
+    meta: Value,
+}
+
+impl Owner {
+    /// `None` when the update is the agent's own.
+    fn from_meta(meta: &Value) -> Option<Self> {
+        const CHILD_SESSION: &str = "opencode/child-session";
+        let child = &meta[CHILD_SESSION];
+        if let Some(id) = child["id"].as_str() {
+            return Some(Self {
+                key: id.to_owned(),
+                meta: json!({CHILD_SESSION: child}),
+            });
+        }
+        let parent = meta["claudeCode"]["parentToolUseId"].as_str()?;
+        Some(Self {
+            key: parent.to_owned(),
+            meta: json!({"claudeCode": {"parentToolUseId": parent}}),
+        })
+    }
+}
+
+/// Streamed text that is still being written.
+struct Pending {
+    owner: Option<Owner>,
+    kind: &'static str,
+    message_id: Option<String>,
+    text: String,
+}
+
+impl Pending {
+    fn is_from(&self, owner: Option<&str>) -> bool {
+        self.owner.as_ref().map(|owner| owner.key.as_str()) == owner
+    }
+
+    fn continues(&self, kind: &str, message_id: Option<&str>) -> bool {
+        self.kind == kind && self.message_id.as_deref() == message_id
+    }
+}
+
+// Streamed message and thought chunks become one event per message.
 #[derive(Default)]
 struct Transcript {
-    pending: Option<(&'static str, String)>,
-    /// The agent's last message: its text since the last tool call.
+    /// Text still being written, one entry for the agent and one for each of
+    /// its subagents, because their chunks arrive interleaved.
+    pending: Vec<Pending>,
+    /// The agent's last message: its own text since its last tool call.
     final_message: String,
     steers: Arc<Steers>,
     /// Instructions sent by the time `final_message` began.
@@ -1102,19 +1148,38 @@ impl Transcript {
             let ContentBlock::Text(text) = &chunk.content else {
                 return Ok(());
             };
-            if kind == "agent_message_chunk" {
+            let owner = chunk
+                .meta
+                .clone()
+                .and_then(|meta| Owner::from_meta(&Value::Object(meta)));
+            if kind == "agent_message_chunk" && owner.is_none() {
                 self.write_answer(&text.text);
             }
-            match &mut self.pending {
-                Some((pending, joined)) if *pending == kind => joined.push_str(&text.text),
-                _ => {
-                    self.flush(store, task_id, turn_id).await?;
-                    self.pending = Some((kind, text.text.clone()));
-                }
+            let key = owner.as_ref().map(|owner| owner.key.clone());
+            let message_id = chunk.message_id.as_ref().map(|id| id.0.to_string());
+            let written = self
+                .pending
+                .iter_mut()
+                .find(|pending| pending.is_from(key.as_deref()))
+                .filter(|pending| pending.continues(kind, message_id.as_deref()));
+            if let Some(pending) = written {
+                pending.text.push_str(&text.text);
+                return Ok(());
             }
+            self.flush_owner(store, task_id, turn_id, key.as_deref())
+                .await?;
+            self.pending.push(Pending {
+                owner,
+                kind,
+                message_id,
+                text: text.text.clone(),
+            });
             return Ok(());
         }
-        if matches!(notification.update, SessionUpdate::ToolCall(_)) {
+        let payload = serde_json::to_value(&notification.update)
+            .map_err(|error| LifecycleError::Store(format!("invalid ACP update: {error}")))?;
+        let owner = Owner::from_meta(&payload["_meta"]);
+        if matches!(notification.update, SessionUpdate::ToolCall(_)) && owner.is_none() {
             self.final_message.clear();
         }
         if let SessionUpdate::UsageUpdate(usage) = &notification.update {
@@ -1130,9 +1195,12 @@ impl Transcript {
                 self.end_answer();
             }
         }
-        self.flush(store, task_id, turn_id).await?;
-        let payload = serde_json::to_value(&notification.update)
-            .map_err(|error| LifecycleError::Store(format!("invalid ACP update: {error}")))?;
+        let owner = owner.as_ref().map(|owner| owner.key.as_str());
+        self.flush_owner(store, task_id, turn_id, owner).await?;
+        for finished in subagents_ended_by(&payload) {
+            self.flush_owner(store, task_id, turn_id, Some(finished))
+                .await?;
+        }
         if let Some(recovery) = payload.get("_meta").and_then(ModelRecovery::from_meta) {
             self.recovery = Some(recovery);
         }
@@ -1157,15 +1225,28 @@ impl Transcript {
         task_id: &str,
         turn_id: i64,
     ) -> Result<(), LifecycleError> {
-        let Some((kind, text)) = self.pending.take() else {
+        for pending in std::mem::take(&mut self.pending) {
+            record_text(store, task_id, turn_id, pending).await?;
+        }
+        Ok(())
+    }
+
+    async fn flush_owner(
+        &mut self,
+        store: &Arc<Store>,
+        task_id: &str,
+        turn_id: i64,
+        owner: Option<&str>,
+    ) -> Result<(), LifecycleError> {
+        let Some(at) = self
+            .pending
+            .iter()
+            .position(|pending| pending.is_from(owner))
+        else {
             return Ok(());
         };
-        let payload = json!({
-            "sessionUpdate": kind,
-            "content": {"type": "text", "text": text},
-        });
-        append_turn_event(store, task_id, turn_id, format!("agent.{kind}"), payload).await?;
-        Ok(())
+        let pending = self.pending.remove(at);
+        record_text(store, task_id, turn_id, pending).await
     }
 
     fn write_answer(&mut self, text: &str) {
@@ -1326,6 +1407,39 @@ impl Transcript {
             ..Usage::default()
         }
     }
+}
+
+async fn record_text(
+    store: &Arc<Store>,
+    task_id: &str,
+    turn_id: i64,
+    pending: Pending,
+) -> Result<(), LifecycleError> {
+    let mut payload = json!({
+        "sessionUpdate": pending.kind,
+        "content": {"type": "text", "text": pending.text},
+    });
+    if let Some(message_id) = pending.message_id {
+        payload["messageId"] = json!(message_id);
+    }
+    if let Some(owner) = pending.owner {
+        payload["_meta"] = owner.meta;
+    }
+    let kind = format!("agent.{}", pending.kind);
+    append_turn_event(store, task_id, turn_id, kind, payload).await?;
+    Ok(())
+}
+
+/// The keys a subagent may go by whose launching call just ended.
+fn subagents_ended_by(payload: &Value) -> impl Iterator<Item = &str> {
+    let ended = matches!(payload["status"].as_str(), Some("completed" | "failed"));
+    [
+        &payload["toolCallId"],
+        &payload["rawOutput"]["metadata"]["sessionID"],
+    ]
+    .into_iter()
+    .filter(move |_| ended)
+    .filter_map(Value::as_str)
 }
 
 /// What the worker may touch right now. A reply can widen it while the run is

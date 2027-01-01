@@ -4217,6 +4217,7 @@
     "phase": "completed",
     "title": "Task completed",
     "rawText": "{\n  \"completion\": {\n    \"blocked\": false,\n    \"code\": \"completed\",\n    \"exitCode\": 0\n  },\n  \"learnRoutes\": {\n    \"attempt\": 1,\n    \"status\": \"missing\"\n  }\n}",
-    "createdAt": "2026-09-24T19:15:53.741Z"
+    "createdAt": "2026-09-24T19:15:53.741Z",
+    "openSubagents": "unknown"
   }
 ]

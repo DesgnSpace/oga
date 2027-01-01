@@ -218,7 +218,8 @@
       {
         "id": "chatcmpl-tool-f52d83d22ed14cc6b202baea939b2a3a",
         "role": "launch",
-        "label": "Subagent A: List the directories under `rust/crates/` and give one line on what "
+        "label": "Subagent A: List the directories under `rust/crates/` and give one line on what ",
+        "end": "failed"
       }
     ]
   },
@@ -276,7 +277,8 @@
       {
         "id": "chatcmpl-tool-2d6ade61df32404d8c474ffd1e93f5f1",
         "role": "launch",
-        "label": "Subagent B: List the files in `web/src/domain/activity/` and name the main expor"
+        "label": "Subagent B: List the files in `web/src/domain/activity/` and name the main expor",
+        "end": "failed"
       }
     ]
   },
@@ -332,7 +334,8 @@
     "subagents": [
       {
         "id": "chatcmpl-tool-c2324ef49072480f9d66925b65b51acd",
-        "role": "launch"
+        "role": "launch",
+        "end": "failed"
       }
     ]
   },
@@ -564,7 +567,8 @@
         "id": "chatcmpl-tool-c3b77d3617c34ec781377399b5ebd8eb",
         "role": "launch",
         "label": "Subagent C: Read CHANGELOG.md at the repo root and report the lines under the ##",
-        "report": "Lines under `## Unreleased`:\n\n- Settings is roomier and easier to scan: sections are grouped with icons in the sidebar, each page has a clear title, and every setting sits on it"
+        "report": "Lines under `## Unreleased`:\n\n- Settings is roomier and easier to scan: sections are grouped with icons in the sidebar, each page has a clear title, and every setting sits on it",
+        "end": "done"
       }
     ]
   },
@@ -595,7 +599,8 @@
         "id": "chatcmpl-tool-dc6ab040188141bc8940c6e15e44c34b",
         "role": "launch",
         "label": "Subagent B: List the files in web/src/domain/activity/ and name the main exporte",
-        "report": "Files in `web/src/domain/activity/`:\n\n**Source file:**\n- `index.ts`\n- `acp.test.ts` — test file, no exports\n- `index.test.ts` — test file, no exports\n- `fixtures/antigra"
+        "report": "Files in `web/src/domain/activity/`:\n\n**Source file:**\n- `index.ts`\n- `acp.test.ts` — test file, no exports\n- `index.test.ts` — test file, no exports\n- `fixtures/antigra",
+        "end": "done"
       }
     ]
   },
@@ -626,7 +631,8 @@
         "id": "chatcmpl-tool-a47e624960bf48f38a417ed6dcdd43d6",
         "role": "launch",
         "label": "Subagent A: List the directories under rust/crates/ and give one line on what ea",
-        "report": "I have the module-level doc comment for every crate. Here is the list.\n\n## Directories under `rust/crates/`\n\n- **oga-acp** — ACP client protocol transport, policy, sessions,"
+        "report": "I have the module-level doc comment for every crate. Here is the list.\n\n## Directories under `rust/crates/`\n\n- **oga-acp** — ACP client protocol transport, policy, sessions,",
+        "end": "done"
       }
     ]
   },
@@ -703,6 +709,7 @@
     "phase": "completed",
     "title": "Task completed",
     "rawText": "{\n  \"completion\": {\n    \"blocked\": false,\n    \"code\": \"completed\",\n    \"exitCode\": 0,\n    \"stopReason\": \"end_turn\"\n  },\n  \"learnRoutes\": {\n    \"attempt\": 1,\n    \"status\": \"missing\"\n  }\n}",
-    "createdAt": "2026-09-24T19:20:04.654Z"
+    "createdAt": "2026-09-24T19:20:04.654Z",
+    "openSubagents": "unknown"
   }
 ]

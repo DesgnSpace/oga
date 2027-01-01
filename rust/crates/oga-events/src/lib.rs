@@ -2,6 +2,7 @@
 
 mod acp;
 pub mod socket;
+mod subagents;
 mod timeline;
 
 use std::{
@@ -22,10 +23,16 @@ use oga_store::{Store, StoreError};
 use serde_json::{Map, Value};
 use tokio::{sync::watch, time::sleep};
 
+use subagents::{
+    CodexSubagents, annotate_command_code, antigravity_launch, close_open_subagents,
+    launches_opencode2_subagent, opencode2_launch, opencode2_member, settle_links, show_launch,
+};
+
 pub use acp::ModelRecovery;
 pub use socket::{
     EventSocketHandle, EventSocketOptions, SocketError, event_socket_path, start_event_socket,
 };
+pub use subagents::settles_subagents;
 pub use timeline::{ProviderBoundary, ProviderTimeline, first_event_ids, load_provider_timeline};
 
 pub const MAX_EVENT_PAYLOAD_BYTES: usize = 8 * 1024;
@@ -680,13 +687,7 @@ pub fn event_views(events: Vec<TaskEvent>, timeline: &ProviderTimeline) -> Vec<T
                 raw_text = self::raw_text(&event);
             }
             let mut view = event_view_base(&event, provider, raw_text);
-            annotate_subagents(
-                &mut view,
-                &event,
-                provider,
-                &mut state.claude_stream_subagents,
-                &mut state.claude_acp_subagents,
-            );
+            annotate_subagents(&mut view, &event, provider, &mut state.subagents);
             if let Some(id) = &view.action_id {
                 match view.phase {
                     EventPhase::Completed | EventPhase::Failed => {
@@ -708,9 +709,16 @@ pub fn event_views(events: Vec<TaskEvent>, timeline: &ProviderTimeline) -> Vec<T
 struct ReadState {
     calls: acp::AcpCalls,
     ended: HashMap<String, Option<i64>>,
-    claude_stream_subagents: HashMap<String, String>,
-    claude_acp_subagents: HashMap<String, ClaudeLaunch>,
+    subagents: SubagentState,
     turn: Option<i64>,
+}
+
+/// The launches later rows refer back to.
+#[derive(Default)]
+struct SubagentState {
+    claude_stream: HashMap<String, String>,
+    claude_acp: HashMap<String, ClaudeLaunch>,
+    codex: CodexSubagents,
 }
 
 struct ClaudeLaunch {
@@ -723,8 +731,7 @@ fn annotate_subagents(
     view: &mut TaskEventView,
     event: &TaskEvent,
     provider: Provider,
-    claude_stream_subagents: &mut HashMap<String, String>,
-    claude_acp_subagents: &mut HashMap<String, ClaudeLaunch>,
+    state: &mut SubagentState,
 ) {
     let payload = &event.payload;
     let is_acp = payload.contains_key("sessionUpdate");
@@ -732,60 +739,43 @@ fn annotate_subagents(
     let raw_input = payload.get("rawInput").and_then(Value::as_object);
 
     if provider == Provider::Claude && is_acp {
-        annotate_claude_acp_subagent(view, event, payload, claude_acp_subagents);
+        annotate_claude_acp_subagent(view, event, payload, &mut state.claude_acp);
     }
 
-    if is_acp && matches!(provider, Provider::OpenCode | Provider::OpenCode2) {
+    if is_acp && provider == Provider::OpenCode {
         let title = text_value(payload.get("title"));
-        let content = acp_content_text(payload);
-        let opencode_v1_report = (provider == Provider::OpenCode)
-            .then(|| opencode_report(content.as_deref()))
-            .flatten();
-        let launch = match provider {
-            Provider::OpenCode => title == Some("task") || opencode_v1_report.is_some(),
-            Provider::OpenCode2 => title == Some("subagent"),
-            _ => false,
-        };
-        if launch {
+        let report = opencode_report(acp_content_text(payload).as_deref());
+        if title == Some("task") || report.is_some() {
             view.kind = EventKind::Tool;
             view.title = "Subagent".into();
-            let (id, report) = if provider == Provider::OpenCode2 {
-                opencode2_report(content.as_deref()).unwrap_or_else(|| {
-                    (
-                        format!("launch:{}", tool_call_id.clone().unwrap_or_default()),
-                        None,
-                    )
-                })
-            } else {
-                (tool_call_id.clone().unwrap_or_default(), opencode_v1_report)
-            };
-            if !id.is_empty() {
+            if let Some(id) = tool_call_id.clone().filter(|id| !id.is_empty()) {
                 view.subagents.push(SubagentLink {
                     id,
                     role: SubagentRole::Launch,
-                    label: if provider == Provider::OpenCode && report.is_some() {
+                    label: if report.is_some() {
                         title.and_then(|title| one_line(title.to_owned()))
                     } else {
                         subagent_label(raw_input)
                     },
                     report,
+                    end: None,
+                    reason: None,
                 });
             }
         }
-        if provider == Provider::OpenCode2
-            && let Some(child) = payload
-                .get("_meta")
-                .and_then(|meta| meta.get("opencode/child-session"))
-                .and_then(Value::as_object)
-            && let Some(id) = string_value(child, &["id"])
-        {
-            view.subagents.push(SubagentLink {
-                id,
-                role: SubagentRole::Member,
-                label: string_value(child, &["title"]).and_then(one_line),
-                report: None,
-            });
+    }
+
+    if is_acp && provider == Provider::OpenCode2 {
+        if launches_opencode2_subagent(provider, payload) {
+            let link = opencode2_launch(payload);
+            show_launch(view, &link);
+            view.subagents.push(link);
         }
+        view.subagents.extend(opencode2_member(payload));
+    }
+
+    if is_acp && provider == Provider::CommandCode {
+        annotate_command_code(view, event, payload);
     }
 
     if provider == Provider::Fx
@@ -798,6 +788,8 @@ fn annotate_subagents(
             role: SubagentRole::Launch,
             label: fx_label(raw_input),
             report: fx_report(acp_content_text(payload).as_deref()),
+            end: None,
+            reason: None,
         });
     }
 
@@ -806,12 +798,9 @@ fn annotate_subagents(
         && text_value(payload.get("title")) == Some("Running start_subagent")
         && let Some(id) = tool_call_id
     {
-        view.subagents.push(SubagentLink {
-            id,
-            role: SubagentRole::Launch,
-            label: None,
-            report: None,
-        });
+        let link = antigravity_launch(id, payload);
+        show_launch(view, &link);
+        view.subagents.push(link);
     }
 
     if provider == Provider::Codex {
@@ -845,6 +834,8 @@ fn annotate_subagents(
                                 .and_then(|item| string_value(item, &["prompt"]))
                                 .and_then(one_line),
                             report: None,
+                            end: None,
+                            reason: None,
                         });
                     }
                 }
@@ -889,6 +880,8 @@ fn annotate_subagents(
                             role: SubagentRole::Report,
                             label: None,
                             report,
+                            end: None,
+                            reason: None,
                         });
                     }
                 }
@@ -911,6 +904,8 @@ fn annotate_subagents(
             },
             label: tree_value(payload, &["agent_type", "agentType"]).and_then(one_line),
             report: tree_value(payload, &["last_assistant_message"]),
+            end: None,
+            reason: None,
         });
     }
 
@@ -919,13 +914,15 @@ fn annotate_subagents(
             Some("task_started") => {
                 if let Some(id) = tree_value(payload, &["task_id", "taskId"]) {
                     if let Some(tool_use_id) = tree_value(payload, &["tool_use_id", "toolUseId"]) {
-                        claude_stream_subagents.insert(tool_use_id, id.clone());
+                        state.claude_stream.insert(tool_use_id, id.clone());
                     }
                     view.subagents.push(SubagentLink {
                         id,
                         role: SubagentRole::Launch,
                         label: tree_value(payload, &["description"]).and_then(one_line),
                         report: None,
+                        end: None,
+                        reason: None,
                     });
                 }
             }
@@ -936,6 +933,8 @@ fn annotate_subagents(
                         role: SubagentRole::Report,
                         label: None,
                         report: tree_value(payload, &["message", "result"]),
+                        end: None,
+                        reason: None,
                     });
                 }
             }
@@ -945,7 +944,7 @@ fn annotate_subagents(
     if provider == Provider::Claude
         && !is_acp
         && let Some(parent) = tree_value(payload, &["parent_tool_use_id", "parentToolUseId"])
-        && let Some(id) = claude_stream_subagents.get(&parent)
+        && let Some(id) = state.claude_stream.get(&parent)
     {
         view.parent_action_id = Some(parent);
         view.subagents.push(SubagentLink {
@@ -953,6 +952,8 @@ fn annotate_subagents(
             role: SubagentRole::Member,
             label: None,
             report: None,
+            end: None,
+            reason: None,
         });
     }
     if view
@@ -963,6 +964,8 @@ fn annotate_subagents(
         view.kind = EventKind::Tool;
         view.title = "Subagent".into();
     }
+    settle_links(view);
+    close_open_subagents(view, event, provider, &mut state.codex);
 }
 
 fn annotate_claude_acp_subagent(
@@ -1023,6 +1026,8 @@ fn annotate_claude_acp_subagent(
             role: SubagentRole::Launch,
             label,
             report,
+            end: None,
+            reason: None,
         };
         claude_acp_subagents.insert(
             id,
@@ -1043,6 +1048,8 @@ fn annotate_claude_acp_subagent(
             role: SubagentRole::Member,
             label: None,
             report: None,
+            end: None,
+            reason: None,
         });
     }
 }
@@ -1219,15 +1226,7 @@ fn event_view_with_raw_text(
     raw_text: Option<String>,
 ) -> TaskEventView {
     let mut view = event_view_base(event, provider, raw_text);
-    let mut claude_stream_subagents = HashMap::new();
-    let mut claude_acp_subagents = HashMap::new();
-    annotate_subagents(
-        &mut view,
-        event,
-        provider,
-        &mut claude_stream_subagents,
-        &mut claude_acp_subagents,
-    );
+    annotate_subagents(&mut view, event, provider, &mut SubagentState::default());
     view
 }
 
@@ -1352,6 +1351,7 @@ fn event_view_base(
             .or_else(|| is_minor_event(&event.kind, &event.payload)),
         content_index: None,
         subagents: Vec::new(),
+        open_subagents: None,
     }
 }
 
@@ -3140,6 +3140,7 @@ fn provider_view(
         minor: options.minor,
         content_index: None,
         subagents: Vec::new(),
+        open_subagents: None,
     }
 }
 
@@ -8127,6 +8128,7 @@ mod tests {
             minor: None,
             content_index: None,
             subagents: Vec::new(),
+            open_subagents: None,
         };
         let views = mark_repeated_retries(vec![view(1), view(2), view(3)]);
         assert_eq!(views[2].kind, EventKind::Error);

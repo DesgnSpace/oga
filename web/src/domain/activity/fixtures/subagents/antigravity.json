@@ -68,12 +68,12 @@
     "kind": "tool",
     "phase": "started",
     "title": "Subagent",
-    "detail": "Running start_subagent",
-    "verb": "Using",
-    "target": "Running start_subagent",
+    "detail": "subagent",
+    "verb": "Running",
+    "target": "subagent",
     "presentation": {
       "type": "tool",
-      "text": "Running start_subagent"
+      "text": "subagent"
     },
     "rawText": "{\n  \"rawInput\": {},\n  \"sessionUpdate\": \"tool_call\",\n  \"status\": \"in_progress\",\n  \"title\": \"Running start_subagent\",\n  \"toolCallId\": \"d86989cf-271c-4a51-81a5-a73460f186da:2\"\n}",
     "createdAt": "2026-09-24T19:15:38.920Z",
@@ -95,12 +95,12 @@
     "kind": "tool",
     "phase": "completed",
     "title": "Subagent",
-    "detail": "Running start_subagent",
-    "verb": "Used",
-    "target": "Running start_subagent",
+    "detail": "Spawn three research subagents",
+    "verb": "Started",
+    "target": "Spawn three research subagents",
     "presentation": {
       "type": "tool",
-      "text": "Running start_subagent"
+      "text": "Spawn three research subagents"
     },
     "rawText": "{\n  \"rawOutput\": \"Spawn three research subagents\",\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"d86989cf-271c-4a51-81a5-a73460f186da:2\"\n}",
     "createdAt": "2026-09-24T19:15:38.928Z",
@@ -110,7 +110,8 @@
     "subagents": [
       {
         "id": "d86989cf-271c-4a51-81a5-a73460f186da:2",
-        "role": "launch"
+        "role": "launch",
+        "label": "Spawn three research subagents"
       }
     ]
   },
@@ -2072,6 +2073,7 @@
     "phase": "completed",
     "title": "Task completed",
     "rawText": "{\n  \"completion\": {\n    \"blocked\": false,\n    \"code\": \"completed\",\n    \"exitCode\": 0,\n    \"stopReason\": \"end_turn\"\n  },\n  \"learnRoutes\": {\n    \"attempt\": 1,\n    \"status\": \"missing\"\n  }\n}",
-    "createdAt": "2026-09-24T19:17:15.399Z"
+    "createdAt": "2026-09-24T19:17:15.399Z",
+    "openSubagents": "unknown"
   }
 ]

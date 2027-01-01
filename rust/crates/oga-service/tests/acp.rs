@@ -20,7 +20,7 @@ use oga_service::{
     reconcile::ReconcileTrigger, reply, resume, set_transport_preference, steer,
 };
 use oga_store::Store;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const NOW: &str = "2026-01-01T00:00:00.000Z";
@@ -244,6 +244,16 @@ impl Harness {
             .expect("dispatched")
     }
 
+    /// What a `replay` agent streams for its nth prompt.
+    fn script(&self, prompt: usize, updates: &[Value]) {
+        let lines: Vec<String> = updates.iter().map(Value::to_string).collect();
+        fs::write(
+            self.cwd.join(format!("turn-{prompt}.jsonl")),
+            lines.join("\n"),
+        )
+        .expect("a script");
+    }
+
     async fn settle(&self, id: &str) -> Task {
         for _ in 0..2_000 {
             let task = self.dispatcher.task(id).expect("task");
@@ -328,6 +338,17 @@ impl Harness {
     fn events(&self, id: &str) -> Vec<oga_domain::TaskEvent> {
         self.store.repositories().events().list(id).expect("events")
     }
+}
+
+fn said(text: &str) -> Value {
+    json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+}
+
+/// `update` as OpenCode 2 relays it from a subagent.
+fn from_subagent(mut update: Value) -> Value {
+    update["_meta"] =
+        json!({"opencode/child-session": {"id": "ses_child", "title": "Count lines"}});
+    update
 }
 
 fn transport(task: &Task) -> &TaskTransport {
@@ -4977,5 +4998,84 @@ async fn starting_a_worker_records_how_long_each_step_of_connecting_took() {
     assert!(
         total <= spent,
         "{timings} took longer than the run's {spent} ms"
+    );
+}
+
+#[tokio::test]
+async fn a_subagents_words_never_mix_with_the_workers_own() {
+    let harness = opencode2_harness("opencode2-replay");
+    let step = json!({"sessionUpdate": "tool_call", "toolCallId": "ses_child:1", "title": "read"});
+    harness.script(
+        1,
+        &[
+            said("Two files "),
+            from_subagent(said("The first has ")),
+            said("need a change."),
+            from_subagent(said("forty lines.")),
+            from_subagent(step),
+            from_subagent(said("The second is empty.")),
+        ],
+    );
+
+    let task = harness.run("count the lines").await;
+
+    assert_eq!(task.output, "Two files need a change.", "{task:?}");
+    let mut words: Vec<(bool, String)> = harness
+        .events(&task.id)
+        .iter()
+        .filter(|event| event.kind == "agent.agent_message_chunk")
+        .map(|event| oga_events::event_view(event, Provider::OpenCode2))
+        .map(|view| {
+            let subagent = view.subagents.iter().any(|link| link.id == "ses_child");
+            (subagent, view.detail.unwrap_or_default())
+        })
+        .collect();
+    words.sort();
+    assert_eq!(
+        words,
+        [
+            (false, "Two files need a change.".to_owned()),
+            (true, "The first has forty lines.".to_owned()),
+            (true, "The second is empty.".to_owned()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn each_of_the_workers_messages_is_its_own_row() {
+    let harness = opencode2_harness("opencode2-replay");
+    let message = |id: &str, text: &str| {
+        let mut update = said(text);
+        update["messageId"] = json!(id);
+        update
+    };
+    harness.script(
+        1,
+        &[
+            message("one", "Reading "),
+            message("one", "the files."),
+            message("two", "All good."),
+        ],
+    );
+
+    let task = harness.run("check the files").await;
+
+    let rows: Vec<(Value, Value)> = harness
+        .events(&task.id)
+        .iter()
+        .filter(|event| event.kind == "agent.agent_message_chunk")
+        .map(|event| {
+            (
+                event.payload["messageId"].clone(),
+                event.payload["content"]["text"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (json!("one"), json!("Reading the files.")),
+            (json!("two"), json!("All good.")),
+        ]
     );
 }

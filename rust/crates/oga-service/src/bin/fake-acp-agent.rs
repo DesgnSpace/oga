@@ -74,6 +74,10 @@
 //! mid-sentence by the instruction. `join-late` takes the instruction as a
 //! prompt of its own, and answers each prompt as its part ends.
 //!
+//! A mode whose turns are `replay` streams the session updates in
+//! `turn-<n>.jsonl`, in the task's folder, for its nth prompt. A line holding
+//! only an `error` answers that prompt with it.
+//!
 //! A mode whose turns are `outside` asks to run a command that reaches outside
 //! the task's folder, and finishes with the option it was given.
 //! `outside-steer` also waits for an instruction once it has its answer.
@@ -1039,6 +1043,22 @@ fn prompt(
                 "error": {"code": -32603, "message": format!("Internal error: {message}")},
             }));
             return;
+        }
+        "replay" => {
+            let turn = format!("turn-{}.jsonl", prompts_logged(log_path));
+            let updates = std::fs::read_to_string(turn).unwrap_or_default();
+            for line in updates.lines() {
+                let line: Value = serde_json::from_str(line).expect("a JSON line");
+                if let Some(message) = line.get("error") {
+                    emit(&json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": {"code": -32603, "message": message},
+                    }));
+                    return;
+                }
+                update(&session, line);
+            }
         }
         "recovery" => {
             for attempt in 1..=3 {
