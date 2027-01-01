@@ -490,7 +490,7 @@ describe("TraceRows", () => {
       verb: "Edited",
       target: "src/file.ts",
       event: fileEvent(1),
-      expansion: { type: "changes", change },
+      expansion: { type: "changes", changes: [change] },
     });
 
     const { container } = render(<TraceRows rows={[diff]} />);

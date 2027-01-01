@@ -3,7 +3,7 @@
 // expansions.
 
 import type { TaskState, TaskEventView } from "@/bridge/types";
-import { fileChangeFromRaw, type FileChange } from "@/domain/changes";
+import { fileChangesFromRaw, type FileChange } from "@/domain/changes";
 import {
   ActivityBlock,
   ActivityNode,
@@ -228,7 +228,7 @@ function previewKindFromPath(path: string | undefined): "image" | "markdown" | u
 }
 
 export type EventExpansion =
-  | { type: "changes"; change: FileChange }
+  | { type: "changes"; changes: FileChange[] }
   | { type: "command"; command?: string; output?: string }
   | { type: "skill"; text: string }
   | { type: "prose"; text: string }
@@ -268,8 +268,8 @@ export function expansionFromEvent(event: TaskEventView): EventExpansion | undef
       if (instructions !== undefined) return { type: "skill", text: instructions };
     }
 
-    const change = fileChangeFromRaw(raw);
-    if (change) return { type: "changes", change };
+    const changes = fileChangesFromRaw(raw);
+    if (changes.length > 0) return { type: "changes", changes };
   }
 
   // A search that ran as a shell command keeps its line, so it opens onto the

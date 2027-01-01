@@ -377,3 +377,31 @@ describe("a subagent the run left open", () => {
     expect(subagentEnding(items)).toBe("No report");
   });
 });
+
+describe("an edit of several files", () => {
+  it("counts and names every file it changed", () => {
+    const patch = (removed: string, added: string) => `@@ -1,1 +1,1 @@\n-${removed}\n+${added}\n`;
+    const edit = row(2, "agent.tool_call_update", "Edit files", {
+      source: "opencode-2",
+      kind: "file",
+      phase: "completed",
+      verb: "Edited",
+      target: "2 files · soup.md, cake.md",
+      actionId: "edit",
+      turnId: 1,
+      presentation: { type: "file", change: "+2 −2" },
+      rawText: JSON.stringify({
+        files: [
+          { path: "/kitchen/menu/soup.md", patch: patch("leek", "pea") },
+          { path: "/kitchen/menu/cake.md", patch: patch("plum", "fig") },
+        ],
+      }),
+    });
+    render(<Transcript items={buildTranscript(task(), [started(1), edit])} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edited 2 files" }));
+    fireEvent.click(screen.getByText("2 files · soup.md, cake.md"));
+
+    expect(screen.getByText("menu/soup.md")).toBeDefined();
+    expect(screen.getByText("menu/cake.md")).toBeDefined();
+  });
+});

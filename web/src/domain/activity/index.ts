@@ -7,7 +7,7 @@
 // file it wrote) still gets exactly one row for it.
 
 import type { SubagentEnd, SubagentLink, TaskEventPresentation, TaskEventView } from "@/bridge/types";
-import { fileChangeFromRaw } from "@/domain/changes";
+import { fileChangesFromRaw } from "@/domain/changes";
 import {
   ogaCall,
   ogaResultSummary,
@@ -1701,7 +1701,7 @@ function carriesPayload(row: TaskEventView, update: TaskEventView): boolean {
 }
 
 function holdsChange(event: TaskEventView): boolean {
-  return event.rawText !== undefined && fileChangeFromRaw(event.rawText) !== undefined;
+  return event.rawText !== undefined && fileChangesFromRaw(event.rawText).length > 0;
 }
 
 const OUTPUT_FIELDS = ["stdout", "stderr", "combinedOutput", "error"];
