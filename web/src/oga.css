@@ -4362,7 +4362,6 @@ p.waiting-task {
     margin: calc(var(--space-3) * -1);
 }
 
-/* Names each file in a row that changed several. */
 .trace-diff-file {
     display: flex;
     align-items: baseline;

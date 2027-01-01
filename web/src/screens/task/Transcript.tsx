@@ -206,11 +206,7 @@ function stepProgress(composition: ActivityComposition): string | undefined {
   return undefined;
 }
 
-/**
- * One stretch of the feed: something the worker said, a run of its tool calls
- * folded into a summary, rows that each say what happened, or the owner's
- * message to a worker mid-run.
- */
+/** `calls` fold into one summary, `lines` each say what happened, and a `bubble` is the owner's message mid-run. */
 type WorkEntry =
   | { type: "message"; row: TraceRow }
   | { type: "calls" | "lines"; rows: TraceRow[]; key: string }

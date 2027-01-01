@@ -121,7 +121,6 @@ const pageText = () => document.body.textContent ?? "";
 const timesShown = (text: string) => pageText().split(text).length - 1;
 const headers = () => [...document.querySelectorAll(".transcript-work-toggle")].map((button) => button.textContent ?? "");
 
-/** Opens or closes the first stretch of work by its header. */
 function toggleWork(): void {
   const header = document.querySelector(".transcript-work-toggle");
   if (header === null) throw new Error("expected a work header");
@@ -227,6 +226,79 @@ describe("a run that ran out of usage", () => {
 
     const open = items.flatMap((item) => (item.type === "work" ? [item.segment.startsExpanded] : []));
     expect(open).toEqual([false, true]);
+  });
+});
+
+describe("a task that was cancelled", () => {
+  const reason = "cancelled by caller";
+  const cancelledRun = [
+    started(1),
+    command(2, "make soup"),
+    says(3, "The soup is on."),
+    row(4, "cancelled", "Task cancelled", { kind: "error", phase: "failed", detail: reason, turnId: 1 }),
+  ];
+
+  it("says so once and never that it failed, also after it goes on", () => {
+    show(task({ state: "cancelled", error: reason }), cancelledRun);
+    expect(screen.getByText(`Task cancelled · ${reason}`)).toBeTruthy();
+    expect(screen.getAllByText("The soup is on.")).toHaveLength(1);
+    expect(pageText()).not.toContain("The task failed");
+    cleanup();
+
+    const attempts: TaskAttempt[] = [{
+      output: "", error: reason, completion: { blocked: true, code: "cancelled", reason }, endedAt: at(20),
+    }];
+    show(task({ attempts }), [...cancelledRun, row(20, "resumed", "Resumed"), started(21, 2), command(22, "make bread", { turnId: 2 })]);
+    expect(pageText()).not.toContain("The task failed");
+  });
+
+  it("still shows why a task blocked by another one stopped, which is stored with the same code", () => {
+    const blocked = "did not start: Buy the food ended failed";
+    const completion = { blocked: true, code: "cancelled" as const, reason: blocked, dependencyBlocked: true };
+    show(task({ attempts: [{ output: "", error: blocked, completion, endedAt: at(20) }] }), [
+      row(2, "blocked", "Task blocked", { kind: "error", phase: "failed", detail: blocked }),
+      row(20, "resumed", "Resumed"),
+      started(21, 2),
+    ]);
+    expect(document.querySelector(".detail-response-error")?.textContent).toContain(blocked);
+  });
+});
+
+describe("a run that Oga starts again by itself", () => {
+  const restarted = "Stopped when Oga restarted.";
+  const goesOn = [row(20, "resumed", "Resumed"), started(21, 2), command(22, "make bread", { turnId: 2 })];
+  const interrupted = (payload: { attempt?: number }) =>
+    row(4, "run_interrupted", "Run interrupted", { detail: restarted, rawText: JSON.stringify({ reason: restarted, ...payload }) });
+  const afterAttempt = (error: string): Task =>
+    task({ attempts: [{ output: "", error, completion: { blocked: true, code: "worker_error", reason: error }, endedAt: at(20) }] });
+  const cooking = [started(1), command(2, "make soup"), says(3, "The soup is on.")];
+
+  it("reads as a pause after an interruption, and keeps the worker's last words", () => {
+    show(afterAttempt(restarted), [...cooking, interrupted({ attempt: 1 }), ...goesOn]);
+    toggleWork();
+
+    expect(pageText()).not.toContain("The task failed");
+    expect(screen.getByText(`Run interrupted · ${restarted}`)).toBeTruthy();
+    expect(screen.getAllByText("The soup is on.")).toHaveLength(1);
+  });
+
+  it("reads as stopped when the interruption counts no further try", () => {
+    show(afterAttempt(restarted), [...cooking, interrupted({}), ...goesOn]);
+    expect(screen.getByText("The task failed")).toBeTruthy();
+  });
+
+  it("reads as a pause when only the worker's session was lost", () => {
+    const lost = "No conversation found with that session";
+    show(afterAttempt(lost), [
+      ...cooking,
+      row(4, "failed", "Task failed", { kind: "error", phase: "failed", detail: lost, turnId: 1 }),
+      row(5, "session_rejected", "Previous session unavailable", { detail: "claude could not reopen it; starting fresh" }),
+      ...goesOn,
+    ]);
+    toggleWork();
+
+    expect(pageText()).not.toMatch(/task failed/i);
+    expect(screen.getByText("Previous session unavailable · claude could not reopen it; starting fresh")).toBeTruthy();
   });
 });
 
@@ -345,6 +417,25 @@ describe("an instruction sent while the worker works", () => {
       command(9, "plan dinner", { turnId: 2 }),
     ]);
     expect(screen.getAllByText(text)).toHaveLength(1);
+  });
+});
+
+describe("a follow-up Oga queued for a reason of its own", () => {
+  it("shows only what the owner wrote, once", () => {
+    const instruction = "Then plan dinner";
+    const reason = "the worker is busy";
+    show(task(), [
+      started(1),
+      command(2, "make soup"),
+      row(3, "follow_up_queued", "Follow-up queued", { detail: `${instruction} · ${reason}`, rawText: JSON.stringify({ instruction, reason }) }),
+      completed(5),
+      row(6, "follow_up_started", "Follow-up started", { detail: instruction, rawText: JSON.stringify({ instruction }) }),
+      row(7, "resumed", "Resumed", { detail: instruction, rawText: JSON.stringify({ instruction }) }),
+      started(8, 2),
+    ]);
+
+    expect(timesShown(instruction)).toBe(1);
+    expect(timesShown(reason)).toBe(0);
   });
 });
 
