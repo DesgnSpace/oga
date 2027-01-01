@@ -787,7 +787,7 @@ pub fn rate_limit_reset_at(value: &str) -> Option<String> {
 /// amount of time ends the wait, whatever numbers follow it.
 fn duration_millis(lower: &str) -> u64 {
     let mut total = 0_u64;
-    let mut rest = lower.trim_start().trim_start_matches("about ");
+    let mut rest = without_hedges(lower);
     while let Some((millis, after)) = leading_amount(rest) {
         total = total.saturating_add(millis);
         let after = after.trim_start_matches([',', ' ']);
@@ -795,6 +795,27 @@ fn duration_millis(lower: &str) -> u64 {
     }
     total
 }
+
+/// What follows the words that only say a wait is not exact.
+fn without_hedges(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    while let Some(after) = HEDGES.iter().find_map(|hedge| rest.strip_prefix(hedge)) {
+        rest = after.trim_start();
+    }
+    rest
+}
+
+const HEDGES: [&str; 9] = [
+    "~",
+    "\u{2248}",
+    "about ",
+    "around ",
+    "roughly ",
+    "approximately ",
+    "approx. ",
+    "approx ",
+    "less than ",
+];
 
 /// The amount of time `text` starts with, in milliseconds, and what follows it.
 fn leading_amount(text: &str) -> Option<(u64, &str)> {
@@ -1091,6 +1112,10 @@ mod tests {
                 167 * HOUR + 52 * MINUTE + 54 * 1_000,
             ),
             ("resets in 1.5h", 90 * MINUTE),
+            ("Resets in ~2h", 2 * HOUR),
+            ("resets in about 2h", 2 * HOUR),
+            ("resets in approximately 2 hours", 2 * HOUR),
+            ("resets in less than 2 hours", 2 * HOUR),
             ("Resets in 2h. Request ID: req_1234deadbeef", 2 * HOUR),
         ] {
             let now = oga_routing::now_ms();
