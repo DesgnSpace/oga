@@ -301,6 +301,16 @@ impl Harness {
         panic!("the agent was never sent {method}");
     }
 
+    async fn await_event(&self, id: &str, kind: &str) {
+        for _ in 0..2_000 {
+            if self.events(id).iter().any(|event| event.kind == kind) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("{kind} was never recorded");
+    }
+
     fn received(&self, method: &str) -> Vec<Value> {
         self.agent_log()
             .into_iter()
@@ -1632,6 +1642,100 @@ async fn a_written_reply_refuses_the_step_and_reaches_the_worker_as_an_instructi
     assert_eq!(harness.received("session/prompt").len(), 1);
 }
 
+/// Whether the agent was given its answer before the instruction that came with it.
+fn answered_before_told(harness: &Harness) -> bool {
+    let log = harness.agent_log();
+    let answered = log
+        .iter()
+        .position(|entry| entry["received"]["id"] == 9004 && entry["received"]["method"].is_null());
+    let told = log
+        .iter()
+        .position(|entry| entry["received"]["method"] == "_session/steering");
+    matches!((answered, told), (Some(answered), Some(told)) if answered < told)
+}
+
+#[tokio::test]
+async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
+    for (said, option, answer, title, instruction) in [
+        (
+            "allow. You may read any package under crates",
+            "allow",
+            "allow",
+            "You gave permission",
+            "You may read any package under crates",
+        ),
+        (
+            "Allow it!\nThen open the read-only copy.",
+            "allow",
+            "allow",
+            "You gave permission",
+            "Then open the read-only copy.",
+        ),
+        (
+            "No. Keep the backup inside the project.",
+            "reject",
+            "refuse",
+            "You refused permission",
+            "Keep the backup inside the project.",
+        ),
+        (
+            "OK. Don't run that.",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "OK. Don't run that.",
+        ),
+        (
+            "Allow. But only the docs.",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "Allow. But only the docs.",
+        ),
+        (
+            "Allow, but only this file",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "Allow, but only this file",
+        ),
+        (
+            "y.txt is the wrong name",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "y.txt is the wrong name",
+        ),
+    ] {
+        let harness = harness("outside-steer");
+        let asked = harness.asked(None).await;
+
+        reply(&harness.dispatcher, ReplyRequest::new(&asked.id, said))
+            .await
+            .expect("replied");
+        let task = harness.settle(&asked.id).await;
+
+        assert_eq!(task.state, TaskState::Completed, "{said}: {task:?}");
+        assert_eq!(
+            task.output,
+            format!("step: {option}, told: {instruction}"),
+            "{said}"
+        );
+        assert!(answered_before_told(&harness), "{said}");
+        assert_eq!(task.scope, asked.scope, "{said}: scope changed");
+        let replied = harness
+            .events(&task.id)
+            .into_iter()
+            .find(|event| event.kind == "permission_replied")
+            .expect("the reply is recorded");
+        assert_eq!(replied.payload["answer"], answer, "{said}");
+        assert_eq!(replied.payload["instruction"], instruction, "{said}");
+        let row = oga_events::event_view(&replied, Provider::Claude);
+        assert_eq!(row.title, title, "{said}");
+        assert_eq!(row.detail.as_deref(), Some(instruction), "{said}");
+    }
+}
+
 #[tokio::test]
 async fn waiting_on_the_person_does_not_count_against_the_turns_timeout() {
     let harness = harness("outside");
@@ -1768,6 +1872,99 @@ async fn an_instruction_reaches_the_turn_a_worker_is_already_running() {
         !kinds.iter().any(|kind| kind == "follow_up_queued"),
         "{kinds:?}"
     );
+}
+
+/// Runs an agent that is told something mid-run and acts on it only after the
+/// answer it was writing, which `mode` picks.
+async fn told_late(harness: &Harness) -> Task {
+    let dispatched = harness
+        .dispatcher
+        .dispatch(DispatchRequest::new(
+            "work",
+            "rename the field",
+            &harness.cwd,
+        ))
+        .await
+        .expect("dispatched");
+    harness.await_received("session/prompt").await;
+    tell(harness, &dispatched.task.id).await
+}
+
+async fn tell(harness: &Harness, id: &str) -> Task {
+    steer(
+        &harness.dispatcher,
+        SteerRequest::new(id).instruction("push it too"),
+    )
+    .await
+    .expect("steered");
+    harness.settle(id).await
+}
+
+const LATE_REPORT: &str = "Renamed the field in 4 files.\n\n- tests: 14 passed";
+
+#[tokio::test]
+async fn a_report_written_before_an_instruction_was_read_stays_in_the_output() {
+    let both = format!("{LATE_REPORT}\n\n---\n\nPushed.");
+    for (mode, state, output) in [
+        ("late-steer", TaskState::Completed, both.as_str()),
+        // The question the first answer closed on was settled by the instruction.
+        (
+            "late-steer-asked",
+            TaskState::Completed,
+            "OGA_NEEDS_INPUT: Should I push it?\n\n---\n\nPushed.",
+        ),
+        ("late-steer-repeats", TaskState::Completed, LATE_REPORT),
+        ("late-steer-only", TaskState::Completed, LATE_REPORT),
+        ("late-steer-waiting", TaskState::Completed, "Pushed."),
+        ("late-steer-silent", TaskState::Blocked, LATE_REPORT),
+        ("late-steer-limit", TaskState::Failed, LATE_REPORT),
+        (
+            "late-steer-asks",
+            TaskState::NeedsInput,
+            "Renamed the field in 4 files.\n\n- tests: 14 passed\n\n---\n\nOGA_NEEDS_INPUT: Which remote?",
+        ),
+    ] {
+        let harness = harness(mode);
+
+        let task = told_late(&harness).await;
+
+        assert_eq!(task.state, state, "{mode}: {task:?}");
+        assert_eq!(task.output, output, "{mode}");
+        if state == TaskState::NeedsInput {
+            assert_eq!(task.question.as_deref(), Some("Which remote?"), "{mode}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn words_an_instruction_cut_off_are_left_out_of_the_output() {
+    let harness = harness("late-steer-cut");
+    let dispatched = harness
+        .dispatcher
+        .dispatch(DispatchRequest::new(
+            "work",
+            "rename the field",
+            &harness.cwd,
+        ))
+        .await
+        .expect("dispatched");
+    let id = &dispatched.task.id;
+    harness.await_event(id, "agent.usage_update").await;
+
+    let task = tell(&harness, id).await;
+
+    assert_eq!(task.state, TaskState::Completed, "{task:?}");
+    assert_eq!(task.output, "Pushed.");
+}
+
+#[tokio::test]
+async fn a_report_written_before_a_joined_prompt_was_read_stays_in_the_output() {
+    let harness = opencode_harness("opencode-join-late");
+
+    let task = told_late(&harness).await;
+
+    assert_eq!(task.state, TaskState::Completed, "{task:?}");
+    assert_eq!(task.output, format!("{LATE_REPORT}\n\n---\n\nPushed."));
 }
 
 #[tokio::test]

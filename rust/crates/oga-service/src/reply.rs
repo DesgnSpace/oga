@@ -152,15 +152,12 @@ async fn answer_live_question(
     old: &Task,
     run: &ActiveRun,
     waiting: tokio::sync::oneshot::Sender<Answer>,
-    LiveReply { answer, scope }: LiveReply,
+    LiveReply { mut answer, scope }: LiveReply,
 ) -> Result<Task, ContinuationError> {
     let now = now_iso();
     let scope_json = scope.as_ref().map(encode_store).transpose()?;
-    let instruction = match &answer {
-        Answer::Instead(instruction) => Some(instruction.clone()),
-        Answer::Allow | Answer::Refuse => None,
-    };
-    let mut payload = json!({"answer": answer.name(), "scopeUpdated": scope.is_some()});
+    let instruction = answer.instruction.clone();
+    let mut payload = json!({"answer": answer.verdict.name(), "scopeUpdated": scope.is_some()});
     if let Some(instruction) = &instruction {
         payload["instruction"] = json!(instruction);
     }
@@ -190,6 +187,8 @@ async fn answer_live_question(
     if let Some(scope) = scope {
         run.set_scope(scope);
     }
+    let (decided, step_decided) = tokio::sync::oneshot::channel();
+    answer.decided = Some(decided);
     if waiting.send(answer).is_err() {
         return Err(ContinuationError::Refusal(format!(
             "the worker stopped before your answer reached it: {}",
@@ -197,6 +196,9 @@ async fn answer_live_question(
         )));
     }
     if let Some(instruction) = instruction {
+        // The worker hears the decision first: some agents drop a request that
+        // is still open when an instruction arrives.
+        let _ = step_decided.await;
         crate::steer::steer(
             dispatcher,
             SteerRequest::new(&old.id).instruction(instruction),

@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -41,7 +41,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
-    acp_question::{Answer, Questions, TurnClock, permission_question},
+    acp_question::{Answer, Questions, TurnClock, Verdict, permission_question},
     lifecycle::{
         ActiveRun, ActiveRuns, LifecycleError, MAX_ABORT_RETRIES, RunOutcome, Settlement,
         broker_base_url, completion, encode, iso_from_unix_millis, load_task, now_iso,
@@ -91,13 +91,26 @@ pub(crate) enum Delivered {
 
 pub(crate) struct AcpRun {
     session: AcpSession,
-    /// How this agent takes an instruction into a turn it is already running.
-    steering: Option<AcpSteering>,
+    steers: Arc<Steers>,
     /// Instructions handed over as their own prompt, still to be answered.
     joined: Mutex<Vec<SentPrompt>>,
     questions: Arc<Questions>,
     scope: Arc<LiveScope>,
     cancelled: AtomicBool,
+}
+
+/// How this agent takes an instruction into a turn it is already running, and
+/// how many it was sent.
+#[derive(Default)]
+struct Steers {
+    how: Option<AcpSteering>,
+    sent: AtomicUsize,
+}
+
+impl Steers {
+    fn sent(&self) -> usize {
+        self.sent.load(Ordering::SeqCst)
+    }
 }
 
 impl AcpRun {
@@ -115,7 +128,9 @@ impl AcpRun {
 
     pub(crate) async fn steer(&self, instruction: &str) -> Delivered {
         let blocks = vec![ContentBlock::from(instruction.to_owned())];
-        match self.steering {
+        // Counted first, so an answer that ends while it travels is not missed.
+        self.steers.sent.fetch_add(1, Ordering::SeqCst);
+        match self.steers.how {
             Some(AcpSteering::Extension) => match self.session.steer(blocks).await {
                 Ok(Steered::Injected) => Delivered::InTurn,
                 Ok(Steered::Elsewhere(outcome)) => Delivered::Missed(missed(&outcome)),
@@ -323,9 +338,13 @@ pub(crate) async fn run(turn: AcpTurn<'_>) -> Result<AcpEnd, LifecycleError> {
         return Err(error);
     }
 
+    let steers = Arc::new(Steers {
+        how: steering,
+        ..Steers::default()
+    });
     let run = Arc::new(AcpRun {
         session,
-        steering,
+        steers: Arc::clone(&steers),
         joined: Mutex::new(Vec::new()),
         questions,
         scope,
@@ -336,6 +355,7 @@ pub(crate) async fn run(turn: AcpTurn<'_>) -> Result<AcpEnd, LifecycleError> {
 
     let mut transcript = Transcript {
         refused,
+        steers,
         ..Transcript::default()
     };
     run.questions.clock.start(turn_bound);
@@ -464,7 +484,8 @@ pub(crate) async fn run(turn: AcpTurn<'_>) -> Result<AcpEnd, LifecycleError> {
         )
         .await?;
     }
-    let worker = outcome(ended, run.was_cancelled(), &transcript, &diagnostics.stderr);
+    let mut worker = outcome(ended, run.was_cancelled(), &transcript, &diagnostics.stderr);
+    worker.output = transcript.with_earlier_answers(worker.output);
     let usage = transcript.usage(task.cost_usd);
     let settled = settle_task(
         store,
@@ -556,7 +577,17 @@ async fn converse(
     let mut receiving = true;
     loop {
         tokio::select! {
-            answer = &mut prompt => return Ok(TurnEnd::Answered(answer)),
+            answer = &mut prompt => {
+                if answer.is_ok() && run.steers.how == Some(AcpSteering::Prompt) {
+                    while let Ok(notification) = updates.try_recv() {
+                        transcript
+                            .push(turn.store, &turn.task.id, turn.turn_id, notification)
+                            .await?;
+                    }
+                    transcript.end_answer();
+                }
+                return Ok(TurnEnd::Answered(answer));
+            }
             () = &mut deadline => return Ok(TurnEnd::TimedOut),
             notification = updates.recv(), if receiving => match notification {
                 Some(notification) => {
@@ -1021,12 +1052,24 @@ async fn append_turn_event(
         .await
 }
 
+const ANSWER_BREAK: &str = "\n\n---\n\n";
+
 // Streamed message and thought chunks become one event per sentence.
 #[derive(Default)]
 struct Transcript {
     pending: Option<(&'static str, String)>,
     /// The agent's last message: its text since the last tool call.
     final_message: String,
+    steers: Arc<Steers>,
+    /// Instructions sent by the time `final_message` began.
+    sent_at_start: usize,
+    /// Instructions sent by the time the last answer ended.
+    sent_at_end: usize,
+    /// `final_message` is a whole answer, so more words begin another.
+    answer_over: bool,
+    /// Answers the agent finished before it acted on an instruction already
+    /// sent, which its next answer does not repeat.
+    earlier_answers: Vec<String>,
     /// The freshest total the agent reported for the whole session, in USD.
     session_cost: Option<f64>,
     /// The last thing the agent said about recovering from its model provider.
@@ -1060,7 +1103,7 @@ impl Transcript {
                 return Ok(());
             };
             if kind == "agent_message_chunk" {
-                self.final_message.push_str(&text.text);
+                self.write_answer(&text.text);
             }
             match &mut self.pending {
                 Some((pending, joined)) if *pending == kind => joined.push_str(&text.text),
@@ -1082,6 +1125,10 @@ impl Transcript {
                 .map(|cost| cost.amount)
                 .filter(|amount| amount.is_finite() && *amount >= 0.0)
                 .or(self.session_cost);
+            // Claude reports the cost as each answer ends.
+            if usage.cost.is_some() && self.steers.how == Some(AcpSteering::Extension) {
+                self.end_answer();
+            }
         }
         self.flush(store, task_id, turn_id).await?;
         let payload = serde_json::to_value(&notification.update)
@@ -1119,6 +1166,80 @@ impl Transcript {
         });
         append_turn_event(store, task_id, turn_id, format!("agent.{kind}"), payload).await?;
         Ok(())
+    }
+
+    fn write_answer(&mut self, text: &str) {
+        if self.answer_over && !text.trim().is_empty() {
+            self.answer_over = false;
+            self.final_message.clear();
+        }
+        if self.final_message.is_empty() {
+            self.sent_at_start = self.steers.sent();
+        }
+        self.final_message.push_str(text);
+    }
+
+    /// Sets a finished answer aside when an instruction is still to be acted
+    /// on, because the agent's next step and answer take its place.
+    fn end_answer(&mut self) {
+        let sent = self.steers.sent();
+        if sent == self.sent_at_end {
+            return;
+        }
+        self.sent_at_end = sent;
+        self.answer_over = true;
+        if self.was_cut_off() {
+            return;
+        }
+        let answer = interpret_worker_outcome(Some(0), self.final_message.as_str(), "", None);
+        if !matches!(answer.state, TaskState::Completed | TaskState::NeedsInput) {
+            return;
+        }
+        self.earlier_answers.push(answer.output);
+        // The agent went on to finish, so no refusal so far is what stops it.
+        self.refused
+            .lock()
+            .expect("refused tool call lock is not poisoned")
+            .clear();
+    }
+
+    /// Whether an instruction stopped the agent mid-sentence. Several paragraphs
+    /// always count as an answer: losing a report is worse than keeping part of one.
+    fn was_cut_off(&self) -> bool {
+        let interrupts = self.steers.how == Some(AcpSteering::Extension);
+        let told_while_writing = self.steers.sent() > self.sent_at_start;
+        let text = self.final_message.trim();
+        let one_paragraph = !text.contains("\n\n");
+        let mid_sentence = text.ends_with(|last: char| last.is_alphanumeric() || last == ',');
+        interrupts && told_while_writing && one_paragraph && mid_sentence
+    }
+
+    /// The run's output: every answer it finished, oldest first. An answer
+    /// that a later one repeats is left out.
+    fn with_earlier_answers(&self, last: String) -> String {
+        if self.earlier_answers.is_empty() {
+            return last;
+        }
+        let last = if last == NO_FINAL_MESSAGE { "" } else { &last };
+        let answers: Vec<&str> = self
+            .earlier_answers
+            .iter()
+            .map(String::as_str)
+            .chain([last])
+            .map(str::trim)
+            .collect();
+        answers
+            .iter()
+            .enumerate()
+            .filter(|(index, answer)| {
+                !answer.is_empty()
+                    && !answers[index + 1..]
+                        .iter()
+                        .any(|later| later.contains(*answer))
+            })
+            .map(|(_, answer)| *answer)
+            .collect::<Vec<_>>()
+            .join(ANSWER_BREAK)
     }
 
     // A rate-limited provider leaves the work untouched; wait for its reset.
@@ -1418,11 +1539,11 @@ impl AcpPolicy for TaskPolicy {
             } else {
                 None
             };
-            let allowed = match &answer {
-                Some(Answer::Allow) => true,
-                Some(Answer::Refuse) => false,
+            let allowed = match answer.as_ref().map(|answer| answer.verdict) {
+                Some(Verdict::Allow) => true,
+                Some(Verdict::Refuse) => false,
                 // A reply that widened the scope has already let the step through.
-                Some(Answer::Instead(_)) => self.outside_scope(fields, writes).is_empty(),
+                Some(Verdict::Instead) => self.outside_scope(fields, writes).is_empty(),
                 None => outside.is_empty() && !self.declines_questions,
             };
             if allowed && !outside.is_empty() {
@@ -1431,7 +1552,10 @@ impl AcpPolicy for TaskPolicy {
             }
             let decision = choose(&request.options, allowed);
             // An instruction already says how the worker goes on.
-            if !allowed && !matches!(answer, Some(Answer::Instead(_))) {
+            let told_how = answer
+                .as_ref()
+                .is_some_and(|answer| answer.instruction.is_some());
+            if !allowed && !told_how {
                 self.refused
                     .lock()
                     .expect("refused tool call lock is not poisoned")
