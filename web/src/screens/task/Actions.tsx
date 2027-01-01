@@ -6,7 +6,6 @@ import { broker } from "@/bridge/client";
 import type {
   ArchiveTaskResponse,
   BridgeError,
-  CompletionCode,
   ModelSettingsSnapshot,
   ProfileUsage,
   ProfileView,
@@ -26,9 +25,11 @@ import { MarkdownContent } from "@/domain/markdown";
 import type { TodoProgress } from "@/domain/trace";
 import { ComposerRequest, ConversationComposer, isResume, routingForState } from "./Composer";
 import { isExplainedWait, nextTryLabel } from "./format";
+import { quotedTitle, stopWords } from "./stopReason";
 import { TaskMetadata } from "./TaskMetadata";
 import { openRequest } from "./transcriptModel";
 import { taskToastName } from "@/lib/toast-subject";
+import { handlesClick, routePath, useRouter } from "@/router";
 import { toast } from "@/state/toast";
 
 /** Any task-like value with just the state a menu needs to gate on. */
@@ -251,6 +252,9 @@ export function handoffTitles(task: TaskToastSource): TaskToastTitles {
 
 export interface BlockedExplanation {
   headline: string;
+  /** One readable line of the stored reason, when it adds to the headline. */
+  reason?: string;
+  /** The stored reason in full, when it says more than what is already shown. */
   rawReason?: string;
   deniedPaths: string[];
   suggestedScope?: TaskScope;
@@ -341,57 +345,22 @@ function isOutOfUsage(task: Task): boolean {
   return task.state === "failed" && ranOutOfUsage(task.completion);
 }
 
-/** Explains why a task is blocked. */
-export function explainBlocked(
-  completion: TaskCompletion | undefined,
-  currentScope: TaskScope | undefined,
-): BlockedExplanation {
-  if (!completion) {
-    return {
-      headline: "This task stopped unexpectedly, and there's no record of why.",
-      deniedPaths: [],
-    };
-  }
-  const rawReason = completion.reason?.trim();
-  const reason = rawReason && rawReason !== "" ? rawReason : undefined;
-  const code: CompletionCode = completion.code;
+/** What `explainBlocked` reads off a stopped task. */
+export type StoppedTask = Pick<Task, "completion" | "error"> & { scope?: TaskScope };
 
-  if (code === "permission_denied") {
-    const paths = deniedPaths(currentScope, completion.suggestedScope);
-    const headline =
-      paths.length === 0
-        ? "The worker was stopped before it could reach a file or folder it needed."
-        : `The worker was stopped before it could reach ${paths.join(", ")}.`;
-    return { headline, rawReason: reason, deniedPaths: paths, suggestedScope: completion.suggestedScope };
-  }
-  if (code === "needs_authority") {
-    return {
-      headline: "The worker stopped because it needed a decision it could not make on its own.",
-      rawReason: reason,
-      deniedPaths: [],
-    };
-  }
-  if (code === "rate_limit") {
-    return { headline: "This worker's account is out of usage.", rawReason: reason, deniedPaths: [] };
-  }
-  if (code === "billing") {
-    return {
-      headline: "This worker's account is out of usage. Its credit or payment needs attention.",
-      rawReason: reason,
-      deniedPaths: [],
-    };
-  }
-  if (reason?.toLowerCase().includes("broker restarted")) {
-    return {
-      headline: "The run was interrupted when Oga restarted.",
-      rawReason: reason,
-      deniedPaths: [],
-    };
-  }
+/** Explains why a task failed, was blocked, or never started. */
+export function explainBlocked({ completion, scope, error }: StoppedTask): BlockedExplanation {
+  const stored = completion?.reason?.trim() || error?.trim() || undefined;
+  const paths = completion?.code === "permission_denied" ? deniedPaths(scope, completion.suggestedScope) : [];
+  const { headline, reason } = stopWords(completion, stored, paths);
+  const shown = [headline, reason, [headline, reason].join(" ")];
+  const isShownInFull = stored === undefined || shown.some((text) => text?.toLowerCase() === stored.toLowerCase());
   return {
-    headline: "The worker stopped before it could finish.",
-    rawReason: reason,
-    deniedPaths: [],
+    headline,
+    reason,
+    rawReason: isShownInFull ? undefined : stored,
+    deniedPaths: paths,
+    suggestedScope: completion?.code === "permission_denied" ? completion.suggestedScope : undefined,
   };
 }
 
@@ -1070,6 +1039,48 @@ export function WaitNotice({ task, onChanged }: { task: Task; onChanged: () => v
   );
 }
 
+/** States a prerequisite does not leave on its own, so nothing waits for it any more. */
+const ENDED_STATES: TaskState[] = ["completed", "failed", "cancelled", "blocked"];
+
+/** Names the tasks this one waits for, each linking to its own page. */
+export function PrerequisiteNotice({ task }: { task: Task }) {
+  const { navigate } = useRouter();
+  if (task.state !== "pending" || task.hold?.kind !== "dependency") return null;
+  const prerequisites = task.prerequisites ?? [];
+  const awaited = prerequisites.filter((prerequisite) => !ENDED_STATES.includes(prerequisite.state));
+  // A task set to run again waits on tasks that already finished once.
+  const runsAgain = prerequisites.length > 0 && prerequisites.every((prerequisite) => prerequisite.state === "completed");
+
+  return (
+    <p className="waiting-task" role="status">
+      <span>
+        {"Waiting for "}
+        {awaited.length === 0 && (task.hold.waitingOn ?? "another task")}
+        {awaited.map((prerequisite, index) => {
+          const route = { kind: "task" as const, id: prerequisite.id };
+          return (
+            <React.Fragment key={prerequisite.id}>
+              {index > 0 && (index === awaited.length - 1 ? " and " : ", ")}
+              <a
+                href={routePath(route)}
+                title={prerequisite.title}
+                onClick={(event) => {
+                  if (!handlesClick(event)) return;
+                  event.preventDefault();
+                  navigate(route);
+                }}
+              >
+                {quotedTitle(prerequisite.title ?? "Untitled task")}
+              </a>
+            </React.Fragment>
+          );
+        })}
+        {runsAgain ? " to finish again" : " to finish"}
+      </span>
+    </p>
+  );
+}
+
 /** The reply for a question that only asked the owner to do something first. */
 const DONE_REPLY = "Done, continue";
 
@@ -1189,14 +1200,17 @@ export function TaskControls({
   const answerDisabled = busy || request?.eventId === answeredEventId;
   const removeQueued = (index: number) => void run(() => executeRemoveFollowUp(task.id, index), removeFollowUpTitles(task));
   const explanation = task.state === "blocked" || task.state === "failed"
-    ? explainBlocked(task.completion, task.scope)
+    ? explainBlocked(task)
     : undefined;
 
   return (
     <section className="task-controls" aria-label="Task actions" aria-busy={busy}>
       {explanation && (
         <div className="blocked-task" role="status">
+          <div>
             <strong>{explanation.headline}</strong>
+            {explanation.reason && <p>{explanation.reason}</p>}
+          </div>
           {explanation.rawReason && (
             <details className="blocked-technical-detail">
               <summary>Technical detail</summary>
@@ -1229,6 +1243,7 @@ export function TaskControls({
           </div>
         </div>
       )}
+      {task.hold?.kind === "dependency" && <PrerequisiteNotice task={task} />}
       {pinnedQuestion !== undefined && (
         <div className="pinned-question" ref={pinnedQuestionRef}>
           <p className="pinned-question-label">Waiting for your answer</p>

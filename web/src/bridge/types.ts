@@ -87,6 +87,13 @@ export interface TaskHoldView {
   expiresAt: string;
 }
 
+/** A task another one waits for, as it stands now. */
+export interface Prerequisite {
+  id: string;
+  title?: string;
+  state: TaskState;
+}
+
 export type TaskKind = "delegated" | "orchestrator";
 
 /** How a task's runs reach its worker. */
@@ -172,6 +179,8 @@ export interface Task {
   queuedFollowUps?: number;
   queuedFollowUpItems?: string[];
   hold?: TaskHoldView;
+  /** Every task this one waits for, finished ones included. Single-task read only. */
+  prerequisites?: Prerequisite[];
   attachments?: string[];
 }
 
@@ -336,6 +345,8 @@ export interface EventPointer {
   at: string;
   title: string;
   summary: string;
+  /** What a stopped task asks for, or why it stopped. */
+  reason?: string;
   turnId?: number;
 }
 
