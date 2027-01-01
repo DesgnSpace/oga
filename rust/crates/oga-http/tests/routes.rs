@@ -3602,6 +3602,62 @@ async fn a_live_page_shows_the_command_a_shell_call_got_before_the_page() {
 }
 
 #[tokio::test]
+async fn a_live_page_counts_the_codex_subagents_that_started_before_the_page() {
+    let fixture = Fixture::new();
+    fixture
+        .store
+        .transaction(|tx| Ok(tx.execute("UPDATE profiles SET provider='codex'", [])?))
+        .expect("a Codex profile");
+    let append = |item: Value| {
+        let payload = json!({"type": "item.completed", "item": item});
+        fixture
+            .store
+            .repositories()
+            .events()
+            .append(&TaskEvent {
+                id: 0,
+                task_id: "task".into(),
+                kind: "agent.item.completed".into(),
+                state: TaskState::Running,
+                payload: serde_json::from_value(payload).expect("an object"),
+                created_at: "2026-01-01T00:00:40.000Z".into(),
+                turn_id: Some(1),
+            })
+            .expect("event insert")
+    };
+    let spawn = |id: &str| {
+        append(json!({
+            "id": id, "type": "collab_tool_call", "tool": "spawn_agent",
+            "receiver_thread_ids": [format!("thread-{id}")], "status": "completed",
+        }))
+    };
+    let finished =
+        |id: &str| append(json!({"id": id, "type": "sub_agent_activity", "kind": "completed"}));
+    spawn("one");
+    let launched = spawn("two");
+    let first = finished("three");
+    finished("four");
+
+    let mut ends = Vec::new();
+    for after in [launched, first] {
+        let path = format!("/api/tasks/task/events?after={after}");
+        let response = request(&fixture.router, Method::GET, &path, Body::empty()).await;
+        let (_, body) = json_response(response).await;
+        let rows = body["events"].as_array().expect("events");
+        ends.push(
+            rows.iter()
+                .map(|row| row["openSubagents"].clone())
+                .collect::<Vec<_>>(),
+        );
+    }
+
+    assert_eq!(
+        ends,
+        [vec![Value::Null, json!("done")], vec![json!("done")]]
+    );
+}
+
+#[tokio::test]
 async fn global_settings_refuse_duplicate_creates_and_stale_removals() {
     let fixture = Fixture::new();
     let path = "/api/memories/global";

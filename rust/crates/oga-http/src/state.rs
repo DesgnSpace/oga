@@ -488,7 +488,12 @@ async fn event_response(
             .with_connection(|connection| {
                 let events = read_events_with_connection(connection, &task_id, &query)?;
                 let first_id = events.first().map_or(0, |event| event.id);
-                let context = earlier_call_events_with_connection(connection, &task_id, &events)?;
+                let mut context =
+                    earlier_call_events_with_connection(connection, &task_id, &events)?;
+                context.extend(earlier_subagent_events_with_connection(
+                    connection, &task_id, provider, &events,
+                )?);
+                context.sort_by_key(|event| event.id);
                 let timeline = load_provider_timeline(
                     connection,
                     &task_id,
@@ -1309,6 +1314,39 @@ fn earlier_call_events_with_connection(
     }
     earlier.sort_by_key(|event| event.id);
     Ok(earlier)
+}
+
+/// The Codex subagent items recorded before a page in the turn it starts in.
+/// Codex only counts its subagents, so a row that settles them needs them all.
+fn earlier_subagent_events_with_connection(
+    connection: &Connection,
+    task_id: &str,
+    provider: Provider,
+    events: &[TaskEvent],
+) -> rusqlite::Result<Vec<TaskEvent>> {
+    let Some(first_id) = events.first().map(|event| event.id) else {
+        return Ok(Vec::new());
+    };
+    // A task handed off since still shows the items Codex recorded.
+    let ran_on_codex = provider == Provider::Codex
+        || events
+            .iter()
+            .any(|event| event.kind.starts_with("agent.item."));
+    if !ran_on_codex || !events.iter().any(oga_events::settles_subagents) {
+        return Ok(Vec::new());
+    }
+    let turn_id = connection
+        .prepare_cached(
+            "SELECT turn_id FROM task_events WHERE task_id=? AND id<? AND turn_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row(params![task_id, first_id], |row| row.get::<_, i64>(0))
+        .optional()?;
+    connection
+        .prepare_cached(
+            "SELECT id,task_id,event_type,state,payload,created_at,turn_id FROM task_events WHERE task_id=? AND id<? AND turn_id=? AND event_type='agent.item.completed' AND json_extract(payload,'$.item.type') IN ('collab_tool_call','sub_agent_activity') ORDER BY id",
+        )?
+        .query_map(params![task_id, first_id, turn_id], event_from_row)?
+        .collect()
 }
 
 fn event_from_row(row: &Row<'_>) -> rusqlite::Result<TaskEvent> {

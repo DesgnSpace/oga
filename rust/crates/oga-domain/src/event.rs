@@ -214,6 +214,11 @@ pub struct TaskEventView {
     /// payload shapes to consumers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subagents: Vec<SubagentLink>,
+    /// How every subagent launched above this row ended, when nothing about
+    /// that subagent itself says so. Set where a run ends, and where a provider
+    /// that counts its subagents has counted them all as finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_subagents: Option<SubagentEnd>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,8 +228,17 @@ pub struct SubagentLink {
     pub role: SubagentRole,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// What the subagent said back. On a member row it is one message of the
+    /// subagent's own, and its last one stands as the report of a launch that
+    /// carries none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report: Option<String>,
+    /// How the subagent ended, once this row settles it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<SubagentEnd>,
+    /// Why it failed, in the provider's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,6 +247,17 @@ pub enum SubagentRole {
     Launch,
     Member,
     Report,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubagentEnd {
+    Done,
+    Failed,
+    /// Its run stopped before it could finish.
+    Interrupted,
+    /// Its run is over and the provider never said how it ended.
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

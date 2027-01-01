@@ -13,8 +13,9 @@ use crate::{
     failed_summary, file_presentation, format_cost, format_search_outcome, humanize,
     mcp_result_text, message_presentation, number_f64, number_u64, oga_operation, patch_summary,
     presentation_detail, presentation_kind, presentation_target, provider_view, reasoning_view,
-    string_value, strip_terminal_codes, text_value, tool_presentation as tool_input_presentation,
-    tool_title_with_input, tool_verb_with_input, usage_presentation,
+    string_value, strip_terminal_codes, subagents::launches_opencode2_subagent, text_value,
+    tool_presentation as tool_input_presentation, tool_title_with_input, tool_verb_with_input,
+    usage_presentation,
 };
 
 const CONTEXT_TITLE: &str = "Context";
@@ -428,7 +429,7 @@ fn tool_view(
 
     // A thinking call is the model reasoning out loud through a tool. It reads
     // as thinking, so it folds in with the thought chunks around it.
-    if kind == Some("think") {
+    if kind == Some("think") && !launches_opencode2_subagent(provider, payload) {
         let mut view = reasoning_view(event, provider, subject);
         view.action_id = tool_call_id(payload);
         view.source_id = Some(tool_call_id(payload));
@@ -533,7 +534,7 @@ fn meta_tool_name(payload: &BTreeMap<String, Value>) -> Option<String> {
 
 /// The tool a call ran: Claude names it in its metadata, the rest only in the
 /// call's title.
-fn tool_name(payload: &BTreeMap<String, Value>) -> Option<String> {
+pub(crate) fn tool_name(payload: &BTreeMap<String, Value>) -> Option<String> {
     meta_tool_name(payload)
         .or_else(|| text_value(payload.get(TOOL_NAME)).map(str::to_owned))
         .or_else(|| text_value(payload.get("title")).map(str::to_owned))
@@ -580,7 +581,7 @@ fn first_line(text: &str) -> Option<String> {
         .map(|line| cap(line, SUBJECT_LIMIT).0)
 }
 
-fn tool_text(text: Option<String>) -> TaskEventPresentation {
+pub(crate) fn tool_text(text: Option<String>) -> TaskEventPresentation {
     let mut presentation = usage_presentation();
     presentation.kind = PresentationType::Tool;
     presentation.text = text;
@@ -808,7 +809,7 @@ fn named_tool_view(
     Some(view)
 }
 
-fn tool_call_id(payload: &BTreeMap<String, Value>) -> Option<String> {
+pub(crate) fn tool_call_id(payload: &BTreeMap<String, Value>) -> Option<String> {
     text_value(payload.get("toolCallId"))
         .map(str::to_owned)
         .filter(|id| !id.is_empty())

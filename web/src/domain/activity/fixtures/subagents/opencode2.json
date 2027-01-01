@@ -66,11 +66,13 @@
     "source": "opencode-2",
     "type": "agent.tool_call",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "subagent",
+    "verb": "Running",
+    "target": "subagent",
     "presentation": {
-      "type": "message",
+      "type": "tool",
       "text": "subagent"
     },
     "rawText": "{\n  \"kind\": \"think\",\n  \"rawInput\": {},\n  \"sessionUpdate\": \"tool_call\",\n  \"title\": \"subagent\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_1\"\n}",
@@ -107,11 +109,13 @@
     "source": "opencode-2",
     "type": "agent.tool_call",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "subagent",
+    "verb": "Running",
+    "target": "subagent",
     "presentation": {
-      "type": "message",
+      "type": "tool",
       "text": "subagent"
     },
     "rawText": "{\n  \"kind\": \"think\",\n  \"rawInput\": {},\n  \"sessionUpdate\": \"tool_call\",\n  \"title\": \"subagent\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_2\"\n}",
@@ -132,11 +136,13 @@
     "source": "opencode-2",
     "type": "agent.tool_call",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
     "detail": "subagent",
+    "verb": "Running",
+    "target": "subagent",
     "presentation": {
-      "type": "message",
+      "type": "tool",
       "text": "subagent"
     },
     "rawText": "{\n  \"kind\": \"think\",\n  \"rawInput\": {},\n  \"sessionUpdate\": \"tool_call\",\n  \"title\": \"subagent\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_3\"\n}",
@@ -157,12 +163,14 @@
     "source": "opencode-2",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
-    "detail": "subagent",
+    "detail": "Survey Rust crates",
+    "verb": "Running",
+    "target": "Survey Rust crates",
     "presentation": {
-      "type": "message",
-      "text": "subagent"
+      "type": "tool",
+      "text": "Survey Rust crates"
     },
     "rawText": "{\n  \"kind\": \"think\",\n  \"locations\": [],\n  \"rawInput\": {\n    \"agent\": \"explore\",\n    \"background\": false,\n    \"description\": \"Survey Rust crates\",\n    \"prompt\": \"You are Subagent A in a read-only repo survey. Work in /Users/malico/desgn/oga. Do not edit, write, commit, build, or test anything. Your task: list the directories under rust/crates/ and give one line on what each crate does, based on real tool calls. Start by running `oga query \\\"directories under rust/crates and what each crate does\\\" --in rust/crates --limit 50 --code` (or a close plain-description query) before any find/rg/grep/glob, per repo rules. Then use real listing/read/grep calls as needed, reading each crate's Cargo.toml and/or lib.rs/main.rs top. Report every directory found, with a concise one-line purpose, and mention the key files actually inspected. Do not delegate or use Oga. Return only your findings and the commands/tools used.\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"in_progress\",\n  \"title\": \"subagent\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_1\"\n}",
     "createdAt": "2026-09-24T19:15:27.314Z",
@@ -183,12 +191,14 @@
     "source": "opencode-2",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
-    "detail": "subagent",
+    "detail": "Survey activity domain",
+    "verb": "Running",
+    "target": "Survey activity domain",
     "presentation": {
-      "type": "message",
-      "text": "subagent"
+      "type": "tool",
+      "text": "Survey activity domain"
     },
     "rawText": "{\n  \"kind\": \"think\",\n  \"locations\": [],\n  \"rawInput\": {\n    \"agent\": \"explore\",\n    \"background\": false,\n    \"description\": \"Survey activity domain\",\n    \"prompt\": \"You are Subagent B in a read-only repo survey. Work in /Users/malico/desgn/oga. Do not edit, write, commit, build, or test anything. Your task: list the files in web/src/domain/activity/ and name the main exported functions/types of each, using real tool calls. Start by running `oga query \\\"exported functions and types in web/src/domain/activity files\\\" --in web/src/domain/activity --limit 100 --code` before any find/rg/grep/glob. Then list/read/grep the files and inspect exports. Report every file found and its main exported functions/types, with concise detail. Do not delegate or use Oga. Return only your findings and the commands/tools used.\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"in_progress\",\n  \"title\": \"subagent\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_2\"\n}",
     "createdAt": "2026-09-24T19:15:27.314Z",
@@ -209,12 +219,14 @@
     "source": "opencode-2",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
-    "detail": "subagent",
+    "detail": "Read unreleased changelog",
+    "verb": "Running",
+    "target": "Read unreleased changelog",
     "presentation": {
-      "type": "message",
-      "text": "subagent"
+      "type": "tool",
+      "text": "Read unreleased changelog"
     },
     "rawText": "{\n  \"kind\": \"think\",\n  \"locations\": [],\n  \"rawInput\": {\n    \"agent\": \"explore\",\n    \"background\": false,\n    \"description\": \"Read unreleased changelog\",\n    \"prompt\": \"You are Subagent C in a read-only repo survey. Work in /Users/malico/desgn/oga. Do not edit, write, commit, build, or test anything. Your task: read CHANGELOG.md and report the exact lines under `## Unreleased`, or say that section is empty. Use a real tool call to read the file; start with `oga query \\\"Unreleased section in CHANGELOG.md\\\" --in CHANGELOG.md --limit 20 --code` before any find/rg/grep/glob, per repo rules. Be careful to distinguish headings and blank lines. Do not delegate or use Oga. Return only your findings and the commands/tools used.\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"in_progress\",\n  \"title\": \"subagent\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_3\"\n}",
     "createdAt": "2026-09-24T19:15:27.318Z",
@@ -235,12 +247,14 @@
     "source": "opencode-2",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
-    "detail": "subagent",
+    "detail": "Survey Rust crates",
+    "verb": "Running",
+    "target": "Survey Rust crates",
     "presentation": {
-      "type": "message",
-      "text": "subagent"
+      "type": "tool",
+      "text": "Survey Rust crates"
     },
     "rawText": "{\n  \"kind\": \"think\",\n  \"locations\": [],\n  \"rawInput\": {\n    \"agent\": \"explore\",\n    \"background\": false,\n    \"description\": \"Survey Rust crates\",\n    \"prompt\": \"You are Subagent A in a read-only repo survey. Work in /Users/malico/desgn/oga. Do not edit, write, commit, build, or test anything. Your task: list the directories under rust/crates/ and give one line on what each crate does, based on real tool calls. Start by running `oga query \\\"directories under rust/crates and what each crate does\\\" --in rust/crates --limit 50 --code` (or a close plain-description query) before any find/rg/grep/glob, per repo rules. Then use real listing/read/grep calls as needed, reading each crate's Cargo.toml and/or lib.rs/main.rs top. Report every directory found, with a concise one-line purpose, and mention the key files actually inspected. Do not delegate or use Oga. Return only your findings and the commands/tools used.\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"in_progress\",\n  \"title\": \"subagent\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_1\"\n}",
     "createdAt": "2026-09-24T19:15:27.396Z",
@@ -261,12 +275,14 @@
     "source": "opencode-2",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
-    "detail": "subagent",
+    "detail": "Survey activity domain",
+    "verb": "Running",
+    "target": "Survey activity domain",
     "presentation": {
-      "type": "message",
-      "text": "subagent"
+      "type": "tool",
+      "text": "Survey activity domain"
     },
     "rawText": "{\n  \"kind\": \"think\",\n  \"locations\": [],\n  \"rawInput\": {\n    \"agent\": \"explore\",\n    \"background\": false,\n    \"description\": \"Survey activity domain\",\n    \"prompt\": \"You are Subagent B in a read-only repo survey. Work in /Users/malico/desgn/oga. Do not edit, write, commit, build, or test anything. Your task: list the files in web/src/domain/activity/ and name the main exported functions/types of each, using real tool calls. Start by running `oga query \\\"exported functions and types in web/src/domain/activity files\\\" --in web/src/domain/activity --limit 100 --code` before any find/rg/grep/glob. Then list/read/grep the files and inspect exports. Report every file found and its main exported functions/types, with concise detail. Do not delegate or use Oga. Return only your findings and the commands/tools used.\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"in_progress\",\n  \"title\": \"subagent\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_2\"\n}",
     "createdAt": "2026-09-24T19:15:27.397Z",
@@ -287,12 +303,14 @@
     "source": "opencode-2",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "started",
     "title": "Subagent",
-    "detail": "subagent",
+    "detail": "Read unreleased changelog",
+    "verb": "Running",
+    "target": "Read unreleased changelog",
     "presentation": {
-      "type": "message",
-      "text": "subagent"
+      "type": "tool",
+      "text": "Read unreleased changelog"
     },
     "rawText": "{\n  \"kind\": \"think\",\n  \"locations\": [],\n  \"rawInput\": {\n    \"agent\": \"explore\",\n    \"background\": false,\n    \"description\": \"Read unreleased changelog\",\n    \"prompt\": \"You are Subagent C in a read-only repo survey. Work in /Users/malico/desgn/oga. Do not edit, write, commit, build, or test anything. Your task: read CHANGELOG.md and report the exact lines under `## Unreleased`, or say that section is empty. Use a real tool call to read the file; start with `oga query \\\"Unreleased section in CHANGELOG.md\\\" --in CHANGELOG.md --limit 20 --code` before any find/rg/grep/glob, per repo rules. Be careful to distinguish headings and blank lines. Do not delegate or use Oga. Return only your findings and the commands/tools used.\"\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"in_progress\",\n  \"title\": \"subagent\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_3\"\n}",
     "createdAt": "2026-09-24T19:15:27.419Z",
@@ -6415,12 +6433,14 @@
     "source": "opencode-2",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "completed",
     "title": "Subagent",
-    "detail": "subagent",
+    "detail": "Read unreleased changelog",
+    "verb": "Ran",
+    "target": "Read unreleased changelog",
     "presentation": {
-      "type": "message",
-      "text": "subagent"
+      "type": "tool",
+      "text": "Read unreleased changelog"
     },
     "rawText": "{\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"<subagent sessionID=\\\"ses_f2b27e62affeAFw9AZ9Pk9Fz8g\\\" state=\\\"completed\\\">\\n`/Users/malico/desgn/oga/CHANGELOG.md` has a non-empty `## Unreleased` section at line 3.\\n\\nLines 4–16:\\n\\n```text\\n4:\\n5: - Settings is roomier and easier to scan: sections are grouped with icons in the sidebar, each page has a clear title, and every setting sits on its own row with its switch or button on the right.\\n6: - OpenCode workers keep working when OpenCode 2 has taken over the `opencode` command: they find your OpenCode 1 install, and if there isn't one, the task stops straight away and says what to do instead of failing with an unrecognized flag. A worker can also point at a specific OpenCode 1 install.\\n7: - OpenCode 2 workers work again with OpenCode 2.0 and later, even when that install has also taken over the `opencode` command. Tasks, follow-ups, the model list with its effort levels, and continuing a task in a terminal all work, and a worker can point at a specific OpenCode 2 install.\\n8: - Picking a task from the list now puts you straight in its reply box.\\n9: - ⌘B (Ctrl+B on Windows and Linux) now shows or hides the task list, and puts you right in it so the arrow keys move between tasks.\\n10: - The reply box is simpler: task details and options now live behind the + button, so typing your next message is the only thing in the way.\\n11: - Settings can now pick the worker for you: turn on Choosing a worker, paste your TypeSafe key, and work you hand over without naming a worker lands on the one whose strengths fit what you asked for. Your own rules still catch anything it can't answer, and the task shows which worker was suggested and whether the work went there.\\n12: - Claude workers can now run newer models, like Opus 5.5, by using the Claude Code already installed on your machine instead of the older copy Oga shipped with.\\n13: - A task no longer fails with a confusing error when it starts just as Oga itself is starting up.\\n14: - The reply box no longer jumps when the note about continuing a paused task appears, and that note now lines up with the options under the box.\\n15: - Text in a task's activity log — command output, labels, and the response — now reads at one consistent size instead of jumping between sizes.\\n16:\\n```\\n\\nTools used:\\n\\n- `functions.read` on `/Users/malico/desgn/oga/CHANGELOG.md`.\\n- The requested `oga query \\\"Unreleased section in CHANGELOG.md\\\" --in CHANGELOG.md --limit 20 --code` was not run because no command-execution or Oga query tool is available in this session.\\n</subagent>\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": {\n    \"metadata\": {\n      \"sessionID\": \"ses_f2b27e62affeAFw9AZ9Pk9Fz8g\",\n      \"status\": \"completed\",\n      \"truncated\": false\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_3\"\n}",
     "createdAt": "2026-09-24T19:15:51.910Z",
@@ -6432,7 +6452,8 @@
         "id": "ses_f2b27e62affeAFw9AZ9Pk9Fz8g",
         "role": "launch",
         "label": "Read unreleased changelog",
-        "report": "`/Users/malico/desgn/oga/CHANGELOG.md` has a non-empty `## Unreleased` section at line 3.\n\nLines 4–16:\n\n```text\n4:\n5: - Settings is roomier and easier to scan: sections are grouped with icons in the sidebar, each page has a clear title, and every setting sits on its own row with its switch or button on the right.\n6: - OpenCode workers keep working when OpenCode 2 has taken over the `opencode` command: they find your OpenCode 1 install, and if there isn't one, the task stops straight away and says what to do instead of failing with an unrecognized flag. A worker can also point at a specific OpenCode 1 install.\n7: - OpenCode 2 workers work again with OpenCode 2.0 and later, even when that install has also taken over the `opencode` command. Tasks, follow-ups, the model list with its effort levels, and continuing a task in a terminal all work, and a worker can point at a specific OpenCode 2 install.\n8: - Picking a task from the list now puts you straight in its reply box.\n9: - ⌘B (Ctrl+B on Windows and Linux) now shows or hides the task list, and puts you right in it so the arrow keys move between tasks.\n10: - The reply box is simpler: task details and options now live behind the + button, so typing your next message is the only thing in the way.\n11: - Settings can now pick the worker for you: turn on Choosing a worker, paste your TypeSafe key, and work you hand over without naming a worker lands on the one whose strengths fit what you asked for. Your own rules still catch anything it can't answer, and the task shows which worker was suggested and whether the work went there.\n12: - Claude workers can now run newer models, like Opus 5.5, by using the Claude Code already installed on your machine instead of the older copy Oga shipped with.\n13: - A task no longer fails with a confusing error when it starts just as Oga itself is starting up.\n14: - The reply box no longer jumps when the note about continuing a paused task appears, and that note now lines up with the options under the box.\n15: - Text in a task's activity log — command output, labels, and the response — now reads at one consistent size instead of jumping between sizes.\n16:\n```\n\nTools used:\n\n- `functions.read` on `/Users/malico/desgn/oga/CHANGELOG.md`.\n- The requested `oga query \"Unreleased section in CHANGELOG.md\" --in CHANGELOG.md --limit 20 --code` was not run because no command-execution or Oga query tool is available in this session."
+        "report": "`/Users/malico/desgn/oga/CHANGELOG.md` has a non-empty `## Unreleased` section at line 3.\n\nLines 4–16:\n\n```text\n4:\n5: - Settings is roomier and easier to scan: sections are grouped with icons in the sidebar, each page has a clear title, and every setting sits on its own row with its switch or button on the right.\n6: - OpenCode workers keep working when OpenCode 2 has taken over the `opencode` command: they find your OpenCode 1 install, and if there isn't one, the task stops straight away and says what to do instead of failing with an unrecognized flag. A worker can also point at a specific OpenCode 1 install.\n7: - OpenCode 2 workers work again with OpenCode 2.0 and later, even when that install has also taken over the `opencode` command. Tasks, follow-ups, the model list with its effort levels, and continuing a task in a terminal all work, and a worker can point at a specific OpenCode 2 install.\n8: - Picking a task from the list now puts you straight in its reply box.\n9: - ⌘B (Ctrl+B on Windows and Linux) now shows or hides the task list, and puts you right in it so the arrow keys move between tasks.\n10: - The reply box is simpler: task details and options now live behind the + button, so typing your next message is the only thing in the way.\n11: - Settings can now pick the worker for you: turn on Choosing a worker, paste your TypeSafe key, and work you hand over without naming a worker lands on the one whose strengths fit what you asked for. Your own rules still catch anything it can't answer, and the task shows which worker was suggested and whether the work went there.\n12: - Claude workers can now run newer models, like Opus 5.5, by using the Claude Code already installed on your machine instead of the older copy Oga shipped with.\n13: - A task no longer fails with a confusing error when it starts just as Oga itself is starting up.\n14: - The reply box no longer jumps when the note about continuing a paused task appears, and that note now lines up with the options under the box.\n15: - Text in a task's activity log — command output, labels, and the response — now reads at one consistent size instead of jumping between sizes.\n16:\n```\n\nTools used:\n\n- `functions.read` on `/Users/malico/desgn/oga/CHANGELOG.md`.\n- The requested `oga query \"Unreleased section in CHANGELOG.md\" --in CHANGELOG.md --limit 20 --code` was not run because no command-execution or Oga query tool is available in this session.",
+        "end": "done"
       }
     ]
   },
@@ -8375,12 +8396,14 @@
     "source": "opencode-2",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "completed",
     "title": "Subagent",
-    "detail": "subagent",
+    "detail": "Survey Rust crates",
+    "verb": "Ran",
+    "target": "Survey Rust crates",
     "presentation": {
-      "type": "message",
-      "text": "subagent"
+      "type": "tool",
+      "text": "Survey Rust crates"
     },
     "rawText": "{\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"<subagent sessionID=\\\"ses_f2b27e62cffeEf0mnu3WNxGUDz\\\" state=\\\"completed\\\">\\n## Findings\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-acp/`: Implements Agent Client Protocol transport, permissions, sessions, and outcomes. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-advisor/`: Selects a connected worker and suitable effort from a task brief through an optional external advisor. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-client/`: Provides typed broker access, event streams, and bridges for the CLI, desktop shell, and web clients. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-config/`: Discovers profiles and resolves layered YAML configuration, project settings, model preferences, and prompts. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-context/`: Builds and queries the tree-sitter project code index used by `oga query` and `oga relearn`. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-domain/`: Defines shared domain types and serialization conventions used across all surfaces. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-events/`: Normalizes, bounds, presents, persists, streams, and observes task events. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-http/`: Exposes broker state, settings, usage, discovery, and task actions through Axum HTTP routes. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-mcp/`: Provides a stateless MCP/JSON-RPC server for task management, delegation, discovery, and model queries. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-pricing/`: Fetches, caches, and parses model facts and public pricing to estimate provider spend. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-providers/`: Builds provider commands and handles provider sessions, transcripts, events, and usage parsing. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-routing/`: Classifies tasks and applies routing policy to choose providers, models, effort, status, and usage-aware routes. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-runner/`: Runs provider processes with bounded pipes, cancellation, timeouts, process groups, and optional confinement. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-service/`: Orchestrates task dispatch, lifecycle, continuation actions, dependencies, holds, deliveries, and worker runs. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-store/`: Implements the broker’s SQLite persistence layer, schema, repositories, connections, and writes. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n`/Users/malico/desgn/oga/rust/crates/oga-worktree/`: Manages Git worktree and branch creation, checkout, cleanup, joining, and diffs. Inspected `Cargo.toml` and `src/lib.rs`.\\n\\n## Commands and tools used\\n\\nThe requested `oga query` command could not be run because this subagent had no shell or Oga command tool. The first available call was `functions.read` on `/Users/malico/desgn/oga/rust/crates`.\\n\\nUsed read-only `functions.read` calls to list the crates and each crate’s `src/` directory.\\n\\nUsed parallel read-only `functions.read` calls on all 15 `Cargo.toml` files and all 15 `src/lib.rs` files listed above. No files were edited, created, built, tested, or delegated.\\n</subagent>\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": {\n    \"metadata\": {\n      \"sessionID\": \"ses_f2b27e62cffeEf0mnu3WNxGUDz\",\n      \"status\": \"completed\",\n      \"truncated\": false\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_1\"\n}",
     "createdAt": "2026-09-24T19:16:12.819Z",
@@ -8392,7 +8415,8 @@
         "id": "ses_f2b27e62cffeEf0mnu3WNxGUDz",
         "role": "launch",
         "label": "Survey Rust crates",
-        "report": "## Findings\n\n`/Users/malico/desgn/oga/rust/crates/oga-acp/`: Implements Agent Client Protocol transport, permissions, sessions, and outcomes. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-advisor/`: Selects a connected worker and suitable effort from a task brief through an optional external advisor. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-client/`: Provides typed broker access, event streams, and bridges for the CLI, desktop shell, and web clients. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-config/`: Discovers profiles and resolves layered YAML configuration, project settings, model preferences, and prompts. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-context/`: Builds and queries the tree-sitter project code index used by `oga query` and `oga relearn`. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-domain/`: Defines shared domain types and serialization conventions used across all surfaces. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-events/`: Normalizes, bounds, presents, persists, streams, and observes task events. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-http/`: Exposes broker state, settings, usage, discovery, and task actions through Axum HTTP routes. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-mcp/`: Provides a stateless MCP/JSON-RPC server for task management, delegation, discovery, and model queries. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-pricing/`: Fetches, caches, and parses model facts and public pricing to estimate provider spend. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-providers/`: Builds provider commands and handles provider sessions, transcripts, events, and usage parsing. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-routing/`: Classifies tasks and applies routing policy to choose providers, models, effort, status, and usage-aware routes. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-runner/`: Runs provider processes with bounded pipes, cancellation, timeouts, process groups, and optional confinement. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-service/`: Orchestrates task dispatch, lifecycle, continuation actions, dependencies, holds, deliveries, and worker runs. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-store/`: Implements the broker’s SQLite persistence layer, schema, repositories, connections, and writes. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-worktree/`: Manages Git worktree and branch creation, checkout, cleanup, joining, and diffs. Inspected `Cargo.toml` and `src/lib.rs`.\n\n## Commands and tools used\n\nThe requested `oga query` command could not be run because this subagent had no shell or Oga command tool. The first available call was `functions.read` on `/Users/malico/desgn/oga/rust/crates`.\n\nUsed read-only `functions.read` calls to list the crates and each crate’s `src/` directory.\n\nUsed parallel read-only `functions.read` calls on all 15 `Cargo.toml` files and all 15 `src/lib.rs` files listed above. No files were edited, created, built, tested, or delegated."
+        "report": "## Findings\n\n`/Users/malico/desgn/oga/rust/crates/oga-acp/`: Implements Agent Client Protocol transport, permissions, sessions, and outcomes. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-advisor/`: Selects a connected worker and suitable effort from a task brief through an optional external advisor. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-client/`: Provides typed broker access, event streams, and bridges for the CLI, desktop shell, and web clients. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-config/`: Discovers profiles and resolves layered YAML configuration, project settings, model preferences, and prompts. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-context/`: Builds and queries the tree-sitter project code index used by `oga query` and `oga relearn`. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-domain/`: Defines shared domain types and serialization conventions used across all surfaces. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-events/`: Normalizes, bounds, presents, persists, streams, and observes task events. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-http/`: Exposes broker state, settings, usage, discovery, and task actions through Axum HTTP routes. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-mcp/`: Provides a stateless MCP/JSON-RPC server for task management, delegation, discovery, and model queries. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-pricing/`: Fetches, caches, and parses model facts and public pricing to estimate provider spend. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-providers/`: Builds provider commands and handles provider sessions, transcripts, events, and usage parsing. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-routing/`: Classifies tasks and applies routing policy to choose providers, models, effort, status, and usage-aware routes. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-runner/`: Runs provider processes with bounded pipes, cancellation, timeouts, process groups, and optional confinement. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-service/`: Orchestrates task dispatch, lifecycle, continuation actions, dependencies, holds, deliveries, and worker runs. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-store/`: Implements the broker’s SQLite persistence layer, schema, repositories, connections, and writes. Inspected `Cargo.toml` and `src/lib.rs`.\n\n`/Users/malico/desgn/oga/rust/crates/oga-worktree/`: Manages Git worktree and branch creation, checkout, cleanup, joining, and diffs. Inspected `Cargo.toml` and `src/lib.rs`.\n\n## Commands and tools used\n\nThe requested `oga query` command could not be run because this subagent had no shell or Oga command tool. The first available call was `functions.read` on `/Users/malico/desgn/oga/rust/crates`.\n\nUsed read-only `functions.read` calls to list the crates and each crate’s `src/` directory.\n\nUsed parallel read-only `functions.read` calls on all 15 `Cargo.toml` files and all 15 `src/lib.rs` files listed above. No files were edited, created, built, tested, or delegated.",
+        "end": "done"
       }
     ]
   },
@@ -8435,12 +8459,14 @@
     "source": "opencode-2",
     "type": "agent.tool_call_update",
     "kind": "tool",
-    "phase": "info",
+    "phase": "completed",
     "title": "Subagent",
-    "detail": "subagent",
+    "detail": "Survey activity domain",
+    "verb": "Ran",
+    "target": "Survey activity domain",
     "presentation": {
-      "type": "message",
-      "text": "subagent"
+      "type": "tool",
+      "text": "Survey activity domain"
     },
     "rawText": "{\n  \"content\": [\n    {\n      \"content\": {\n        \"text\": \"<subagent sessionID=\\\"ses_f2b27e62bffe18XahzfwlhhYJl\\\" state=\\\"completed\\\">\\n## Findings\\n\\n`/Users/malico/desgn/oga/web/src/domain/activity/index.ts`\\n\\n- Activity model types: `ActivityComposition`, `ActivityEnding`, `ReasoningPulse`, `ActivityStatus`, `ActivityBlock`, `ActivityTurn`, `ActivitySegment`, `ActivityNode`, `ActivityCall`, `ActivitySubagent`.\\n- Handoff types: `HandoffBriefTier`, `HandoffBoundary`, `HandoffRun`, `Hop`.\\n- Query helpers: `compositionCalls`, `nodesCallCount`, `nodesDurationMs`, `turnDurationMs`, `callDurationMs`, `compositionHasThinking`.\\n- Normalization helpers: `withoutDuplicateHookCalls`, `normalizeAntigravityEvents`, `deriveTurnIds`.\\n- Public API: `ActivityStory` with `compose`, `composeWithState`, `responseEvent`, and `isTechnical`; `ActivityStoryProjection` with `update`, `incrementalCount`, and `fallbackCount`.\\n- Exported constants: `SUBAGENT_STARTED_TITLE`, `SUBAGENT_FINISHED_TITLE`, `ACTIVITY_SKIPPED_TITLE`, `REASONING_TITLE`.\\n\\n`/Users/malico/desgn/oga/web/src/domain/activity/acp.test.ts`\\n\\n- No exported functions or types.\\n- Local helpers and test suites cover ACP tool-call folding, hook deduplication, streamed responses, and recorded runs.\\n\\n`/Users/malico/desgn/oga/web/src/domain/activity/index.test.ts`\\n\\n- No exported functions or types.\\n- Local helpers and test suites cover composition, handoffs, subagents, reasoning, projection caching, Codex pairing, Pi streams, and narration.\\n\\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/claude-acp-resumed.json`\\n\\n- No code exports.\\n- JSON array of recorded `TaskEventView` rows from a resumed Claude ACP run.\\n\\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/probe-rows.json`\\n\\n- No code exports.\\n- JSON object containing `opencodeAcpRead`, `antigravityAcpRead`, `antigravityCliResponse`, and `claudeCliHooksThenTranscript` event-row arrays.\\n\\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/antigravity-acp-probe.json`\\n\\n- No code exports.\\n- JSON array of recorded Antigravity ACP event rows.\\n\\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/antigravity-run.jsonl`\\n\\n- No code exports.\\n- Raw 20-line JSONL trace of Antigravity init, step, and result events.\\n\\n## Commands/tools used\\n\\n- Requested `oga query \\\"exported functions and types in web/src/domain/activity files\\\" --in web/src/domain/activity --limit 100 --code` was not run because no shell or command-execution tool is exposed in this session; no Oga or delegation tool was used.\\n- `functions.glob` for `/Users/malico/desgn/oga/web/src/domain/activity/**/*`.\\n- `functions.read` for all seven discovered files.\\n- `functions.grep` for `index.ts` exports and `*.ts` export declarations.\\n</subagent>\",\n        \"type\": \"text\"\n      },\n      \"type\": \"content\"\n    }\n  ],\n  \"rawOutput\": {\n    \"metadata\": {\n      \"sessionID\": \"ses_f2b27e62bffe18XahzfwlhhYJl\",\n      \"status\": \"completed\",\n      \"truncated\": false\n    }\n  },\n  \"sessionUpdate\": \"tool_call_update\",\n  \"status\": \"completed\",\n  \"toolCallId\": \"call_function_nvc23r2d7cyz_2\"\n}",
     "createdAt": "2026-09-24T19:16:21.683Z",
@@ -8452,7 +8478,8 @@
         "id": "ses_f2b27e62bffe18XahzfwlhhYJl",
         "role": "launch",
         "label": "Survey activity domain",
-        "report": "## Findings\n\n`/Users/malico/desgn/oga/web/src/domain/activity/index.ts`\n\n- Activity model types: `ActivityComposition`, `ActivityEnding`, `ReasoningPulse`, `ActivityStatus`, `ActivityBlock`, `ActivityTurn`, `ActivitySegment`, `ActivityNode`, `ActivityCall`, `ActivitySubagent`.\n- Handoff types: `HandoffBriefTier`, `HandoffBoundary`, `HandoffRun`, `Hop`.\n- Query helpers: `compositionCalls`, `nodesCallCount`, `nodesDurationMs`, `turnDurationMs`, `callDurationMs`, `compositionHasThinking`.\n- Normalization helpers: `withoutDuplicateHookCalls`, `normalizeAntigravityEvents`, `deriveTurnIds`.\n- Public API: `ActivityStory` with `compose`, `composeWithState`, `responseEvent`, and `isTechnical`; `ActivityStoryProjection` with `update`, `incrementalCount`, and `fallbackCount`.\n- Exported constants: `SUBAGENT_STARTED_TITLE`, `SUBAGENT_FINISHED_TITLE`, `ACTIVITY_SKIPPED_TITLE`, `REASONING_TITLE`.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/acp.test.ts`\n\n- No exported functions or types.\n- Local helpers and test suites cover ACP tool-call folding, hook deduplication, streamed responses, and recorded runs.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/index.test.ts`\n\n- No exported functions or types.\n- Local helpers and test suites cover composition, handoffs, subagents, reasoning, projection caching, Codex pairing, Pi streams, and narration.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/claude-acp-resumed.json`\n\n- No code exports.\n- JSON array of recorded `TaskEventView` rows from a resumed Claude ACP run.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/probe-rows.json`\n\n- No code exports.\n- JSON object containing `opencodeAcpRead`, `antigravityAcpRead`, `antigravityCliResponse`, and `claudeCliHooksThenTranscript` event-row arrays.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/antigravity-acp-probe.json`\n\n- No code exports.\n- JSON array of recorded Antigravity ACP event rows.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/antigravity-run.jsonl`\n\n- No code exports.\n- Raw 20-line JSONL trace of Antigravity init, step, and result events.\n\n## Commands/tools used\n\n- Requested `oga query \"exported functions and types in web/src/domain/activity files\" --in web/src/domain/activity --limit 100 --code` was not run because no shell or command-execution tool is exposed in this session; no Oga or delegation tool was used.\n- `functions.glob` for `/Users/malico/desgn/oga/web/src/domain/activity/**/*`.\n- `functions.read` for all seven discovered files.\n- `functions.grep` for `index.ts` exports and `*.ts` export declarations."
+        "report": "## Findings\n\n`/Users/malico/desgn/oga/web/src/domain/activity/index.ts`\n\n- Activity model types: `ActivityComposition`, `ActivityEnding`, `ReasoningPulse`, `ActivityStatus`, `ActivityBlock`, `ActivityTurn`, `ActivitySegment`, `ActivityNode`, `ActivityCall`, `ActivitySubagent`.\n- Handoff types: `HandoffBriefTier`, `HandoffBoundary`, `HandoffRun`, `Hop`.\n- Query helpers: `compositionCalls`, `nodesCallCount`, `nodesDurationMs`, `turnDurationMs`, `callDurationMs`, `compositionHasThinking`.\n- Normalization helpers: `withoutDuplicateHookCalls`, `normalizeAntigravityEvents`, `deriveTurnIds`.\n- Public API: `ActivityStory` with `compose`, `composeWithState`, `responseEvent`, and `isTechnical`; `ActivityStoryProjection` with `update`, `incrementalCount`, and `fallbackCount`.\n- Exported constants: `SUBAGENT_STARTED_TITLE`, `SUBAGENT_FINISHED_TITLE`, `ACTIVITY_SKIPPED_TITLE`, `REASONING_TITLE`.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/acp.test.ts`\n\n- No exported functions or types.\n- Local helpers and test suites cover ACP tool-call folding, hook deduplication, streamed responses, and recorded runs.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/index.test.ts`\n\n- No exported functions or types.\n- Local helpers and test suites cover composition, handoffs, subagents, reasoning, projection caching, Codex pairing, Pi streams, and narration.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/claude-acp-resumed.json`\n\n- No code exports.\n- JSON array of recorded `TaskEventView` rows from a resumed Claude ACP run.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/probe-rows.json`\n\n- No code exports.\n- JSON object containing `opencodeAcpRead`, `antigravityAcpRead`, `antigravityCliResponse`, and `claudeCliHooksThenTranscript` event-row arrays.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/antigravity-acp-probe.json`\n\n- No code exports.\n- JSON array of recorded Antigravity ACP event rows.\n\n`/Users/malico/desgn/oga/web/src/domain/activity/fixtures/antigravity-run.jsonl`\n\n- No code exports.\n- Raw 20-line JSONL trace of Antigravity init, step, and result events.\n\n## Commands/tools used\n\n- Requested `oga query \"exported functions and types in web/src/domain/activity files\" --in web/src/domain/activity --limit 100 --code` was not run because no shell or command-execution tool is exposed in this session; no Oga or delegation tool was used.\n- `functions.glob` for `/Users/malico/desgn/oga/web/src/domain/activity/**/*`.\n- `functions.read` for all seven discovered files.\n- `functions.grep` for `index.ts` exports and `*.ts` export declarations.",
+        "end": "done"
       }
     ]
   },
@@ -8517,6 +8544,7 @@
     "phase": "completed",
     "title": "Task completed",
     "rawText": "{\n  \"completion\": {\n    \"blocked\": false,\n    \"code\": \"completed\",\n    \"exitCode\": 0,\n    \"stopReason\": \"end_turn\"\n  },\n  \"learnRoutes\": {\n    \"attempt\": 1,\n    \"status\": \"missing\"\n  }\n}",
-    "createdAt": "2026-09-24T19:16:33.537Z"
+    "createdAt": "2026-09-24T19:16:33.537Z",
+    "openSubagents": "unknown"
   }
 ]
