@@ -872,18 +872,19 @@ fn annotate_subagents(
                         .and_then(|item| item.get("agents_states"))
                         .and_then(Value::as_object);
                     for id in receiver_ids {
-                        let report = states
+                        let state = states
                             .and_then(|states| states.get(&id))
-                            .and_then(Value::as_object)
-                            .filter(|state| text_value(state.get("status")) == Some("completed"))
-                            .and_then(|state| string_value(state, &["message"]));
+                            .and_then(Value::as_object);
+                        let status = state.and_then(|state| text_value(state.get("status")));
+                        let message = state.and_then(|state| string_value(state, &["message"]));
+                        let failed = status == Some("errored");
                         view.subagents.push(SubagentLink {
                             id,
                             role: SubagentRole::Report,
                             label: None,
-                            report,
-                            end: None,
-                            reason: None,
+                            report: message.clone().filter(|_| status == Some("completed")),
+                            end: failed.then_some(oga_domain::SubagentEnd::Failed),
+                            reason: message.filter(|_| failed).and_then(one_line),
                         });
                     }
                 }
@@ -930,12 +931,13 @@ fn annotate_subagents(
             }
             Some("task_notification") => {
                 if let Some(id) = tree_value(payload, &["task_id", "taskId"]) {
+                    let failed = text_value(payload.get("status")) == Some("failed");
                     view.subagents.push(SubagentLink {
                         id,
                         role: SubagentRole::Report,
                         label: None,
                         report: tree_value(payload, &["message", "result"]),
-                        end: None,
+                        end: failed.then_some(oga_domain::SubagentEnd::Failed),
                         reason: None,
                     });
                 }
@@ -4260,16 +4262,37 @@ pub(crate) fn strip_terminal_codes(line: &str) -> String {
 /// What a search that printed no count of its own found: one result per output
 /// line, files when the command lists them and matches when it greps.
 fn search_result_count(command: &str, output: Option<&str>) -> Option<String> {
-    let found = output.map_or(0, |text| {
-        text.lines().filter(|line| !line.trim().is_empty()).count()
-    }) as u64;
+    let output = output.unwrap_or_default();
+    let shortened = was_shortened(output);
+    let lines = output
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with("…[truncated: kept "))
+        .count() as u64;
+    // A cut can leave 2 halves of 1 line.
+    let found = if shortened {
+        lines.saturating_sub(1)
+    } else {
+        lines
+    };
     let body = shell_body(command);
     let lists_files = body.contains(" --files") || body.starts_with("find ");
     Some(format_search_outcome(
         found,
         if lists_files { "file" } else { "match" },
-        false,
+        shortened,
     ))
+}
+
+/// Whether a command's output lost its middle, to Oga's limit or to Codex's own.
+fn was_shortened(output: &str) -> bool {
+    [
+        "…[truncated: kept ",
+        " tokens truncated…",
+        " chars truncated…",
+        "[... omitted ",
+    ]
+    .iter()
+    .any(|marker| output.contains(marker))
 }
 
 fn search_outcome_from_text(output: &str) -> Option<String> {
@@ -7339,6 +7362,24 @@ mod tests {
         let presentation = view.presentation.expect("presentation");
         assert_eq!(presentation.exit_code, Some(0));
         assert!(presentation.command.unwrap_or_default().contains("rg -n"));
+    }
+
+    #[test]
+    fn a_search_whose_output_was_cut_says_it_found_at_least_so_many() {
+        for cut in [
+            "app/A.php:1:server\napp/B\n…[truncated: kept 40 of 90000 bytes]\nphp:9:server\n",
+            "app/A.php:1:server\napp/B…900 tokens truncated…php:9:server\napp/C.php:2:server\n",
+        ] {
+            let view = codex_view(serde_json::json!({
+                "id": "item_28",
+                "type": "command_execution",
+                "command": "/bin/zsh -lc 'rg -n server app'",
+                "aggregated_output": cut,
+                "exit_code": 0,
+                "status": "completed"
+            }));
+            assert_eq!(view.result.as_deref(), Some("2+ matches"), "{cut}");
+        }
     }
 
     /// Bug: a page fetch was labelled "Web search".

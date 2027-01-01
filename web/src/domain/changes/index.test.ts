@@ -374,8 +374,49 @@ describe("the rows of one call", () => {
     expect(counts([started(1, "a", asked), ended(2, "a", done), started(3, "a", asked)])).toEqual([["soup.md", 1, 1]]);
   });
 
+  it("keep a file the ended call names without its patch", () => {
+    const asked = JSON.stringify({ edits: [JSON.parse(edit("/kitchen/soup.md", "leek", "pea")), JSON.parse(edit("/kitchen/cake.md", "plum", "fig"))] });
+    const files = [{ file: "soup.md", patch: "--- soup.md\n+++ soup.md\n@@ -1,1 +1,1 @@\n-one leek\n+one pea\n" }, { file: "cake.md" }];
+    const done = JSON.stringify({ rawOutput: { metadata: { files } } });
+
+    expect(counts([started(1, "a", asked), ended(2, "a", done)])).toEqual([["soup.md", 1, 1], ["cake.md", 1, 1]]);
+  });
+
+  it("stay apart when a later turn uses the same id again", () => {
+    const inTurn = (turnId: number, row: TaskEventView) => ({ ...row, turnId });
+    const first = edit("/kitchen/soup.md", "leek", "pea");
+    const second = edit("/kitchen/soup.md", "salt", "pepper");
+
+    expect(counts([
+      inTurn(1, started(1, "a", first)), inTurn(1, ended(2, "a", first)),
+      inTurn(2, started(3, "a", second)), inTurn(2, ended(4, "a", second)),
+    ])).toEqual([["soup.md", 2, 2]]);
+  });
+
+  it("count nothing for a failed call, unless it returned a patch", () => {
+    const asked = edit("/kitchen/soup.md", "leek", "pea");
+    const failed = (raw: string): TaskEventView => ({ ...ended(2, "a", raw), phase: "failed" });
+
+    expect(counts([started(1, "a", asked), failed(JSON.stringify({ ...JSON.parse(asked), error: "no leek" }))])).toEqual([]);
+    expect(counts([started(1, "a", asked), failed(JSON.stringify({ rawOutput: JSON.parse(patched("soup.md", [["-one leek", "+one pea"]])) }))]))
+      .toEqual([["soup.md", 1, 1]]);
+  });
+
   it("count both places when one patch makes the same change twice", () => {
     expect(counts([ended(1, "a", patched("soup.md", [["-leek", "+pea"], ["-leek", "+pea"]]))])).toEqual([["soup.md", 2, 2]]);
+  });
+});
+
+describe("a deleted file that comes without its lines", () => {
+  const soup = "--- soup.md\n+++ soup.md\n@@ -1,1 +1,1 @@\n-leek\n+pea\n";
+
+  it.each([
+    ["a list of files", { rawOutput: { metadata: { files: [{ file: "soup.md", patch: soup }, { file: "cake.md", status: "deleted", patch: "" }] } } }],
+    ["a patch text", { input: { patchText: "*** Begin Patch\n*** Update File: soup.md\n@@\n-leek\n+pea\n*** Delete File: cake.md\n*** End Patch" } }],
+  ])("is listed beside an edited one when named in %s", (_, payload) => {
+    const set = collectRunChanges([event(1, "file", JSON.stringify(payload))], "/kitchen");
+
+    expect(set.files.map((file) => [file.path, file.added, file.removed])).toEqual([["soup.md", 1, 1], ["cake.md", 0, 0]]);
   });
 });
 
@@ -410,6 +451,15 @@ describe("a file edited over and over", () => {
     );
 
     expect(set.files.map((file) => [file.added, file.removed, file.edits])).toEqual([[4, 3, 2]]);
+  });
+
+  it("keeps both edits when Codex removes the same words before and after a commit", () => {
+    const set = collectRunChanges(
+      [codexEdit(1, "@@ -3,1 +2,0 @@\n-stir\n"), codexEdit(2, "@@ -9,1 +8,0 @@\n-stir\n")],
+      "/kitchen",
+    );
+
+    expect(set.files.map((file) => [file.removed, file.edits])).toEqual([[2, 2]]);
   });
 
   it("counts a line Codex rewrote before any commit once", () => {

@@ -68,12 +68,12 @@ describe("compositionContainsNode", () => {
   }
 
   it("finds each running subagent and the batch holding them", () => {
-    expect(compositionContainsNode(composition(), "subagent:task-a")).toBe(true);
-    expect(compositionContainsNode(composition(), "subagent:task-b")).toBe(true);
+    expect(compositionContainsNode(composition(), "subagent:task-a:1")).toBe(true);
+    expect(compositionContainsNode(composition(), "subagent:task-b:2")).toBe(true);
   });
 
   it("rejects a node that never ran", () => {
-    expect(compositionContainsNode(composition(), "subagent:task-c")).toBe(false);
+    expect(compositionContainsNode(composition(), "subagent:task-c:3")).toBe(false);
     expect(compositionContainsNode(composition(), "call:1:toolu_9")).toBe(false);
   });
 });

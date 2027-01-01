@@ -16,7 +16,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use oga_client::bridge::TaskFollower;
@@ -32,6 +32,9 @@ pub const OPEN_TASK_EVENT: &str = "oga-open-task";
 /// How long tasks that stop together are held, so a batch that lands at once
 /// arrives as one notification per outcome instead of one per task.
 const COALESCE_WINDOW: Duration = Duration::from_millis(1_500);
+/// How long a stop is held at least. What Oga does about it, such as waiting for
+/// usage to reset, arrives as a frame of its own right after.
+const SETTLE_TIME: Duration = Duration::from_millis(500);
 /// How many stops are remembered, so a stream that reconnects and replays
 /// cannot say the same thing twice.
 const REMEMBERED_STOPS: usize = 256;
@@ -191,7 +194,7 @@ fn banner_text(reason: &str) -> String {
 /// The stops of one burst, held until the window closes.
 #[derive(Default)]
 struct Pending {
-    stops: Vec<Stop>,
+    stops: Vec<(Instant, Stop)>,
     seen: VecDeque<i64>,
 }
 
@@ -200,7 +203,8 @@ impl Pending {
     /// A task holds one stop at most: its latest, and none once it goes on.
     fn note(&mut self, pointer: &EventPointer, on_screen: bool) -> bool {
         if left_its_stop(pointer) {
-            self.stops.retain(|stop| stop.task_id != pointer.task_id);
+            self.stops
+                .retain(|(_, stop)| stop.task_id != pointer.task_id);
         }
         let Some(stop) = Stop::of(pointer).filter(|_| !on_screen) else {
             return false;
@@ -212,9 +216,18 @@ impl Pending {
         if self.seen.len() > REMEMBERED_STOPS {
             self.seen.pop_front();
         }
-        self.stops.retain(|held| held.task_id != stop.task_id);
-        self.stops.push(stop);
+        self.stops.retain(|(_, held)| held.task_id != stop.task_id);
+        self.stops.push((Instant::now(), stop));
         true
+    }
+
+    /// Takes the stops that have held for long enough by `now`.
+    fn take_settled(&mut self, now: Instant) -> Vec<Stop> {
+        let (settled, fresh) = std::mem::take(&mut self.stops)
+            .into_iter()
+            .partition(|(since, _)| now.duration_since(*since) >= SETTLE_TIME);
+        self.stops = fresh;
+        settled.into_iter().map(|(_, stop)| stop).collect()
     }
 }
 
@@ -260,9 +273,8 @@ impl<R: Runtime> Notifier<R> {
             loop {
                 notifier.stopped.notified().await;
                 tokio::time::sleep(COALESCE_WINDOW).await;
-                let stops = notifier.take();
-                for message in messages(&stops) {
-                    notifier.show(message);
+                while notifier.announce() {
+                    tokio::time::sleep(SETTLE_TIME).await;
                 }
             }
         });
@@ -271,7 +283,7 @@ impl<R: Runtime> Notifier<R> {
     pub fn set_enabled(&self, enabled: bool) {
         self.enabled.store(enabled, Ordering::Relaxed);
         if !enabled {
-            self.take();
+            self.pending().stops.clear();
         }
     }
 
@@ -283,11 +295,7 @@ impl<R: Runtime> Notifier<R> {
         // Asked before the lock is taken: the window answers from the main
         // thread, which may itself be waiting for the lock.
         let on_screen = stop_outcome(pointer).is_some() && self.on_screen(&pointer.task_id);
-        let announce = self
-            .pending
-            .lock()
-            .expect("pending notifications lock")
-            .note(pointer, on_screen);
+        let announce = self.pending().note(pointer, on_screen);
         if announce {
             self.stopped.notify_one();
         }
@@ -306,14 +314,21 @@ impl<R: Runtime> Notifier<R> {
             })
     }
 
-    fn take(&self) -> Vec<Stop> {
-        std::mem::take(
-            &mut self
-                .pending
-                .lock()
-                .expect("pending notifications lock")
-                .stops,
-        )
+    /// Shows what has settled, and answers whether a newer stop is still held.
+    fn announce(&self) -> bool {
+        let (stops, holds_more) = {
+            let mut pending = self.pending();
+            let stops = pending.take_settled(Instant::now());
+            (stops, !pending.stops.is_empty())
+        };
+        for message in messages(&stops) {
+            self.show(message);
+        }
+        holds_more
+    }
+
+    fn pending(&self) -> std::sync::MutexGuard<'_, Pending> {
+        self.pending.lock().expect("pending notifications lock")
     }
 
     fn show(&self, message: Message) {
@@ -423,7 +438,7 @@ mod tests {
         for frame in frames {
             pending.note(frame, false);
         }
-        messages(&pending.stops)
+        messages(&pending.take_settled(Instant::now() + SETTLE_TIME))
             .into_iter()
             .map(|message| (message.title, message.body))
             .collect()
@@ -496,6 +511,17 @@ mod tests {
             ]),
             []
         );
+    }
+
+    #[test]
+    fn a_failure_just_before_the_window_closes_waits_for_what_oga_does_next() {
+        let mut pending = Pending::default();
+        let failed = frame(1, "a", "failed", "failed", json!("usage limit reached"));
+        pending.note(&failed, false);
+        assert_eq!(pending.take_settled(Instant::now()), []);
+
+        pending.note(&frame(2, "a", "hold_armed", "pending", Value::Null), false);
+        assert_eq!(pending.take_settled(Instant::now() + SETTLE_TIME), []);
     }
 
     #[test]

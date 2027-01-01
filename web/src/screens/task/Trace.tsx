@@ -77,10 +77,12 @@ function FileChangeDiff({ change, named, cwd }: { change: FileChange; named: boo
       {named && path !== undefined && (
         <p className="trace-diff-file">
           <span className="trace-diff-path" title={path}>{path}</span>
-          <span className="changed-file-count">
-            <span className="diff-stat-added">{`+${fileChangeAdded(change)}`}</span>{" "}
-            <span className="diff-stat-removed">{`-${fileChangeRemoved(change)}`}</span>
-          </span>
+          {change.blocks.length > 0 && (
+            <span className="changed-file-count">
+              <span className="diff-stat-added">{`+${fileChangeAdded(change)}`}</span>{" "}
+              <span className="diff-stat-removed">{`-${fileChangeRemoved(change)}`}</span>
+            </span>
+          )}
         </p>
       )}
       {patch !== undefined && <CodeDiff patch={patch} />}

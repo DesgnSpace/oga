@@ -13,7 +13,7 @@ use crate::{
     failed_summary, file_presentation, format_cost, format_search_outcome, humanize,
     mcp_result_text, message_presentation, number_f64, number_u64, oga_operation, patch_summary,
     patches::PatchedFiles, presentation_detail, presentation_kind, presentation_target,
-    provider_view, reasoning_view, string_value, strip_terminal_codes,
+    provider_view, reasoning_view, search_command, string_value, strip_terminal_codes,
     subagents::launches_opencode2_subagent, text_value,
     tool_presentation as tool_input_presentation, tool_title_with_input, tool_verb_with_input,
     usage_presentation,
@@ -466,7 +466,7 @@ fn tool_view(
     }
     if category.subject == Subject::Command {
         match command_exit(provider, payload) {
-            Some(exit) if exit.is_empty_search(provider) => {
+            Some(exit) if exit.is_empty_search(provider, payload) => {
                 presentation.outcome = exit.output;
             }
             // A command that ran but exited non-zero is a failed call, whatever
@@ -1225,11 +1225,16 @@ struct CommandExit {
 
 impl CommandExit {
     /// A search that matches nothing exits with 1, which is an answer rather
-    /// than a failure. Command Code says so in words.
-    fn is_empty_search(&self, provider: Provider) -> bool {
+    /// than a failure. Command Code says so in words, for any command.
+    fn is_empty_search(&self, provider: Provider, payload: &BTreeMap<String, Value>) -> bool {
+        let is_search = payload
+            .get("rawInput")
+            .and_then(Value::as_object)
+            .is_none_or(|input| search_command(input).is_some());
         provider == Provider::CommandCode
             && self.code == 1
             && self.output.as_deref() == Some("No matches found")
+            && is_search
     }
 }
 

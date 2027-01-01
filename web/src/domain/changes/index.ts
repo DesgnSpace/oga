@@ -57,8 +57,22 @@ export function fileChangeMayContainEdit(raw: string): boolean {
 
 /** What a stored payload changed, one entry per file, in the order it names them. */
 export function fileChangesFromRaw(raw: string): FileChange[] {
-  const value = parseRawJson(raw);
-  return value === undefined ? [] : onePerFile(search(value, undefined, false));
+  const files = changedFiles(raw);
+  return files.some(hasLines) ? files : [];
+}
+
+/** Like `fileChangesFromRaw`, and also when no file comes with its lines, such as a deleted one. */
+function changedFiles(raw: string): FileChange[] {
+  return onePerFile(search(parseRawJson(raw), undefined, false));
+}
+
+/** Only the patches a call returned: a failed one still repeats the edit it was asked for. */
+function returnedPatches(raw: string): FileChange[] {
+  return onePerFile(searchPatches(parseRawJson(raw), undefined));
+}
+
+function hasLines(change: FileChange): boolean {
+  return change.blocks.length > 0;
 }
 
 export function countDiffLines(change: FileChange, kind: DiffKind): number {
@@ -141,22 +155,41 @@ function search(value: unknown, inheritedPath: string | undefined, inInput: bool
     if (content !== undefined) return [addedWholeFile(path, content)];
   }
 
-  if ("structuredPatch" in fields) {
-    const found = structuredPatch(fields.structuredPatch, path);
-    if (found.length > 0) return found;
-  }
-  const patch = rawString(fields, ["patch"]);
-  if (patch !== undefined) {
-    const found = unified(patch, path);
-    if (found.length > 0) return found;
-  }
+  const patched = patchIn(fields, path);
+  if (patched.length > 0) return patched;
   const patchText = rawString(fields, ["patchText"]);
   if (patchText !== undefined) {
     const found = applyPatch(patchText, path);
     if (found.length > 0) return found;
   }
 
-  return Object.keys(fields).flatMap((key) => search(fields[key], path, inInput));
+  return [...listedFiles(fields.metadata), ...Object.keys(fields).flatMap((key) => search(fields[key], path, inInput))];
+}
+
+function searchPatches(value: unknown, inheritedPath: string | undefined): FileChange[] {
+  if (Array.isArray(value)) return value.flatMap((item) => searchPatches(item, inheritedPath));
+  if (!isObject(value)) return [];
+  const path = stringValue(value, PATH_KEYS) ?? inheritedPath;
+  const patched = patchIn(value, path);
+  if (patched.length > 0) return patched;
+  return Object.keys(value)
+    .filter((key) => key !== "rawInput" && !INPUT_KEYS.includes(key))
+    .flatMap((key) => searchPatches(value[key], path));
+}
+
+function patchIn(fields: Record<string, unknown>, path: string | undefined): FileChange[] {
+  const structured = structuredPatch(fields.structuredPatch, path);
+  if (structured.length > 0) return structured;
+  return unified(rawString(fields, ["patch"]) ?? "", path);
+}
+
+/** Every file OpenCode says a call changed. A deleted one can come without a patch. */
+function listedFiles(metadata: unknown): FileChange[] {
+  if (!isObject(metadata) || !Array.isArray(metadata.files)) return [];
+  return metadata.files.filter(isObject).flatMap((file) => {
+    const path = stringValue(file, ["file", ...PATH_KEYS]);
+    return path === undefined ? [] : [{ path, blocks: [] }];
+  });
 }
 
 function addedWholeFile(path: string | undefined, body: string): FileChange {
@@ -217,13 +250,17 @@ class PatchReader {
 
   endHunk(): void {
     if (this.lines.length === 0) return;
-    let change = this.changes.find(({ path }) => path === this.path);
-    if (change === undefined) {
-      change = { path: this.path, blocks: [] };
-      this.changes.push(change);
-    }
-    change.blocks.push(collapse(this.lines));
+    this.list().blocks.push(collapse(this.lines));
     this.lines = [];
+  }
+
+  /** The file being read, in the list even when no lines follow. */
+  list(): FileChange {
+    const listed = this.changes.find(({ path }) => path === this.path);
+    if (listed !== undefined) return listed;
+    const change: FileChange = { path: this.path, blocks: [] };
+    this.changes.push(change);
+    return change;
   }
 }
 
@@ -261,7 +298,9 @@ function applyPatch(text: string, inheritedPath: string | undefined): FileChange
   const patch = new PatchReader(inheritedPath);
   for (const line of text.split("\n")) {
     if (line.startsWith("*** Update File: ") || line.startsWith("*** Add File: ") || line.startsWith("*** Delete File: ")) {
-      patch.file(line.slice(line.indexOf(": ") + 2).trim() || undefined);
+      const path = line.slice(line.indexOf(": ") + 2).trim();
+      patch.file(path || undefined);
+      if (path !== "" && line.startsWith("*** Delete File: ")) patch.list();
     } else if (line.startsWith("*** ") || line.startsWith("@@")) {
       patch.endHunk();
     } else {
@@ -336,6 +375,10 @@ function blocksEqual(a: DiffLine[], b: DiffLine[]): boolean {
 function changedLines(block: DiffLine[]): DiffLine[] {
   const changed = block.filter((line) => line.kind === "added" || line.kind === "removed");
   return changed.length > 0 ? changed : block;
+}
+
+function sameBlocks(a: DiffLine[][], b: DiffLine[][]): boolean {
+  return a.length === b.length && a.every((block, index) => sameChange(block, b[index]));
 }
 
 function sameChange(a: DiffLine[], b: DiffLine[]): boolean {
@@ -539,7 +582,11 @@ export class RunChangeProjection {
 
   private publish(): void {
     if (!this.stale) return;
-    for (const file of this.touched) file.view = runFileView(file.path, file.edits.values());
+    for (const file of this.touched) {
+      for (const [edit, patch] of file.unread) file.edits.set(edit, unified(patch, file.path).flatMap(({ blocks }) => blocks));
+      file.unread.clear();
+      file.view = runFileView(file.path, file.edits);
+    }
     this.touched.clear();
     this.stale = false;
     this.result = { files: [...this.files.values()].map((file) => file.view), unmatched: this.unmatched.size };
@@ -557,61 +604,117 @@ export class RunChangeProjection {
   }
 
   private consume(event: TaskEventView, cwd: string): void {
-    const raw = event.rawText;
-    if (raw === undefined) return;
-    const call = event.actionId === undefined ? undefined : this.calls.get(event.actionId);
-    const startsAgain = call?.ended === true && event.phase === "started";
+    const known = event.actionId === undefined ? undefined : this.calls.get(event.actionId);
+    const startsOver = known !== undefined && (isInAnotherTurn(known, event) || (known.ended && event.phase === "started"));
+    const call = startsOver ? undefined : known;
     if (call !== undefined && endsCall(event)) call.ended = true;
-    if (event.kind === "retry" || (event.kind !== "file" && !fileChangeMayContainEdit(raw))) return;
+
+    const raw = event.rawText;
+    const failed = event.phase === "failed" || event.kind === "retry";
+    if (raw === undefined || event.kind === "retry") {
+      if (failed && call !== undefined) this.record(call, [], cwd);
+      return;
+    }
 
     const wholeDiffs = codexWholeDiffs(event, raw);
     if (wholeDiffs !== undefined) {
-      for (const { path, blocks } of wholeDiffs) this.keepWholeDiff(relativePath(path, cwd), event.id, blocks);
+      this.consumeCodex(event, wholeDiffs, call, failed, cwd);
       return;
     }
+    const mayHoldEdit = event.kind === "file" || fileChangeMayContainEdit(raw);
+    if (failed) {
+      const patches = mayHoldEdit ? returnedPatches(raw) : [];
+      if (call !== undefined) this.record(call, patches, cwd);
+      else if (patches.length > 0) this.open(event, patches, cwd);
+      return;
+    }
+    if (!mayHoldEdit) return;
 
-    const changes = fileChangesFromRaw(raw);
-    if (changes.length === 0) {
-      const path = namedPath(event);
-      if (path !== undefined) this.keep(relativePath(path, cwd), `named:${event.id}`, []);
+    const changes = changedFiles(raw);
+    if (changes.some(hasLines)) {
+      // A resumed session plays back calls that already ended.
+      if (startsOver && this.holds(known, changes, cwd)) return;
+      if (call !== undefined) this.record(call, changes, cwd);
+      else this.open(event, changes, cwd);
       return;
     }
+    const named = namedFiles(event, changes);
+    if (named.length === 0) return;
+    if (call === undefined) this.open(event, named, cwd);
+    else for (const { path } of named) this.name(call, path, cwd);
+  }
+
+  private consumeCodex(event: TaskEventView, diffs: WholeDiff[], call: EditingCall | undefined, failed: boolean, cwd: string): void {
+    const changed = failed ? diffs.filter(({ patch }) => patch !== "") : diffs;
+    const paths = changed.map(({ path }) => relativePath(path, cwd));
+    if (failed && call !== undefined) this.withdraw(call, paths);
+    changed.forEach(({ patch }, index) => this.keepWholeDiff(paths[index], event.id, patch));
+    if (event.actionId === undefined || call !== undefined) return;
+    this.calls.set(event.actionId, { ...newCall(event, `${CODEX_EDIT}${event.id}`, []), paths });
+  }
+
+  private open(event: TaskEventView, changes: FileChange[], cwd: string): void {
+    const call = newCall(event, `event:${event.id}`, changes);
+    if (event.actionId !== undefined) this.calls.set(event.actionId, call);
+    this.record(call, changes, cwd);
+  }
+
+  /** Puts what a call's newest row says it changed in place of what its earlier rows said. */
+  private record(call: EditingCall, changes: FileChange[], cwd: string): void {
     const paths = changes.flatMap(({ path }) => (path === undefined ? [] : [relativePath(path, cwd)]));
-    // A resumed session plays back a call that already ended, starting with
-    // the edit it asked for; what the call really changed still stands.
-    const isPlayback = startsAgain && paths.every((path) => call.paths.includes(path));
-    if (isPlayback) return;
-
-    const updates = startsAgain ? undefined : call;
-    const edit = updates?.edit ?? `event:${event.id}`;
-    if (updates !== undefined) this.withdraw(updates, paths);
+    this.withdraw(call, paths);
     for (const { path, blocks } of changes) {
-      if (path === undefined) this.unmatched.add(edit);
-      else this.keep(relativePath(path, cwd), edit, blocks);
+      if (path === undefined) this.unmatched.add(call.edit);
+      else this.keep(relativePath(path, cwd), call.edit, blocks);
     }
+    call.paths = paths;
     this.stale = true;
-    if (event.actionId !== undefined) this.calls.set(event.actionId, { edit, paths, ended: endsCall(event) });
+  }
+
+  /** Lists a file a later row names without its lines. */
+  private name(call: EditingCall, path: string | undefined, cwd: string): void {
+    if (path === undefined) return;
+    const relative = relativePath(path, cwd);
+    this.keep(relative, call.edit, []);
+    if (!call.paths.includes(relative)) call.paths.push(relative);
+  }
+
+  /** Whether a call already said it makes these changes, as it opened or as it last stands. */
+  private holds(call: EditingCall, changes: FileChange[], cwd: string): boolean {
+    return changes.every(({ path, blocks }) => {
+      const relative = path === undefined ? undefined : relativePath(path, cwd);
+      const opening = call.opening.find((change) => change.path === path)?.blocks;
+      const current = relative === undefined ? undefined : this.files.get(relative)?.edits.get(call.edit);
+      return [opening, current].some((known) => known !== undefined && sameBlocks(known, blocks));
+    });
   }
 
   /** Replaces what the same edit was last said to do to the file. */
-  private keep(path: string, edit: string, blocks: DiffLine[][]): void {
+  private keep(path: string, edit: string, blocks: DiffLine[][]): RunFile {
     let file = this.files.get(path);
     // A file named without its lines belongs in the list, and adds nothing to one that is there.
-    if (file !== undefined && blocks.length === 0) return;
+    if (file !== undefined && blocks.length === 0) return file;
     if (file === undefined) {
-      file = { path, edits: new Map(), view: runFileView(path, []) };
+      file = { path, edits: new Map(), unread: new Map(), view: runFileView(path, new Map()) };
       this.files.set(path, file);
     }
     file.edits.set(edit, blocks);
     this.touched.add(file);
     this.stale = true;
+    return file;
   }
 
-  /** Keeps a file's diff since its last commit, in place of the earlier one it grew from. */
-  private keepWholeDiff(path: string, eventId: number, blocks: DiffLine[][]): void {
-    const held = [...(this.files.get(path)?.edits ?? [])].reverse();
-    const grownFrom = held.find(([edit, earlier]) => edit.startsWith(CODEX_EDIT) && startsFromSameCommit(earlier, blocks));
-    this.keep(path, grownFrom?.[0] ?? `${CODEX_EDIT}${eventId}`, blocks);
+  /** Keeps a file's diff since its last commit, in place of the last one unless a commit came between them. */
+  private keepWholeDiff(path: string, eventId: number, patch: string): void {
+    const ownEdit = `${CODEX_EDIT}${eventId}`;
+    const file = this.keep(path, ownEdit, []);
+    if (patch === "") return;
+    const last = file.lastWholeDiff;
+    const edit = last !== undefined && startsFromSameCommit(last.patch, patch) ? last.edit : ownEdit;
+    file.lastWholeDiff = { edit, patch };
+    file.unread.set(edit, patch);
+    this.touched.add(file);
+    this.stale = true;
   }
 
   /** Takes back a call's edits to the files its newer row no longer lists. */
@@ -631,65 +734,111 @@ function endsCall(event: TaskEventView): boolean {
   return event.phase === "completed" || event.phase === "failed";
 }
 
-/** A tool call that changed files, and which files its newest row says those were. */
+function isInAnotherTurn(call: EditingCall, event: TaskEventView): boolean {
+  return call.turnId !== undefined && event.turnId !== undefined && call.turnId !== event.turnId;
+}
+
 interface EditingCall {
   edit: string;
+  turnId?: number;
+  /** What its first row said it would change. */
+  opening: FileChange[];
+  /** The files its newest row says it changed. */
   paths: string[];
   ended: boolean;
+}
+
+function newCall(event: TaskEventView, edit: string, opening: FileChange[]): EditingCall {
+  return { edit, turnId: event.turnId, opening, paths: [], ended: endsCall(event) };
 }
 
 interface RunFile {
   path: string;
   /** What each edit changed in this file, by edit, in the order they were made. */
   edits: Map<string, DiffLine[][]>;
+  lastWholeDiff?: { edit: string; patch: string };
+  /** Whole diffs by edit, parsed only once no newer one replaces them. */
+  unread: Map<string, string>;
   view: RunFileChanges;
 }
 
-function namedPath(event: TaskEventView): string | undefined {
-  if (event.kind !== "file" || !CHANGE_TITLES.has(event.title.trim().toLowerCase())) return undefined;
-  return event.presentation?.path || undefined;
+/** The files a row that holds no lines still says it changed. */
+function namedFiles(event: TaskEventView, listed: FileChange[]): FileChange[] {
+  if (event.kind !== "file" || !CHANGE_TITLES.has(event.title.trim().toLowerCase())) return [];
+  const path = event.presentation?.path;
+  return listed.length > 0 || !path ? listed : [{ path, blocks: [] }];
 }
 
 const CODEX_EDIT = "codex:";
 
-/**
- * Whether two diffs of a file count from the same commit. The lines a diff
- * takes out are that commit's own, while a line it adds can be rewritten later.
- */
-function startsFromSameCommit(earlier: DiffLine[][], newer: DiffLine[][]): boolean {
-  const kind = writtenLines(earlier, "removed").length > 0 ? "removed" : "added";
-  const lines = writtenLines(earlier, kind);
-  const left = writtenLines(newer, kind);
-  let kept = 0;
-  for (const line of lines) {
-    const at = left.indexOf(line);
-    if (at === -1) continue;
-    left.splice(at, 1);
-    kept += 1;
-  }
-  return kept * 2 >= lines.length;
+interface WholeDiff {
+  path: string;
+  patch: string;
 }
 
-/** The changed lines of one kind, without the blank ones that match anywhere. */
-function writtenLines(blocks: DiffLine[][], kind: DiffKind): string[] {
-  return blocks.flat().flatMap((line) => (line.kind === kind && line.text.trim() !== "" ? [line.text] : []));
+interface ChangedLine {
+  kind: "removed" | "added";
+  text: string;
+  /** Where it stands in the commit the diff starts from. */
+  number: number;
+}
+
+function* changedLinesIn(patch: string): Generator<ChangedLine> {
+  let number: number | undefined;
+  for (let start = 0; start < patch.length; ) {
+    const newline = patch.indexOf("\n", start);
+    const end = newline === -1 ? patch.length : newline;
+    const line = patch.slice(start, end);
+    start = end + 1;
+    const hunk = line.startsWith("@@") ? /^@@ -(\d+)/.exec(line)?.[1] : undefined;
+    if (hunk !== undefined) number = Number(hunk);
+    else if (number === undefined) continue;
+    else if (line[0] === "+") yield { kind: "added", text: line.slice(1), number };
+    else if (line[0] === "-") yield { kind: "removed", text: line.slice(1), number: number++ };
+    else if (line[0] === " ") number += 1;
+  }
+}
+
+/** Enough lines to recognise a diff by, so that a long one is not read through for each edit. */
+const SAMPLE_SIZE = 40;
+
+/**
+ * Whether no commit came between two diffs. The lines a diff removes are the
+ * commit's own, while a line it adds can be rewritten before the next commit.
+ */
+function startsFromSameCommit(earlier: string, newer: string): boolean {
+  const sample: ChangedLine[] = [];
+  for (const line of changedLinesIn(earlier)) {
+    if (sample.push(line) === SAMPLE_SIZE) break;
+  }
+  const kind = sample.some((line) => line.kind === "removed") ? "removed" : "added";
+  const key = (line: ChangedLine) => `${line.number}:${line.text}`;
+  const wanted = new Set(sample.filter((line) => line.kind === kind).map(key));
+  const enough = wanted.size / 2;
+  for (const line of changedLinesIn(newer)) {
+    if (line.kind === kind) wanted.delete(key(line));
+    if (wanted.size <= enough) return true;
+  }
+  return wanted.size === 0;
 }
 
 /** The files a Codex edit names, each with its whole diff since the last commit. */
-function codexWholeDiffs(event: TaskEventView, raw: string): { path: string; blocks: DiffLine[][] }[] | undefined {
+function codexWholeDiffs(event: TaskEventView, raw: string): WholeDiff[] | undefined {
   if (event.source !== "codex") return undefined;
   const payload = parseRawJson(raw);
   const item = isObject(payload) ? payload.item : undefined;
   if (!isObject(item) || item.type !== "file_change" || !Array.isArray(item.changes)) return undefined;
   return item.changes.filter(isObject).flatMap((change) => {
     const path = stringValue(change, PATH_KEYS);
-    const patch = rawString(change, ["patch"]) ?? "";
-    return path === undefined ? [] : [{ path, blocks: unified(patch, path).flatMap(({ blocks }) => blocks) }];
+    return path === undefined ? [] : [{ path, patch: rawString(change, ["patch"]) ?? "" }];
   });
 }
 
-/** One file's diff over a run. Rows can report an edit twice, so a change already drawn is not drawn again. */
-function runFileView(path: string, edits: Iterable<DiffLine[][]>): RunFileChanges {
+/**
+ * One file's diff over a run. Rows can report an edit twice, so a change already
+ * drawn is not drawn again, except between two Codex edits, which never overlap.
+ */
+function runFileView(path: string, edits: Map<string, DiffLine[][]>): RunFileChanges {
   const view: RunFileChanges = {
     path,
     change: { path, blocks: [] },
@@ -699,16 +848,20 @@ function runFileView(path: string, edits: Iterable<DiffLine[][]>): RunFileChange
     hiddenLines: 0,
     shortened: false,
   };
-  const drawnBlocks = new Map<string, DiffLine[][]>();
+  const drawnBlocks = new Map<string, { block: DiffLine[]; isCodex: boolean }[]>();
   let drawnLines = 0;
-  for (const blocks of edits) {
+  for (const [edit, blocks] of edits) {
+    const isCodex = edit.startsWith(CODEX_EDIT);
     const fresh = blocks.filter(
-      (block) => !drawnBlocks.get(diffBlockKey(block))?.some((known) => sameChange(known, block)),
+      (block) =>
+        !drawnBlocks.get(diffBlockKey(block))?.some((known) => !(isCodex && known.isCodex) && sameChange(known.block, block)),
     );
     if (fresh.length > 0) view.edits += 1;
     for (const block of fresh) {
       const key = diffBlockKey(block);
-      drawnBlocks.set(key, [...(drawnBlocks.get(key) ?? []), block]);
+      const alike = drawnBlocks.get(key) ?? [];
+      alike.push({ block, isCodex });
+      drawnBlocks.set(key, alike);
       view.added += countBlockLines(block, "added");
       view.removed += countBlockLines(block, "removed");
       view.shortened ||= block.some((line) => line.text.includes("…[truncated: kept "));

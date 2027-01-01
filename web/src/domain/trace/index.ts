@@ -874,15 +874,20 @@ function thinkingRow(pulse: ReasoningPulse): TraceRow {
 
 function noticeRow(event: TaskEventView, cwd: string, live: boolean): TraceRow {
   const expansion = expansionFromEvent(event);
-  const failed = event.phase === "failed" || event.presentation?.level === "error";
   return {
     ...blankRow(event.id),
     target: relativePaths(noticeText(event, expansion), cwd),
-    state: failed ? "failed" : eventState(event, live),
+    state: noticeState(event, live),
     event,
     expansion,
     marker: turnMarkerForEvent(event),
   };
+}
+
+function noticeState(event: TaskEventView, live: boolean): TraceState {
+  // The server files a cancelled task under errors, though someone chose to stop it.
+  if (event.type === "cancelled") return "done";
+  return event.presentation?.level === "error" ? "failed" : eventState(event, live);
 }
 
 /** What happened and the detail behind it, such as "Usage limit reached · resumes 18:20". */
