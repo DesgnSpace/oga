@@ -76,7 +76,8 @@
 //!
 //! A mode whose turns are `replay` streams the session updates in
 //! `turn-<n>.jsonl`, in the task's folder, for its nth prompt. A line holding
-//! only an `error` answers that prompt with it.
+//! only an `error` answers that prompt with it, and one holding only a
+//! `waitFor` holds the rest back until a file of that name is there.
 //!
 //! A mode whose turns are `outside` asks to run a command that reaches outside
 //! the task's folder, and finishes with the option it was given.
@@ -1122,6 +1123,12 @@ fn main() {
                 "CODEX_CONFIG": env::var("CODEX_CONFIG").ok(),
                 "DISABLE_MCP_CONFIG_FILTERING": env::var("DISABLE_MCP_CONFIG_FILTERING").ok(),
                 "GEMINI_HOME": env::var("GEMINI_HOME").ok(),
+                if let Some(file) = line["waitFor"].as_str() {
+                    while !std::path::Path::new(file).exists() {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    continue;
+                }
                 "AGY_ACP_FORCE_FILE_STORAGE": env::var("AGY_ACP_FORCE_FILE_STORAGE").ok(),
                 "PI_CODING_AGENT_DIR": env::var("PI_CODING_AGENT_DIR").ok(),
                 "PI_CODING_AGENT_SESSION_DIR": env::var("PI_CODING_AGENT_SESSION_DIR").ok(),

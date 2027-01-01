@@ -415,19 +415,7 @@ pub(crate) async fn run(turn: AcpTurn<'_>) -> Result<AcpEnd, LifecycleError> {
         && !run.was_cancelled()
         && matches!(&ended, Ok(TurnEnd::Answered(Ok(response))) if response.stop_reason == StopReason::EndTurn)
     {
-        // The agent sends its last words before its answer, so they are already queued.
-        while let Ok(notification) = updates.try_recv() {
-            if let Err(error) = transcript
-                .push(store, &task.id, turn.turn_id, notification)
-                .await
-            {
-                ended = Err(error);
-                break;
-            }
-        }
-        let prompt = if ended.is_err() {
-            break;
-        } else if transcript.left_work_running() {
+        let prompt = if transcript.left_work_running() {
             WAIT_FOR_BACKGROUND_WORK
         } else if transcript.said_nothing() && !nudged {
             nudged = true;
@@ -523,7 +511,8 @@ fn charged_for_session(turn: &AcpTurn<'_>) -> Result<f64, LifecycleError> {
     Ok(turn.task.cost_usd.unwrap_or_default())
 }
 
-/// The session's total when an earlier turn last charged it. A turn that Oga
+/// The session's total, in US dollars, when an earlier turn last charged it. A
+/// later turn can already be running while this one ends. A turn that Oga
 /// lost, by restarting or sleeping, reported a total but never charged it; its
 /// `run_interrupted` event carries the time the turn ended.
 fn last_charged_total(
@@ -536,8 +525,9 @@ fn last_charged_total(
         Ok(connection
             .query_row(
                 "SELECT json_extract(payload,'$.cost.amount') FROM task_events
-                 WHERE task_id=?1 AND event_type='agent.usage_update' AND turn_id<>?3
+                 WHERE task_id=?1 AND event_type='agent.usage_update' AND turn_id<?3
                    AND json_extract(payload,'$.cost.amount') IS NOT NULL
+                   AND lower(json_extract(payload,'$.cost.currency'))='usd'
                    AND turn_id NOT IN (
                      SELECT task_turns.id FROM task_turns
                      JOIN task_events lost ON lost.task_id=task_turns.task_id
@@ -646,12 +636,13 @@ async fn converse(
     loop {
         tokio::select! {
             answer = &mut prompt => {
+                // Everything the agent sent before its answer is already queued.
+                while let Ok(notification) = updates.try_recv() {
+                    transcript
+                        .push(turn.store, &turn.task.id, turn.turn_id, notification)
+                        .await?;
+                }
                 if answer.is_ok() && run.steers.how == Some(AcpSteering::Prompt) {
-                    while let Ok(notification) = updates.try_recv() {
-                        transcript
-                            .push(turn.store, &turn.task.id, turn.turn_id, notification)
-                            .await?;
-                    }
                     transcript.end_answer();
                 }
                 return Ok(TurnEnd::Answered(answer));

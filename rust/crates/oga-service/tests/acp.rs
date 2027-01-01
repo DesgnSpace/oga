@@ -409,6 +409,14 @@ impl Harness {
     }
 }
 
+/// The session's total so far.
+fn spent(amount: f64, currency: &str) -> Value {
+    json!({
+        "sessionUpdate": "usage_update", "used": 1, "size": 10,
+        "cost": {"amount": amount, "currency": currency},
+    })
+}
+
 fn said(text: &str) -> Value {
     json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
 }
@@ -630,6 +638,76 @@ async fn a_session_whose_first_turn_was_lost_is_charged_from_its_first_cent() {
     assert_eq!(harness.settle(&id).await.cost_usd, Some(5.0 + 2.5));
 }
 
+/// A handoff to another model of the same account reopens the session in a new
+/// turn, which can report its own total before the old turn has ended.
+#[tokio::test]
+async fn a_turn_that_ends_late_is_charged_from_the_total_before_it() {
+    let harness = harness("replay");
+    harness.script(1, &[spent(1.0, "USD"), said("Started.")]);
+    harness.script(
+        2,
+        &[
+            spent(3.0, "USD"),
+            json!({"waitFor": "overtaken"}),
+            said("Done."),
+        ],
+    );
+    let id = harness.run("edit the library").await.id;
+    resume(
+        &harness.dispatcher,
+        ResumeRequest::new(&id).instruction("again"),
+    )
+    .await
+    .expect("resumed");
+    harness.await_event(&id, "session_reused").await;
+    let opened = harness
+        .events(&id)
+        .into_iter()
+        .find(|event| event.kind == "session_reused")
+        .expect("the reopened session");
+    harness
+        .store
+        .transaction(|tx| {
+            tx.execute(
+                "INSERT INTO task_turns(task_id,ordinal,status) VALUES(?,3,'interrupted')",
+                [&id],
+            )?;
+            let turn = Some(tx.last_insert_rowid());
+            let now = oga_routing::format_rfc3339_ms(oga_routing::now_ms());
+            for (kind, payload) in [
+                ("session_reused", json!(opened.payload)),
+                ("agent.usage_update", spent(5.0, "USD")),
+            ] {
+                oga_store::append_event(tx, &id, kind, TaskState::Running, &payload, &now, turn)?;
+            }
+            Ok(())
+        })
+        .expect("the turn that took over");
+    fs::write(harness.cwd.join("overtaken"), "").expect("released");
+
+    assert_eq!(harness.settle(&id).await.cost_usd, Some(1.0 + 2.0));
+}
+
+#[tokio::test]
+async fn a_total_in_another_currency_is_no_baseline_for_dollars() {
+    let harness = harness("replay");
+    harness.script(
+        1,
+        &[spent(10.0, "USD"), spent(900.0, "JPY"), said("Started.")],
+    );
+    harness.script(2, &[spent(12.0, "USD"), said("Done.")]);
+    let id = harness.run("edit the library").await.id;
+
+    resume(
+        &harness.dispatcher,
+        ResumeRequest::new(&id).instruction("again"),
+    )
+    .await
+    .expect("resumed");
+
+    assert_eq!(harness.settle(&id).await.cost_usd, Some(12.0));
+}
+
 /// Recorded from an fx run: the agent retried a failing provider, gave up on a
 /// usage limit, and answered `refusal`. Nothing refused anything, and the work
 /// only needs the limit to clear.
@@ -701,6 +779,12 @@ fn wait_until_next_try(hold: &oga_domain::TaskHold) -> Duration {
     Duration::from_millis((start - oga_routing::now_ms()).max(0) as u64)
 }
 
+fn held(harness: &Harness, id: &str) -> oga_domain::TaskHold {
+    oga_service::holds::get_hold(&harness.store, id)
+        .expect("a hold read")
+        .expect("a hold")
+}
+
 /// Waits until a rate-limited run has parked, `runs` runs in.
 async fn parked_after(harness: &Harness, id: &str, runs: usize) -> oga_domain::TaskHold {
     for _ in 0..2_000 {
@@ -758,6 +842,10 @@ async fn an_account_that_is_out_of_usage_never_settles_as_a_plain_failure() {
             "API Error: Connection dropped (ECONNRESET)",
             CompletionCode::WorkerError,
         ),
+        (
+            "EDQUOT: disk quota exceeded, write",
+            CompletionCode::WorkerError,
+        ),
     ] {
         let harness = harness("usage-limit-error");
         fs::write(harness.cwd.join("provider-error.txt"), message).expect("provider error");
@@ -807,6 +895,60 @@ async fn a_used_up_allowance_is_not_asked_again_but_any_other_error_is() {
             harness.received("session/prompt").len(),
             asked_again + 1,
             "{message}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_limit_named_just_before_the_error_stops_the_retries() {
+    let harness = harness("replay");
+    let mut updates: Vec<Value> = (0..40)
+        .map(|step| json!({"sessionUpdate": "tool_call", "toolCallId": format!("call-{step}"), "title": "Read"}))
+        .collect();
+    updates.push(json!({
+        "sessionUpdate": "usage_update", "used": 1, "size": 10,
+        "_meta": {"_claude/rateLimit": {"status": "rejected"}},
+    }));
+    updates.push(json!({"error": "The request failed"}));
+    harness.script(1, &updates);
+
+    let task = harness.first_end("port the runner").await;
+
+    assert_eq!(retries(&harness, &task.id), 0);
+}
+
+#[tokio::test]
+async fn a_wait_for_a_known_time_lasts_until_that_time() {
+    let harness = harness("usage-limit-error");
+    fs::write(
+        harness.cwd.join("provider-error.txt"),
+        "Monthly usage limit reached. Resets in 20 days",
+    )
+    .expect("provider error");
+    let limited = harness.first_end("port the runner").await.id;
+    let mut later = DispatchRequest::new("work", "port the runner", &harness.cwd);
+    later.start_at = Some("10d".into());
+    let later = harness
+        .dispatcher
+        .dispatch(later)
+        .await
+        .expect("dispatched")
+        .task
+        .id;
+
+    let waits = [
+        (parked_after(&harness, &limited, 1).await, 20),
+        (held(&harness, &later), 10),
+    ];
+
+    for (hold, days) in waits {
+        assert!(
+            wait_until_next_try(&hold) > Duration::from_secs((days * 24 - 1) * 3_600),
+            "{hold:?}"
+        );
+        assert!(
+            Some(&hold.expires_at) > hold.start_at.as_ref(),
+            "the wait gives up before the time it names: {hold:?}"
         );
     }
 }

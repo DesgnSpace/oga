@@ -50,7 +50,6 @@ use crate::{
 const DEPENDENCY_EXPIRY_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 /// First retry for a parked network failure; later retries back off.
 const NETWORK_FIRST_CHECK_MS: i64 = 30 * 1_000;
-const RATE_LIMIT_HOLD_EXPIRY_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 /// The fallback instruction for a released resume hold.
 pub(crate) const CONTINUE_INSTRUCTION: &str =
     "Continue the original task from where the previous run stopped.";
@@ -971,10 +970,8 @@ impl Dispatcher {
             start_at: Some(start_at.clone()),
             await_profile: Some(task.profile_id.clone()),
             await_model: Some(task.model.clone()),
-            next_check_at: start_at.clone(),
-            expires_at: oga_routing::format_rfc3339_ms(
-                oga_routing::now_ms().saturating_add(RATE_LIMIT_HOLD_EXPIRY_MS),
-            ),
+            expires_at: holds::expiry_after(&start_at, oga_routing::now_ms()),
+            next_check_at: start_at,
             probe_count: 0,
             note,
             created_at: now.clone(),
@@ -1641,11 +1638,13 @@ fn schedule_plan(
         return Ok(plan);
     }
     let note = waiting::scheduled_start_note(&until);
+    let expires_at = holds::expiry_after(&until, now_ms);
     let now = lifecycle::now_iso();
     let hold = match plan.hold {
         Some(hold) => oga_domain::TaskHold {
             note: format!("{}; {note}", hold.note),
             start_at: Some(until.clone()),
+            expires_at,
             next_check_at: until,
             ..hold
         },
@@ -1660,7 +1659,7 @@ fn schedule_plan(
             await_profile: None,
             await_model: None,
             next_check_at: until,
-            expires_at: oga_routing::format_rfc3339_ms(now_ms.saturating_add(DEPENDENCY_EXPIRY_MS)),
+            expires_at,
             probe_count: 0,
             note,
             created_at: now.clone(),

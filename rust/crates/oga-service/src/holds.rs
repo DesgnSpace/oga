@@ -479,6 +479,17 @@ pub(crate) fn is_as_seen(connection: &Connection, seen: &Task) -> Result<bool, S
     Ok(completion == seen.completion)
 }
 
+/// When a wait that may start its task at `start_at` gives up. It runs from
+/// that start, so a wait for a known time always lives to see it.
+pub(crate) fn expiry_after(start_at: &str, now_ms: i64) -> String {
+    let start_ms = oga_routing::parse_rfc3339_ms(start_at).unwrap_or(now_ms);
+    oga_routing::format_rfc3339_ms(
+        start_ms
+            .max(now_ms)
+            .saturating_add(HOLD_EXPIRY.as_millis() as i64),
+    )
+}
+
 /// The task row is the caller's to move to `pending`.
 pub(crate) fn insert_hold(
     tx: &rusqlite::Transaction<'_>,
