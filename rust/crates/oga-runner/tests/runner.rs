@@ -305,6 +305,7 @@ async fn a_row_of_many_small_texts_fits_and_still_says_how_it_ended() {
     let kept = item["changes"].as_array().expect("the first changes");
     assert!(kept.len() > 500, "{}", kept.len());
     assert_eq!(kept[0], changed_file(0));
+    assert_eq!(item["changes_omitted"], 20_000 - kept.len());
 }
 
 fn changed_file(file: usize) -> Value {

@@ -204,12 +204,21 @@ fn only_a_search_may_find_nothing_without_failing() {
             "git log --oneline 2>&1 | grep needle",
             "make release 2>&1 | grep needle 2>&1",
             "rg -q needle src && echo yes",
+            "cd app && rg needle 2>&1",
+            "make release; rg needle src",
         ] {
             let search = finished(command, text);
             assert_eq!(search.phase, EventPhase::Completed, "{command}: {text}");
             assert_eq!(search.result.as_deref(), Some("No matches found"));
         }
-        for command in ["make release", "rg -l needle src && make release"] {
+        for command in [
+            "make release",
+            "rg -l needle src && make release",
+            "false && rg needle src",
+            "test -f notes.md && rg needle notes.md",
+            "rg needle src; test -f notes.md",
+            "make release && cat log | grep needle",
+        ] {
             let other = finished(command, text);
             assert_eq!(other.phase, EventPhase::Failed, "{command}: {text}");
         }

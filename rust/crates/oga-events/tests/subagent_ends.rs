@@ -302,19 +302,21 @@ fn claude_subagents_end_the_way_their_run_did() {
 
 #[test]
 fn a_failed_subagent_that_reported_still_failed() {
-    let claude = views(
-        Provider::Claude,
-        vec![(
-            "agent.system",
-            json!({
-                "type": "system", "subtype": "task_notification", "task_id": "sub-1",
-                "status": "failed", "result": "Counted half of the files.",
-            }),
-        )],
-    );
-    let claude = link(&claude[0], SubagentRole::Report);
-    assert_eq!(claude.end, Some(SubagentEnd::Failed));
-    assert_eq!(claude.report.as_deref(), Some("Counted half of the files."));
+    for status in ["failed", "error"] {
+        let claude = views(
+            Provider::Claude,
+            vec![(
+                "agent.system",
+                json!({
+                    "type": "system", "subtype": "task_notification", "task_id": "sub-1",
+                    "status": status, "result": "Counted half of the files.",
+                }),
+            )],
+        );
+        let claude = link(&claude[0], SubagentRole::Report);
+        assert_eq!(claude.end, Some(SubagentEnd::Failed), "{status}");
+        assert_eq!(claude.report.as_deref(), Some("Counted half of the files."));
+    }
 
     let codex = views(
         Provider::Codex,

@@ -6,10 +6,13 @@
 //! from the profile it left, events after the last one from the task's
 //! current profile.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use oga_domain::{Provider, TaskEvent};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value};
 
 /// A point where the task changed profile. The row that recorded it is the
@@ -27,6 +30,7 @@ pub struct ProviderTimeline {
     /// Ascending by event id. Boundaries before the first event read are not
     /// needed, so a reader may hold only the later ones.
     boundaries: Vec<ProviderBoundary>,
+    cwd: Option<PathBuf>,
 }
 
 impl ProviderTimeline {
@@ -35,6 +39,7 @@ impl ProviderTimeline {
         Self {
             current: provider,
             boundaries: Vec::new(),
+            cwd: None,
         }
     }
 
@@ -43,7 +48,18 @@ impl ProviderTimeline {
         Self {
             current,
             boundaries,
+            cwd: None,
         }
+    }
+
+    /// Names the folder the task runs in.
+    pub fn in_folder(mut self, cwd: impl Into<PathBuf>) -> Self {
+        self.cwd = Some(cwd.into());
+        self
+    }
+
+    pub(crate) fn cwd(&self) -> Option<&Path> {
+        self.cwd.as_deref()
     }
 
     /// The stretch of the transcript an event sits in. It changes at each
@@ -149,7 +165,16 @@ pub fn load_provider_timeline(
             Err(error) => Some(Err(error)),
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(ProviderTimeline::new(current, boundaries))
+    let cwd: Option<String> = connection
+        .query_row("SELECT cwd FROM tasks WHERE id=?", [task_id], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    let timeline = ProviderTimeline::new(current, boundaries);
+    Ok(match cwd {
+        Some(cwd) => timeline.in_folder(cwd),
+        None => timeline,
+    })
 }
 
 /// The lowest event id each task has among `events`, which is how far back

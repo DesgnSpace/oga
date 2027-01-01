@@ -30,7 +30,7 @@ fn edited(content: Value, files: Value) -> TaskEventView {
     });
     oga_events::event_views(
         events.into(),
-        &ProviderTimeline::single(Provider::OpenCode2),
+        &ProviderTimeline::single(Provider::OpenCode2).in_folder("/repo/app"),
     )
     .pop()
     .expect("a row")
@@ -111,4 +111,35 @@ fn a_file_without_a_patch_keeps_its_change_beside_one_that_has_it() {
     let whole = raw["content"].as_array().expect("whole files");
     let whole: Vec<&Value> = whole.iter().map(|block| &block["path"]).collect();
     assert_eq!(whole, ["/repo/src/b.rs"]);
+}
+
+#[test]
+fn a_patch_reported_after_its_file_was_only_named_is_shown() {
+    let row = edited(
+        json!([]),
+        json!([{"file": "src/a.rs", "status": "modified"}, patched("src/a.rs", "2")]),
+    );
+
+    let raw: Value = serde_json::from_str(&row.raw_text.expect("the payload")).expect("JSON");
+    let files = raw["rawOutput"]["metadata"]["files"].as_array();
+    let [file] = files.expect("files").as_slice() else {
+        panic!("one file: {files:?}");
+    };
+    assert_eq!(file["patch"], patched("src/a.rs", "2")["patch"]);
+}
+
+#[test]
+fn a_patch_leaves_a_file_of_the_same_name_in_another_folder_alone() {
+    let row = edited(
+        json!([
+            whole_file("/repo/config.ts"),
+            whole_file("/repo/app/src/config.ts")
+        ]),
+        json!([patched("config.ts", "2")]),
+    );
+
+    let raw: Value = serde_json::from_str(&row.raw_text.expect("the payload")).expect("JSON");
+    let whole = raw["content"].as_array().expect("whole files");
+    let whole: Vec<&Value> = whole.iter().map(|block| &block["path"]).collect();
+    assert_eq!(whole, ["/repo/app/src/config.ts"]);
 }
