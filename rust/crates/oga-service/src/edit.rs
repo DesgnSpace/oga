@@ -768,6 +768,7 @@ fn plan_wait(
     let mut hold = dependencies::dependency_hold(&task.id, &waiting_on, policy, None, now);
     if let Some(start) = start_at {
         hold.note = format!("{}; {}", hold.note, waiting::scheduled_start_note(&start));
+        hold.expires_at = holds::expiry_after(&start, oga_routing::now_ms());
         hold.next_check_at = start.clone();
         hold.start_at = Some(start);
     }

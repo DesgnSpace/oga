@@ -217,6 +217,9 @@ const SPENT_CREDIT: [&str; 12] = [
     "payment required",
 ];
 
+/// A full disk, whose errors say "quota exceeded" the way a used-up account does.
+const STORAGE_QUOTAS: [&str; 3] = ["disk quota", "disc quota", "storage quota"];
+
 /// Reads why a provider failed from the provider's own error text. Never pass
 /// it a worker's answer: one that writes about quotas would read as a failure.
 pub fn classify_failure(value: &str) -> CompletionCode {
@@ -225,7 +228,10 @@ pub fn classify_failure(value: &str) -> CompletionCode {
     if contains_any(&lower, &PLAN_LIMITS) {
         return CompletionCode::RateLimit;
     }
-    if contains_any(&lower, &SPENT_CREDIT) {
+    let about_account = STORAGE_QUOTAS
+        .iter()
+        .fold(lower.clone(), |text, quota| text.replace(quota, ""));
+    if contains_any(&about_account, &SPENT_CREDIT) {
         return CompletionCode::Billing;
     }
     if contains_any(
@@ -776,40 +782,39 @@ pub fn rate_limit_reset_at(value: &str) -> Option<String> {
     clock_reset_at(value, &lower)
 }
 
-/// Adds up the amounts a wait is written in, spaced out or run together:
-/// "2 hours 30 minutes", "167h52m54s". Reads only the first few words, which
-/// leaves out whatever sentence follows.
+/// Adds up the amounts a wait opens with, spaced out or run together: "2 hours
+/// 30 minutes", "2h and 5m", "167h52m54s". The first thing that is not an
+/// amount of time ends the wait, whatever numbers follow it.
 fn duration_millis(lower: &str) -> u64 {
     let mut total = 0_u64;
-    let mut amount = String::new();
-    for word in lower.split_whitespace().take(8) {
-        if word.starts_with(|character: char| character.is_ascii_digit()) {
-            amount.clear();
-        }
-        for character in word.chars() {
-            if character.is_ascii_digit() || (character == '.' && !amount.is_empty()) {
-                amount.push(character);
-                continue;
-            }
-            let unit = match character {
-                'd' => 86_400_000.0,
-                'h' => 3_600_000.0,
-                'm' => 60_000.0,
-                's' => 1_000.0,
-                other => {
-                    if other.is_alphabetic() {
-                        amount.clear();
-                    }
-                    continue;
-                }
-            };
-            if let Ok(count) = amount.parse::<f64>() {
-                total = total.saturating_add((count * unit) as u64);
-            }
-            amount.clear();
-        }
+    let mut rest = lower.trim_start().trim_start_matches("about ");
+    while let Some((millis, after)) = leading_amount(rest) {
+        total = total.saturating_add(millis);
+        let after = after.trim_start_matches([',', ' ']);
+        rest = after.strip_prefix("and ").unwrap_or(after);
     }
     total
+}
+
+/// The amount of time `text` starts with, in milliseconds, and what follows it.
+fn leading_amount(text: &str) -> Option<(u64, &str)> {
+    let text = text.trim_start();
+    let digits = text.find(|character: char| !character.is_ascii_digit() && character != '.')?;
+    let (count, unit) = text.split_at(digits);
+    let count: f64 = count.parse().ok()?;
+    let unit = unit.trim_start();
+    let letters = unit
+        .find(|character: char| !character.is_alphabetic())
+        .unwrap_or(unit.len());
+    let (unit, after) = unit.split_at(letters);
+    let unit_millis = match unit {
+        "d" | "day" | "days" => 86_400_000.0,
+        "h" | "hr" | "hrs" | "hour" | "hours" => 3_600_000.0,
+        "m" | "min" | "mins" | "minute" | "minutes" => 60_000.0,
+        "s" | "sec" | "secs" | "second" | "seconds" => 1_000.0,
+        _ => return None,
+    };
+    Some(((count * unit_millis) as u64, after))
 }
 
 /// Parses "resets 2:40am (Africa/Douala)" and "resets Jan 2, 2027 at 2am
@@ -1075,8 +1080,24 @@ mod tests {
     }
 
     #[test]
-    fn rate_limit_duration_becomes_iso_reset_time() {
-        assert!(rate_limit_reset_at("resets in 2 hours 30 minutes").is_some());
+    fn a_reset_is_as_far_off_as_the_wait_the_provider_wrote() {
+        const MINUTE: i64 = 60_000;
+        const HOUR: i64 = 60 * MINUTE;
+        for (text, wait) in [
+            ("resets in 2 hours 30 minutes", 2 * HOUR + 30 * MINUTE),
+            ("Resets in 2h and 5m.", 2 * HOUR + 5 * MINUTE),
+            (
+                "Resets in 167h52m54s.)",
+                167 * HOUR + 52 * MINUTE + 54 * 1_000,
+            ),
+            ("resets in 1.5h", 90 * MINUTE),
+            ("Resets in 2h. Request ID: req_1234deadbeef", 2 * HOUR),
+        ] {
+            let now = oga_routing::now_ms();
+            let reset = rate_limit_reset_at(text).expect(text);
+            let reset = oga_routing::parse_rfc3339_ms(&reset).expect("a time");
+            assert!((wait..wait + MINUTE).contains(&(reset - now)), "{text}");
+        }
     }
 
     #[test]
