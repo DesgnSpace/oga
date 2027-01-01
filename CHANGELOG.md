@@ -13,7 +13,7 @@
 - If a worker asks 2 things in a row, an instruction in your first answer now always reaches it.
 - Oga now refuses a file area outside the task's folder, such as `/opt/packages/**`, and says why. Before, it accepted the area and the worker still had to ask.
 - When you send an instruction while a worker is finishing, its finished report now stays in the result instead of being replaced by its next message.
-- When a worker asks to read something, reply "allow." and say what else it may read, such as "allow. You may read the docs folder". It goes ahead and gets your words too. For a step that could change something, only a plain "allow" lets it through. Anything more refuses the step, and the worker gets your words.
+- When a worker asks to read something, reply "allow." and then "You may" with what else it may read, such as "allow. You may read the docs folder". It goes ahead and gets your words too. For a step that could change something, only a plain "allow" lets it through. Anything more refuses the step, and the worker gets your words.
 - A worker that runs into its usage limit now waits for the reset at once instead of trying again first.
 - A task that moved to another account or session now adds up its full cost. Totals from before this update stay as they were.
 - Workers printing part of a file with `sed -n` inside the approved area no longer stop to ask you.
