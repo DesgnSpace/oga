@@ -281,6 +281,37 @@ async fn several_equally_large_texts_are_all_trimmed_to_fit() {
 }
 
 #[tokio::test]
+async fn a_row_of_many_small_texts_fits_and_still_says_how_it_ended() {
+    let changes: Vec<Value> = (0..20_000).map(changed_file).collect();
+    let completed = json!({
+        "type": "item.completed",
+        "item": {
+            "changes": changes,
+            "exit_code": 3,
+            "id": "item-9",
+            "status": "failed",
+            "type": "file_change",
+        },
+    });
+
+    let (_, live) = replay_codex(&[completed]).await;
+
+    assert!(live[0].to_string().len() <= EVENT_LIMIT);
+    assert_eq!(live[0]["type"], "item.completed");
+    let item = &live[0]["item"];
+    assert_eq!(item["id"], "item-9");
+    assert_eq!(item["status"], "failed");
+    assert_eq!(item["exit_code"], 3);
+    let kept = item["changes"].as_array().expect("the first changes");
+    assert!(kept.len() > 500, "{}", kept.len());
+    assert_eq!(kept[0], changed_file(0));
+}
+
+fn changed_file(file: usize) -> Value {
+    json!({"path": format!("src/part-{file}.rs"), "kind": "update"})
+}
+
+#[tokio::test]
 async fn a_line_past_the_read_limit_is_still_dropped_and_counted() {
     let (result, live) = replay_codex(&[
         codex_command(&"x".repeat(4 * 1024 * 1024)),
