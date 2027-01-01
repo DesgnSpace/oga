@@ -40,7 +40,7 @@ use crate::{
     lifecycle::{self, ActiveRuns, RunOptions},
     prompt::{self, WorkerPromptInput},
     reconcile,
-    reply::{self, ReplyRequest},
+    reply::{self, Replied, ReplyRequest},
     resume::{self, ResumeRequest},
     schedule::{StartAt, parse_start_at},
     steer::{self, SteerOutcome, SteerRequest},
@@ -340,7 +340,7 @@ impl Dispatcher {
         );
     }
 
-    pub async fn reply(&self, request: ReplyRequest) -> Result<Task, ContinuationError> {
+    pub async fn reply(&self, request: ReplyRequest) -> Result<Replied, ContinuationError> {
         reply::reply(self, request).await
     }
 

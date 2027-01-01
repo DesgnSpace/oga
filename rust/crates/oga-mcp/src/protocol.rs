@@ -715,7 +715,7 @@ fn shared_tools() -> Vec<Value> {
             "answer".into(),
             described(
                 json!({ "type": "string", "minLength": 1 }),
-                "The answer to the task's question.",
+                "The answer to the task's question. A step it asks to take goes ahead only for \"allow\" on its own; anything more refuses the step and reaches the worker as an instruction.",
             ),
         ),
         ("scope".into(), scope_schema(SCOPE_REPLACE_DESCRIPTION)),

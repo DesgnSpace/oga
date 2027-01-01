@@ -18,7 +18,7 @@ pub use diff::{TaskDiff, TaskDiffBasis, TaskDiffFile, TaskDiffFileStatus};
 pub use event::{
     EventKind, EventLevel, EventPhase, EventPointer, EventSource, PERMISSION_REPLY_HINT,
     PresentationType, SubagentEnd, SubagentLink, SubagentRole, TaskEvent, TaskEventPresentation,
-    TaskEventView, TaskTurn, TaskTurnStatus, WaitedTaskEvent,
+    TaskEventView, TaskTurn, TaskTurnStatus, WaitedTaskEvent, omitted_field,
 };
 pub use health::{HealthReport, MCP_CONTRACT_VERSION, Staleness, VERSION};
 pub use profile::{

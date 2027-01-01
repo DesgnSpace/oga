@@ -438,11 +438,12 @@ pub async fn reply(
     if let Some(scope) = body.scope {
         request = request.scope(scope);
     }
-    let task = state.dispatcher.reply(request).await?;
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(started_task(&state, &task, false)?),
-    ))
+    let replied = state.dispatcher.reply(request).await?;
+    let mut view = started_task(&state, &replied.task, false)?;
+    if let Some(note) = replied.note {
+        view["note"] = json!(note);
+    }
+    Ok((StatusCode::ACCEPTED, Json(view)))
 }
 
 pub async fn remove_follow_up(

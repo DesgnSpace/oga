@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::{
     ContinuationError, SteerRequest,
-    acp_question::{Answer, Waiting},
+    acp_question::{Answer, Verdict, Waiting},
     close_attempt, continuation_prompt,
     dispatch::Dispatcher,
     encode_store,
@@ -36,10 +36,20 @@ impl ReplyRequest {
     }
 }
 
+/// Tells a person whose reply held more than a yes that the step did not run.
+const STEP_REFUSED: &str = "This step was refused, because only \"allow\" on its own lets a step through. The worker gets your words as an instruction. If it asks again, reply with just \"allow\".";
+
+#[derive(Debug, Clone)]
+pub struct Replied {
+    pub task: Task,
+    /// What the person should know about how the reply was taken.
+    pub note: Option<&'static str>,
+}
+
 pub async fn reply(
     dispatcher: &Dispatcher,
     request: ReplyRequest,
-) -> Result<Task, ContinuationError> {
+) -> Result<Replied, ContinuationError> {
     let old = require_task(dispatcher.store(), &request.task_id)?;
     if old.state != TaskState::NeedsInput {
         let message = if old.state == TaskState::Blocked {
@@ -70,7 +80,7 @@ pub async fn reply(
         .and_then(|run| run.take_question().map(|waiting| (run, waiting)))
     {
         let reply = LiveReply {
-            answer: Answer::read(answer, waiting.step),
+            answer: Answer::read(answer),
             scope: request.scope,
         };
         return answer_live_question(dispatcher, &old, &run, waiting, reply).await;
@@ -137,7 +147,7 @@ pub async fn reply(
         },
         Some(session_id),
     );
-    Ok(task)
+    Ok(Replied { task, note: None })
 }
 
 /// What a person said to a question the worker is parked on.
@@ -154,10 +164,11 @@ async fn answer_live_question(
     run: &ActiveRun,
     waiting: Waiting,
     LiveReply { mut answer, scope }: LiveReply,
-) -> Result<Task, ContinuationError> {
+) -> Result<Replied, ContinuationError> {
     let now = now_iso();
     let scope_json = scope.as_ref().map(encode_store).transpose()?;
     let instruction = answer.instruction.clone();
+    let verdict = answer.verdict;
     let mut payload = json!({"answer": answer.verdict.name(), "scopeUpdated": scope.is_some()});
     if let Some(instruction) = &instruction {
         payload["instruction"] = json!(instruction);
@@ -192,7 +203,6 @@ async fn answer_live_question(
     let Waiting {
         answer: waiting,
         next: _next,
-        ..
     } = waiting;
     let (decided, step_decided) = tokio::sync::oneshot::channel();
     answer.decided = Some(decided);
@@ -202,15 +212,20 @@ async fn answer_live_question(
             old.id
         )));
     }
+    let mut note = None;
     if let Some(instruction) = instruction {
         // The worker hears the decision first: some agents drop a request that
         // is still open when an instruction arrives.
-        let _ = step_decided.await;
+        let went_ahead = step_decided.await.unwrap_or(false);
+        note = (verdict == Verdict::Instead && !went_ahead).then_some(STEP_REFUSED);
         crate::steer::steer(
             dispatcher,
             SteerRequest::new(&old.id).instruction(instruction),
         )
         .await?;
     }
-    require_task(dispatcher.store(), &old.id)
+    Ok(Replied {
+        task: require_task(dispatcher.store(), &old.id)?,
+        note,
+    })
 }

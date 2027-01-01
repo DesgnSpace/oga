@@ -2023,7 +2023,11 @@ async fn a_reply_that_widens_the_scope_lets_the_worker_through_without_asking_ag
     .expect("replied");
     let task = harness.settle(&asked.id).await;
 
-    assert_eq!(replied.scope, widened, "the answer returns the new scope");
+    assert_eq!(
+        replied.task.scope, widened,
+        "the answer returns the new scope"
+    );
+    assert_eq!(replied.note, None, "the wider scope let the step through");
     assert_eq!(task.state, TaskState::Completed, "{task:?}");
     assert_eq!(task.scope, widened, "the record keeps the new scope");
     assert!(
@@ -2119,18 +2123,18 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
         (
             "outside-read-steer",
             "allow. You may read any package under crates",
-            "allow",
-            "allow",
-            "You gave permission",
-            "You may read any package under crates",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "allow. You may read any package under crates",
         ),
         (
             "outside-read-steer",
-            "Allow it!\nYou can open the read-only copy.",
-            "allow",
-            "allow",
-            "You gave permission",
-            "You can open the read-only copy.",
+            "Allow. You may read at most 10 lines.",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "Allow. You may read at most 10 lines.",
         ),
         (
             "outside-steer",
@@ -2147,38 +2151,6 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
             "instead",
             "You refused permission and said what to do instead",
             "allow. You may read the docs folder",
-        ),
-        (
-            "outside-read-steer",
-            "allow. You may read the README, nothing else.",
-            "reject",
-            "instead",
-            "You refused permission and said what to do instead",
-            "allow. You may read the README, nothing else.",
-        ),
-        (
-            "outside-read-steer",
-            "allow. You may read docs—not .env",
-            "reject",
-            "instead",
-            "You refused permission and said what to do instead",
-            "allow. You may read docs—not .env",
-        ),
-        (
-            "outside-read-steer",
-            "allow. You can skip this step.",
-            "reject",
-            "instead",
-            "You refused permission and said what to do instead",
-            "allow. You can skip this step.",
-        ),
-        (
-            "outside-read-steer",
-            "Allow. Read-only access, src excluded.",
-            "reject",
-            "instead",
-            "You refused permission and said what to do instead",
-            "Allow. Read-only access, src excluded.",
         ),
         (
             "outside-steer",
@@ -2224,9 +2196,13 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
         let harness = harness(mode);
         let asked = harness.asked(None).await;
 
-        reply(&harness.dispatcher, ReplyRequest::new(&asked.id, said))
+        let replied = reply(&harness.dispatcher, ReplyRequest::new(&asked.id, said))
             .await
             .expect("replied");
+        let told_it_was_refused = replied
+            .note
+            .is_some_and(|note| note.contains("step was refused"));
+        assert_eq!(told_it_was_refused, answer == "instead", "{said}");
         let task = harness.settle(&asked.id).await;
 
         assert_eq!(task.state, TaskState::Completed, "{said}: {task:?}");

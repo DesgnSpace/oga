@@ -341,7 +341,12 @@ pub struct EventPointer {
 
 /// Closes a permission question with the replies it takes, for a reader who can
 /// type one.
-pub const PERMISSION_REPLY_HINT: &str = "Reply allow or refuse, or say what it should do instead.";
+pub const PERMISSION_REPLY_HINT: &str = "Reply with just \"allow\" or \"refuse\". Anything else refuses this step and goes to the worker as an instruction.";
+
+/// Where a shortened event says how many items its list `name` lost.
+pub fn omitted_field(name: &str) -> String {
+    format!("{name}_omitted")
+}
 
 /// The longest reason a pointer carries.
 const MAX_REASON_CHARS: usize = 500;

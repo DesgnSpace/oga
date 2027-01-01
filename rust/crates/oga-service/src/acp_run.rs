@@ -41,7 +41,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::{
-    acp_question::{Answer, Questions, Step, TurnClock, Verdict, Waiting, permission_question},
+    acp_question::{Answer, Questions, TurnClock, Verdict, Waiting, permission_question},
     lifecycle::{
         ActiveRun, ActiveRuns, LifecycleError, MAX_ABORT_RETRIES, RunOutcome, Settlement,
         broker_base_url, completion, encode, iso_from_unix_millis, load_task, now_iso,
@@ -1616,7 +1616,23 @@ impl TaskPolicy {
             .flatten()
             .map(|location| location.path.clone())
             .collect();
-        let paths = self.shell_locations(fields, &reported).unwrap_or(reported);
+        let paths = fields
+            .raw_input
+            .as_ref()
+            .and_then(Value::as_object)
+            .filter(|input| {
+                input.keys().all(|field| {
+                    matches!(
+                        field.as_str(),
+                        "command" | "description" | "timeout" | "run_in_background"
+                    )
+                })
+            })
+            .and_then(|input| input.get("command"))
+            .and_then(Value::as_str)
+            .filter(|_| fields.kind == Some(ToolKind::Execute))
+            .and_then(|command| crate::shell_scope::locations(&self.cwd, command, &reported))
+            .unwrap_or(reported);
         paths
             .iter()
             .map(PathBuf::as_path)
@@ -1632,46 +1648,10 @@ impl TaskPolicy {
             .collect()
     }
 
-    /// The paths of a shell command that only reads. `None` for any other step,
-    /// and for a command Oga cannot follow.
-    fn shell_locations(
-        &self,
-        fields: &oga_acp::schema::ToolCallUpdateFields,
-        reported: &[PathBuf],
-    ) -> Option<Vec<PathBuf>> {
-        fields
-            .raw_input
-            .as_ref()
-            .and_then(Value::as_object)
-            .filter(|input| {
-                input.keys().all(|field| {
-                    matches!(
-                        field.as_str(),
-                        "command" | "description" | "timeout" | "run_in_background"
-                    )
-                })
-            })
-            .and_then(|input| input.get("command"))
-            .and_then(Value::as_str)
-            .filter(|_| fields.kind == Some(ToolKind::Execute))
-            .and_then(|command| crate::shell_scope::locations(&self.cwd, command, reported))
-    }
-
-    fn step(&self, fields: &oga_acp::schema::ToolCallUpdateFields) -> Step {
-        let reads = matches!(fields.kind, Some(ToolKind::Read | ToolKind::Search))
-            || self.shell_locations(fields, &[]).is_some();
-        if reads {
-            Step::OnlyReads
-        } else {
-            Step::MayChange
-        }
-    }
-
     /// Parks the task on a question for a person and waits for the answer.
     async fn ask(
         &self,
         next: tokio::sync::OwnedMutexGuard<()>,
-        step: Step,
         mut payload: Value,
         question: String,
     ) -> Option<Answer> {
@@ -1705,7 +1685,7 @@ impl TaskPolicy {
                 false
             })
         };
-        self.questions.ask(next, step, open).await
+        self.questions.ask(next, open).await
     }
 
     /// Saves the scope with the task, so the paths a person let through stay
@@ -1765,8 +1745,7 @@ impl AcpPolicy for TaskPolicy {
                     .filter(|_| fields.kind == Some(ToolKind::Execute));
                 let question = permission_question(command, writes, &outside);
                 let next = turn.next.take().expect("a turn asks once");
-                let step = self.step(fields);
-                match self.ask(next, step, payload.clone(), question).await {
+                match self.ask(next, payload.clone(), question).await {
                     Some(answer) => Some(answer),
                     None => return Decision::Cancel,
                 }
@@ -1818,6 +1797,9 @@ impl AcpPolicy for TaskPolicy {
                     "recording a permission answer for {} failed: {error}",
                     self.task_id
                 );
+            }
+            if let Some(decided) = answer.and_then(|answer| answer.decided) {
+                let _ = decided.send(allowed);
             }
             decision
         })

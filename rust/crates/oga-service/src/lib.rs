@@ -227,7 +227,7 @@ pub use prompt::{
     WorkerOutcome, WorkerPromptInput, assemble_worker_message, classify_failure,
     interpret_worker_outcome, render_template,
 };
-pub use reply::{ReplyRequest, reply};
+pub use reply::{Replied, ReplyRequest, reply};
 pub use resume::{ResumeRequest, resume};
 pub use schedule::{StartAt, parse_start_at};
 pub use steer::{SteerOutcome, SteerRequest, steer};
