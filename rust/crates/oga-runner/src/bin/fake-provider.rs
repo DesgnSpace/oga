@@ -84,6 +84,13 @@ fn codex_stream() {
     }));
 }
 
+/// Prints the file named by `FAKE_PROVIDER_REPLAY` as the provider's stdout.
+fn replay() -> io::Result<()> {
+    let path = env::var_os("FAKE_PROVIDER_REPLAY").expect("a file to replay");
+    io::copy(&mut fs::File::open(path)?, &mut io::stdout())?;
+    io::stdout().flush()
+}
+
 fn child() -> io::Result<()> {
     let mut child = Command::new("sh")
         .args(["-c", "trap '' INT TERM; while true; do sleep 1; done"])
@@ -109,6 +116,7 @@ fn main() -> io::Result<()> {
         "pi" => pi(),
         "burst" => burst(),
         "codex-stream" => codex_stream(),
+        "replay" => replay()?,
         "malformed" => {
             println!("not-json");
             io::stdout().flush()?;

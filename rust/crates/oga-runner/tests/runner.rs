@@ -2,8 +2,10 @@ use std::{collections::BTreeMap, fs, path::Path, time::Duration};
 
 use oga_domain::Provider;
 use oga_runner::{
-    Liveness, OutputStream, ProviderRunner, RunRequest, RunnerConfig, RunnerEvent, Termination,
+    Liveness, OutputStream, ProviderRunner, RunRequest, RunResult, RunnerConfig, RunnerEvent,
+    Termination,
 };
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::time::sleep;
 
@@ -169,6 +171,125 @@ async fn streams_stderr_and_bounds_malformed_and_oversized_output() {
         .expect("stderr provider result");
     assert!(stderr.stderr.contains("fake provider warning"));
     assert!(stderr.stdout.contains("fake provider completed"));
+}
+
+fn codex_command(text: &str) -> Value {
+    json!({
+        "type": "item.completed",
+        "item": {
+            "id": "item-7",
+            "type": "command_execution",
+            "command": "make report",
+            "aggregated_output": text,
+            "exit_code": 3,
+            "status": "failed",
+        },
+    })
+}
+
+/// What a default runner makes of a Codex process that prints `lines`: the
+/// settled result, and the payloads handed over live.
+async fn replay_codex(lines: &[Value]) -> (RunResult, Vec<Value>) {
+    let temp = TempDir::new().expect("temporary directory");
+    let file = temp.path().join("stdout.jsonl");
+    let printed: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    fs::write(&file, printed).expect("provider output");
+    let replayed = file.to_str().expect("utf-8 path");
+    let process = ProviderRunner::default()
+        .spawn(
+            fake_for(Provider::Codex, "replay", temp.path())
+                .with_env(env(&[("FAKE_PROVIDER_REPLAY", replayed)]))
+                .with_live_events(),
+        )
+        .await
+        .expect("provider spawned");
+    let mut events = process
+        .take_provider_events()
+        .expect("provider event stream");
+    let mut live = Vec::new();
+    while let Some(event) = events.recv().await {
+        live.push(event.payload);
+    }
+    (process.wait().await.expect("provider result"), live)
+}
+
+const EVENT_LIMIT: usize = 64 * 1024;
+const MARKER: &str = "…[truncated: kept ";
+
+#[tokio::test]
+async fn a_command_with_a_huge_output_still_completes_with_its_ends_kept() {
+    // Every byte of color codes takes 6 in JSON, so 64 KiB of output is a line of about 390 KiB.
+    let middle = "\u{1b}".repeat(EVENT_LIMIT);
+    let small = codex_command(&"é".repeat(EVENT_LIMIT / 2 - 200));
+    let completed = codex_command(&format!("first line\n{middle}\nerror: 2 failed"));
+    assert!(small.to_string().len() < EVENT_LIMIT);
+    assert!(completed.to_string().len() > 390_000);
+
+    let (result, live) = replay_codex(&[
+        small.clone(),
+        completed.clone(),
+        json!({"type": "turn.completed", "usage": {"input_tokens": 2, "output_tokens": 3}}),
+    ])
+    .await;
+
+    assert_eq!(result.oversized_lines, 0);
+    assert_eq!(live.len(), 3, "the completed command is not lost");
+    assert_eq!(live[0], small, "a row under the limit is left alone");
+    let item = &live[1]["item"];
+    assert!(live[1].to_string().len() <= EVENT_LIMIT);
+    assert_eq!(item["id"], "item-7");
+    assert_eq!(item["status"], "failed");
+    assert_eq!(item["exit_code"], 3);
+    let output = item["aggregated_output"].as_str().expect("output");
+    assert!(output.starts_with("first line\n"));
+    assert!(output.ends_with("\nerror: 2 failed"));
+    assert_eq!(output.matches(MARKER).count(), 1);
+    assert_eq!(result.usage.tokens_out, Some(3.0));
+    assert_eq!(
+        result.events[1].payload, live[1],
+        "stored as it was sent live"
+    );
+}
+
+#[tokio::test]
+async fn several_equally_large_texts_are_all_trimmed_to_fit() {
+    let text = format!("start {} end", "日本\n".repeat(20_000));
+    let completed = json!({
+        "type": "item.completed",
+        "item": {
+            "id": "item-8",
+            "type": "mcp_tool_call",
+            "status": "completed",
+            "result": {"content": [{"text": text}, {"text": text}, {"text": text}]},
+        },
+    });
+
+    let (_, live) = replay_codex(&[completed]).await;
+
+    let size = live[0].to_string().len();
+    assert!(
+        (EVENT_LIMIT * 9 / 10..=EVENT_LIMIT).contains(&size),
+        "{size}"
+    );
+    assert_eq!(live[0]["item"]["status"], "completed");
+    let content = live[0]["item"]["result"]["content"].as_array();
+    for part in content.expect("content") {
+        let kept = part["text"].as_str().expect("text");
+        assert!(kept.starts_with("start ") && kept.ends_with(" end"));
+        assert!(kept.contains(MARKER));
+    }
+}
+
+#[tokio::test]
+async fn a_line_past_the_read_limit_is_still_dropped_and_counted() {
+    let (result, live) = replay_codex(&[
+        codex_command(&"x".repeat(4 * 1024 * 1024)),
+        json!({"type": "turn.completed"}),
+    ])
+    .await;
+
+    assert_eq!(result.oversized_lines, 1);
+    assert_eq!(live, [json!({"type": "turn.completed"})]);
 }
 
 /// Some providers read meaning from whether a variable exists at all, so a

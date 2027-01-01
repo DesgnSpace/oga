@@ -1,6 +1,7 @@
 //! Provider process lifecycle: detached groups, bounded pipes, and cancellation.
 
 pub mod confinement;
+mod shorten;
 pub use confinement::{
     Capability, ConfinementBackend, ConfinementError, ConfinementMode, ConfinementRequest,
     LinuxBubblewrap, MacSeatbelt, NoConfinement, PreparedCommand,
@@ -31,7 +32,10 @@ use tokio::{
 };
 
 pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 10 * 1024 * 1024;
-pub const DEFAULT_MAX_LINE_BYTES: usize = 64 * 1024;
+/// The longest line read from a provider's stdout, the same bound ACP puts on
+/// one message.
+pub const DEFAULT_MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_STDERR_LINE_BYTES: usize = 64 * 1024;
 pub const DEFAULT_MAX_EVENTS: usize = 5_000;
 pub const DEFAULT_EVENT_BUFFER: usize = 256;
 pub const DEFAULT_INTERRUPT_GRACE: Duration = Duration::from_millis(1_500);
@@ -939,7 +943,7 @@ impl CaptureState {
             stdout: BoundedOutput::new(config.max_output_bytes),
             stderr: BoundedOutput::new(config.max_output_bytes),
             stdout_lines: LineFramer::new(config.max_line_bytes),
-            stderr_lines: LineFramer::new(config.max_line_bytes),
+            stderr_lines: LineFramer::new(config.max_line_bytes.min(MAX_STDERR_LINE_BYTES)),
             provider_events: Vec::with_capacity(config.max_events.min(128)),
             events_dropped: 0,
             delivery_dropped: 0,
@@ -1048,7 +1052,10 @@ impl CaptureState {
                 return;
             }
         };
-        for event in parsed {
+        for mut event in parsed {
+            if line.len() > shorten::MAX_EVENT_BYTES {
+                shorten::shorten(&mut event.payload);
+            }
             if self.provider_events.len() >= config.max_events {
                 self.events_dropped = self.events_dropped.saturating_add(1);
                 continue;
