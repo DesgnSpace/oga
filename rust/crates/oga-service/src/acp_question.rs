@@ -87,31 +87,37 @@ impl Answer {
     }
 }
 
-/// Whether a yes goes on to permit something else, and only that. "OK" and
-/// "yes" also open sentences that refuse, so only "allow" counts here.
+/// Whether a yes goes on to let the worker read something else, and only that.
+/// "OK" and "yes" also open sentences that refuse, so only "allow" counts here.
 fn allows_more(first: &str, rest: &str) -> bool {
     let says_allow = matches!(
         first.trim().to_ascii_lowercase().as_str(),
         "allow" | "allow it"
     );
-    let permits = rest
-        .to_ascii_lowercase()
-        .split_once(char::is_whitespace)
-        .is_some_and(|(you, more)| {
-            you == "you" && ["may ", "can "].iter().any(|word| more.starts_with(word))
-        });
-    says_allow && permits && !rest.split_whitespace().any(limits)
+    let rest = rest
+        .to_lowercase()
+        .replace('\u{2019}', "'")
+        .replace("read-only", "");
+    let mut words = rest
+        .split(|mark: char| !mark.is_alphanumeric() && mark != '\'')
+        .filter(|word| !word.is_empty());
+    let permits = words.next() == Some("you")
+        && matches!(words.next(), Some("may" | "can"))
+        && words
+            .find(|word| *word != "also")
+            .is_some_and(|word| matches!(word, "read" | "open" | "look" | "view" | "search"));
+    says_allow && permits && !words.any(limits)
 }
 
 fn limits(word: &str) -> bool {
-    let word = word
-        .trim_matches(|mark: char| !mark.is_alphanumeric())
-        .to_lowercase()
-        .replace('\u{2019}', "'");
     word.ends_with("n't")
         || matches!(
-            word.as_str(),
+            word,
             "no" | "not"
+                | "none"
+                | "nothing"
+                | "nor"
+                | "neither"
                 | "never"
                 | "cannot"
                 | "dont"
@@ -119,6 +125,16 @@ fn limits(word: &str) -> bool {
                 | "only"
                 | "just"
                 | "except"
+                | "excluding"
+                | "excluded"
+                | "besides"
+                | "apart"
+                | "other"
+                | "else"
+                | "rather"
+                | "skip"
+                | "avoid"
+                | "leave"
                 | "unless"
                 | "if"
                 | "until"

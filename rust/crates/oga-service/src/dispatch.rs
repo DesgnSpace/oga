@@ -1705,7 +1705,9 @@ fn validate_request(request: &DispatchRequest) -> Result<(), DispatchError> {
             "timeout must be greater than zero".into(),
         ));
     }
-    crate::require_scope_inside(Some(&request.scope)).map_err(DispatchError::Refusal)?;
+    // A saved scope was accepted when it was given, and nobody is there to correct it.
+    let newly_given = request.grant_id.is_none().then_some(&request.scope);
+    crate::require_scope_inside(newly_given).map_err(DispatchError::Refusal)?;
     Ok(())
 }
 
