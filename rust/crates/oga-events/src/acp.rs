@@ -12,8 +12,9 @@ use crate::{
     ProviderViewOptions, cap, compact_change, compact_output, exit_code, exit_summary,
     failed_summary, file_presentation, format_cost, format_search_outcome, humanize,
     mcp_result_text, message_presentation, number_f64, number_u64, oga_operation, patch_summary,
-    presentation_detail, presentation_kind, presentation_target, provider_view, reasoning_view,
-    string_value, strip_terminal_codes, subagents::launches_opencode2_subagent, text_value,
+    patches::PatchedFiles, presentation_detail, presentation_kind, presentation_target,
+    provider_view, reasoning_view, string_value, strip_terminal_codes,
+    subagents::launches_opencode2_subagent, text_value,
     tool_presentation as tool_input_presentation, tool_title_with_input, tool_verb_with_input,
     usage_presentation,
 };
@@ -1008,6 +1009,14 @@ fn tool_presentation(
     }
 
     if category.subject == Subject::File {
+        let patched = PatchedFiles::of(payload);
+        if let Some(files) = patched.as_ref().filter(|files| files.paths.len() > 1) {
+            presentation.kind = PresentationType::File;
+            presentation.text = Some(cap(&files_summary(&files.paths), SUBJECT_LIMIT).0);
+            presentation.change = files.size();
+            presentation.outcome = None;
+            return presentation;
+        }
         let path = diff
             .and_then(|diff| text_value(diff.get("path")))
             .map(str::to_owned)
@@ -1016,7 +1025,9 @@ fn tool_presentation(
                 raw_input.and_then(|input| string_value(input, &["filePath", "file_path", "path"]))
             });
         let patch = raw_input.and_then(patch_summary);
-        let path = path.or_else(|| patch.as_ref().map(|patch| patch.paths[0].clone()));
+        let path = path
+            .or_else(|| patch.as_ref().map(|patch| patch.paths[0].clone()))
+            .or_else(|| patched.as_ref().map(|files| files.paths[0].clone()));
         if path.is_none()
             && let Some(files) = raw_input.and_then(|input| path_list(input, "paths"))
         {
@@ -1032,8 +1043,11 @@ fn tool_presentation(
             if cursor && file.outcome.is_none() {
                 file.outcome = subject.as_deref().and_then(read_range);
             }
-            file.change = diff
-                .and_then(|diff| {
+            file.change = patched
+                .as_ref()
+                .and_then(PatchedFiles::size)
+                .or_else(|| {
+                    let diff = diff?;
                     if cursor {
                         cursor_change_summary(diff)
                     } else {
