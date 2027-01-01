@@ -513,12 +513,19 @@ fn charged_for_session(turn: &AcpTurn<'_>) -> Result<f64, LifecycleError> {
     let AcpStart::Restore { session_id, .. } = &turn.start else {
         return Ok(0.0);
     };
-    let charged = last_charged_total(turn.store, &turn.task.id, session_id, turn.turn_id)?;
-    Ok(charged.or(turn.task.cost_usd).unwrap_or_default())
+    let task_id = &turn.task.id;
+    if let Some(charged) = last_charged_total(turn.store, task_id, session_id, turn.turn_id)? {
+        return Ok(charged);
+    }
+    if opened_session(turn.store, task_id, session_id)? {
+        return Ok(0.0);
+    }
+    Ok(turn.task.cost_usd.unwrap_or_default())
 }
 
-/// The session's total when an earlier turn last charged it. A turn that was
-/// interrupted reported a total but never charged it.
+/// The session's total when an earlier turn last charged it. A turn that Oga
+/// lost, by restarting or sleeping, reported a total but never charged it; its
+/// `run_interrupted` event carries the time the turn ended.
 fn last_charged_total(
     store: &Store,
     task_id: &str,
@@ -531,8 +538,12 @@ fn last_charged_total(
                 "SELECT json_extract(payload,'$.cost.amount') FROM task_events
                  WHERE task_id=?1 AND event_type='agent.usage_update' AND turn_id<>?3
                    AND json_extract(payload,'$.cost.amount') IS NOT NULL
-                   AND turn_id IN (
-                     SELECT id FROM task_turns WHERE task_id=?1 AND status<>'interrupted')
+                   AND turn_id NOT IN (
+                     SELECT task_turns.id FROM task_turns
+                     JOIN task_events lost ON lost.task_id=task_turns.task_id
+                       AND lost.event_type='run_interrupted'
+                       AND lost.created_at=task_turns.ended_at
+                     WHERE task_turns.task_id=?1)
                    AND turn_id IN (
                      SELECT turn_id FROM task_events
                      WHERE task_id=?1 AND event_type IN ('session_captured','session_reused')
@@ -542,6 +553,19 @@ fn last_charged_total(
                 |row| row.get(0),
             )
             .optional()?)
+    })
+}
+
+/// Whether this task started the session, so all of its cost is the task's own.
+fn opened_session(store: &Store, task_id: &str, session_id: &str) -> Result<bool, StoreError> {
+    store.with_connection(|connection| {
+        Ok(connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM task_events
+             WHERE task_id=?1 AND event_type='session_captured'
+               AND json_extract(payload,'$.acpSessionId')=?2)",
+            params![task_id, session_id],
+            |row| row.get(0),
+        )?)
     })
 }
 
@@ -1098,8 +1122,7 @@ async fn append_turn_event(
 
 const ANSWER_BREAK: &str = "\n\n---\n\n";
 
-/// The subagent an update comes from, by the key the agent gives it, with the
-/// part of the update's metadata that says so.
+/// The subagent an update comes from, with the metadata that says so.
 struct Owner {
     key: String,
     meta: Value,
@@ -1124,7 +1147,6 @@ impl Owner {
     }
 }
 
-/// Streamed text that is still being written.
 struct Pending {
     owner: Option<Owner>,
     kind: &'static str,

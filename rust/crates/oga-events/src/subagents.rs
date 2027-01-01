@@ -110,7 +110,6 @@ pub(crate) fn annotate_command_code(
                 return;
             };
             show_launch(view, &link);
-            // Progress repeats what the subagent has printed so far.
             if text_value(payload.get("status")) == Some("in_progress") {
                 view.minor = Some(true);
             }

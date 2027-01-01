@@ -434,6 +434,10 @@ pub struct Prerequisite {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub state: TaskState,
+    /// Whether it still has to end. A task set to run again needs a new end,
+    /// so one that finished before then is awaited too.
+    #[serde(default)]
+    pub awaited: bool,
 }
 
 /// A task's own checkout of its repository, when it was delegated with one.
