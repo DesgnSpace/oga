@@ -240,7 +240,7 @@ describe("a task that was cancelled", () => {
 
   it("says so once and never that it failed, also after it goes on", () => {
     show(task({ state: "cancelled", error: reason }), cancelledRun);
-    expect(screen.getByText(`Task cancelled · ${reason}`)).toBeTruthy();
+    expect(screen.getByText(`Task cancelled · ${reason}`).closest("article")?.textContent).not.toContain("failed");
     expect(screen.getAllByText("The soup is on.")).toHaveLength(1);
     expect(pageText()).not.toContain("The task failed");
     cleanup();

@@ -53,7 +53,7 @@ describe("subagent fixtures", () => {
     for (const subagent of subagents) {
       expect(subagent.label).toBeDefined();
       expect(subagent.nodes.length).toBeGreaterThan(0);
-      expect([...memberIds(subagent)]).toEqual([subagent.id.slice("subagent:".length)]);
+      expect([...memberIds(subagent)]).toEqual([subagent.id.replace(/^subagent:|:\d+$/g, "")]);
       expect(subagent.status).toBe("done");
     }
     // None of their calls is left in the parent's timeline.

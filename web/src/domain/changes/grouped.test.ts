@@ -89,6 +89,16 @@ describe("collectRunChangesByTurn", () => {
     expect(grouped.turns.map((turn) => turn.label)).toEqual(["First run"]);
   });
 
+  it("drops a turn whose only edit fails after it was shown", () => {
+    const asked: TaskEventView = { ...edit(1, 1, "/repo/a.ts", "a", "b"), phase: "started", actionId: "a" };
+    const events = [asked];
+    const projection = new RunChangeByTurnProjection();
+    expect(projection.update(events, "/repo").turns).toHaveLength(1);
+
+    events.push({ ...asked, id: 2, phase: "failed", rawText: JSON.stringify({ error: "no match" }) });
+    expect(projection.update(events, "/repo").turns).toEqual([]);
+  });
+
   it("matches a full grouped rebuild after an append", () => {
     const events = [edit(1, 7, "/repo/first.ts", "a", "b")];
     const projection = new RunChangeByTurnProjection();

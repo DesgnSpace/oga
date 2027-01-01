@@ -14,16 +14,18 @@ pub(crate) struct PatchedFiles {
 }
 
 impl PatchedFiles {
-    /// The files `payload` reports a patch for, one entry per path. `None`
-    /// unless every one of them has its patch.
+    /// The files `payload` reports as changed, one entry per path. `None`
+    /// unless at least one of them has its patch.
     pub(crate) fn of(payload: &BTreeMap<String, Value>) -> Option<Self> {
-        let files = payload
-            .get("rawOutput")?
-            .pointer("/metadata/files")?
-            .as_array()?;
+        let files = reported_files(payload)?;
+        if !files.iter().any(has_patch) {
+            return None;
+        }
         let mut patched = Self::default();
         for file in files {
-            let (path, _) = patched_file(file)?;
+            let Some(path) = file["file"].as_str() else {
+                continue;
+            };
             if !patched.paths.iter().any(|known| known == path) {
                 patched.paths.push(path.to_owned());
             }
@@ -38,20 +40,36 @@ impl PatchedFiles {
     }
 }
 
-fn patched_file(file: &Value) -> Option<(&str, &str)> {
-    let path = file["file"].as_str()?;
-    let patch = file["patch"].as_str().filter(|patch| !patch.is_empty())?;
-    Some((path, patch))
+fn reported_files(payload: &BTreeMap<String, Value>) -> Option<&Vec<Value>> {
+    payload
+        .get("rawOutput")?
+        .pointer("/metadata/files")?
+        .as_array()
+}
+
+fn has_patch(file: &Value) -> bool {
+    file["patch"]
+        .as_str()
+        .is_some_and(|patch| !patch.is_empty())
 }
 
 /// Leaves each change in the payload once. An agent that reports patches also
 /// sends the same edits as whole files, which read as edits of their own.
 pub(crate) fn keep_only_patches(event: &mut TaskEvent) {
-    if PatchedFiles::of(&event.payload).is_none() {
+    let patched: Vec<String> = reported_files(&event.payload)
+        .into_iter()
+        .flatten()
+        .filter(|file| has_patch(file))
+        .filter_map(|file| file["file"].as_str().map(str::to_owned))
+        .collect();
+    if patched.is_empty() {
         return;
     }
     if let Some(Value::Array(blocks)) = event.payload.get_mut("content") {
-        blocks.retain(|block| block["type"] != "diff");
+        blocks.retain(|block| {
+            let path = block["path"].as_str().unwrap_or_default();
+            block["type"] != "diff" || !patched.iter().any(|file| is_same_file(path, file))
+        });
     }
     if let Some(Value::Array(files)) = event
         .payload
@@ -60,6 +78,12 @@ pub(crate) fn keep_only_patches(event: &mut TaskEvent) {
     {
         *files = one_per_path(std::mem::take(files));
     }
+}
+
+/// Whole files come with their full path, and patches from the project folder.
+fn is_same_file(full: &str, file: &str) -> bool {
+    full.strip_suffix(file)
+        .is_some_and(|folder| folder.is_empty() || folder.ends_with('/'))
 }
 
 fn one_per_path(files: Vec<Value>) -> Vec<Value> {

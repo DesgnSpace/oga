@@ -91,3 +91,24 @@ fn an_edit_of_several_files_names_them_and_keeps_one_change_for_each() {
         "{patch}"
     );
 }
+
+#[test]
+fn a_file_without_a_patch_keeps_its_change_beside_one_that_has_it() {
+    let row = edited(
+        json!([whole_file("/repo/src/a.rs"), whole_file("/repo/src/b.rs")]),
+        json!([
+            patched("src/a.rs", "2"),
+            {"file": "src/b.rs", "status": "modified"},
+            {"file": "src/empty.rs", "status": "deleted"},
+        ]),
+    );
+
+    assert_eq!(
+        row.target.as_deref(),
+        Some("3 files · a.rs, b.rs, empty.rs")
+    );
+    let raw: Value = serde_json::from_str(&row.raw_text.expect("the payload")).expect("JSON");
+    let whole = raw["content"].as_array().expect("whole files");
+    let whole: Vec<&Value> = whole.iter().map(|block| &block["path"]).collect();
+    assert_eq!(whole, ["/repo/src/b.rs"]);
+}

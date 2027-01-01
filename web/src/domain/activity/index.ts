@@ -100,7 +100,7 @@ export interface ActivityCall {
  * provider reports only the launch and the answer, not the work in between.
  */
 export interface ActivitySubagent {
-  /** `subagent:<subagent id>`, plus the launching row's id when an earlier launch used the same id. */
+  /** `subagent:<subagent id>:<launching row's id>`, since a provider can launch the same subagent again. */
   id: string;
   label?: string;
   /** The rows that launched it, then the rows that delivered its report. */
@@ -854,9 +854,6 @@ function nestSubagents(segments: ActivityNode[][], endOfOpen: EndOfOpen): Activi
   for (const node of segments.flat()) {
     const started = launchedBy(node);
     if (started.length === 0) continue;
-    for (const draft of started) {
-      if (drafts.some((earlier) => earlier.nodeId === draft.nodeId)) draft.nodeId += `:${draft.launchedAt}`;
-    }
     drafts.push(...started);
     launched.set(node, started);
   }
@@ -923,11 +920,12 @@ function launchedBy(node: ActivityNode): SubagentDraft[] {
   const rows = nodeRows(node).filter((row) => links(row, "launch").length > 0);
   const latest = rows.at(-1);
   if (latest === undefined) return [];
+  const launchedAt = rows[0].id;
   const earlier = rows.flatMap((row) => links(row, "launch"));
   const started = links(latest, "launch").map((link): SubagentDraft => ({
     id: link.id,
-    nodeId: `subagent:${link.id}`,
-    launchedAt: rows[0]?.id ?? latest.id,
+    nodeId: `subagent:${link.id}:${launchedAt}`,
+    launchedAt,
     ids: new Set([link.id]),
     launch: node,
     nodes: [],

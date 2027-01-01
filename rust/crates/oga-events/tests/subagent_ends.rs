@@ -299,3 +299,35 @@ fn claude_subagents_end_the_way_their_run_did() {
         assert_eq!(ended(kind, code), Some(SubagentEnd::Interrupted), "{kind}");
     }
 }
+
+#[test]
+fn a_failed_subagent_that_reported_still_failed() {
+    let claude = views(
+        Provider::Claude,
+        vec![(
+            "agent.system",
+            json!({
+                "type": "system", "subtype": "task_notification", "task_id": "sub-1",
+                "status": "failed", "result": "Counted half of the files.",
+            }),
+        )],
+    );
+    let claude = link(&claude[0], SubagentRole::Report);
+    assert_eq!(claude.end, Some(SubagentEnd::Failed));
+    assert_eq!(claude.report.as_deref(), Some("Counted half of the files."));
+
+    let codex = views(
+        Provider::Codex,
+        vec![(
+            "agent.item.completed",
+            json!({"type": "item.completed", "item": {
+                "id": "wait", "type": "collab_tool_call", "tool": "wait", "status": "completed",
+                "receiver_thread_ids": ["sub-2"],
+                "agents_states": {"sub-2": {"status": "errored", "message": "The model is busy"}},
+            }}),
+        )],
+    );
+    let codex = link(&codex[0], SubagentRole::Report);
+    assert_eq!(codex.end, Some(SubagentEnd::Failed));
+    assert_eq!(codex.reason.as_deref(), Some("The model is busy"));
+}

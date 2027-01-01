@@ -667,7 +667,7 @@ describe("a Claude run while it works", () => {
   });
 
   it("shows a background subagent as running, with its own calls under it", async () => {
-    const row = liveRows(await recorded()).find((candidate) => candidate.nodeId === `subagent:${launch}`);
+    const row = liveRows(await recorded()).find((candidate) => candidate.nodeId?.startsWith(`subagent:${launch}:`));
 
     expect(row).toMatchObject({ target: "Subagent · Review group A components", state: "running" });
     expect(row?.children.map((child) => child.verb)).toEqual(["Ran"]);
@@ -676,7 +676,7 @@ describe("a Claude run while it works", () => {
   it("does not call a background subagent interrupted when its work all ended", async () => {
     const composition = ActivityStory.composeWithState(await recorded(), true);
     const row = TraceVisibility.interleavedRows(composition, "/repo", false)
-      .find((candidate) => candidate.nodeId === `subagent:${launch}`);
+      .find((candidate) => candidate.nodeId?.startsWith(`subagent:${launch}:`));
 
     expect(row?.state).toBe("done");
   });

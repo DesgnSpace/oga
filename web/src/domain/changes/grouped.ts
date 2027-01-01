@@ -77,6 +77,7 @@ export class RunChangeByTurnProjection {
       const source = this.explicitTurns ? events : deriveTurnIds(events);
       for (const event of source) this.consume(event, cwd);
     }
+    this.publish(cwd);
     if (this.changed) this.result = { ...this.result, turns: [...this.result.turns] };
     this.changed = false;
 
@@ -106,6 +107,7 @@ export class RunChangeByTurnProjection {
 
   private consume(event: TaskEventView, cwd: string): void {
     if (event.turnId !== undefined && this.current?.bucket.turnId !== event.turnId) {
+      this.publish(cwd);
       this.ordinal += 1;
       this.current = this.newBucket(
         event,
@@ -118,28 +120,23 @@ export class RunChangeByTurnProjection {
     }
 
     this.current.bucket.events.push(event);
-    const changes = this.current.projection.update(this.current.bucket.events, cwd);
-    this.result.unmatched += changes.unmatched - this.current.unmatched;
-    this.current.unmatched = changes.unmatched;
-    if (changes.files.length > 0) {
-      if (this.current.turn === undefined) {
-        this.current.turn = {
-          turnId: this.current.bucket.turnId,
-          ordinal: this.current.bucket.ordinal,
-          label: this.current.bucket.label,
-          at: this.current.bucket.at,
-          files: changes.files,
-        };
-        this.result.turns = [this.current.turn, ...this.result.turns];
-        this.changed = true;
-      } else {
-        this.changed ||= this.current.turn.files !== changes.files;
-        this.current.turn.files = changes.files;
-      }
-    }
-
     const next = TURN_CAUSES.get(event.type);
     if (next !== undefined) this.cause = next;
+  }
+
+  /** Brings the open turn up to date with its events, all at once so a long turn is not redrawn for each. */
+  private publish(cwd: string): void {
+    const { current } = this;
+    if (current === undefined) return;
+    const { files, unmatched } = current.projection.update(current.bucket.events, cwd);
+    this.result.unmatched += unmatched - current.unmatched;
+    current.unmatched = unmatched;
+    if (current.turn?.files === files || (current.turn === undefined && files.length === 0)) return;
+    this.changed = true;
+    const others = this.result.turns.filter((turn) => turn !== current.turn);
+    const { turnId, ordinal, label, at } = current.bucket;
+    current.turn = files.length === 0 ? undefined : { turnId, ordinal, label, at, files };
+    this.result.turns = current.turn === undefined ? others : [current.turn, ...others];
   }
 
   private newBucket(event: TaskEventView, turnId: number | undefined, label: string): BucketState {

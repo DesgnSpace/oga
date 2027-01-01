@@ -145,6 +145,10 @@ fn another_agents_output_is_not_read_for_failure() {
 
 /// A finished shell call that returned `text`.
 fn finished_shell(text: &str) -> TaskEventView {
+    finished("make release", text)
+}
+
+fn finished(command: &str, text: &str) -> TaskEventView {
     let event = serde_json::from_value::<TaskEvent>(json!({
         "id": 1,
         "taskId": "task",
@@ -157,7 +161,7 @@ fn finished_shell(text: &str) -> TaskEventView {
             "kind": "execute",
             "status": "completed",
             "title": "shell_command",
-            "rawInput": {"command": "make release"},
+            "rawInput": {"command": command},
             "content": [{"type": "content", "content": {"type": "text", "text": text}}],
         },
     }))
@@ -189,14 +193,15 @@ fn a_command_that_exits_with_an_error_reads_as_failed() {
 }
 
 #[test]
-fn a_search_that_found_nothing_did_not_fail() {
+fn only_a_search_may_find_nothing_without_failing() {
     for text in [
         "Exit code: 1 (No matches found)",
         "Exit code: 1\nNo matches found",
     ] {
-        let search = finished_shell(text);
+        let search = finished("rg -n needle src", text);
         assert_eq!(search.phase, EventPhase::Completed, "{text}");
         assert_eq!(search.result.as_deref(), Some("No matches found"));
+        assert_eq!(finished_shell(text).phase, EventPhase::Failed, "{text}");
     }
 }
 
