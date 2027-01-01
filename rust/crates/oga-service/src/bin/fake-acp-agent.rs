@@ -69,6 +69,11 @@
 //! `next` is a release Oga was not verified against, `unmapped` an adapter that
 //! records no session file, and `ask` a turn that puts a question to a person.
 //!
+//! A mode starting `late-steer` takes an instruction mid-turn, finishes the
+//! answer it was writing, and only then acts on it. `late-steer-cut` is stopped
+//! mid-sentence by the instruction. `join-late` takes the instruction as a
+//! prompt of its own, and answers each prompt as its part ends.
+//!
 //! A mode whose turns are `outside` asks to run a command that reaches outside
 //! the task's folder, and finishes with the option it was given.
 //! `outside-steer` also waits for an instruction once it has its answer.
@@ -589,6 +594,54 @@ fn wait_for_steering(lines: &mut impl Iterator<Item = String>, log_path: &str) -
     None
 }
 
+const LATE_REPORT: &str = "Renamed the field in 4 files.\n\n- tests: 14 passed";
+
+/// `claude-agent-acp` reports the session's cost as each answer ends.
+fn answer_ends(session: &str) {
+    update(
+        session,
+        json!({
+            "sessionUpdate": "usage_update",
+            "used": 12_000,
+            "size": 200_000,
+            "cost": {"amount": 0.5, "currency": "USD"},
+        }),
+    );
+}
+
+fn push_the_change(session: &str) {
+    update(
+        session,
+        json!({"sessionUpdate": "tool_call", "toolCallId": "push-1", "title": "git push", "kind": "execute"}),
+    );
+}
+
+/// The answer an agent was writing when it was told something, then the one it
+/// gives once it has acted on it.
+fn late_answers(session: &str, mode: &str) {
+    let variant = mode.trim_start_matches("late-steer");
+    match variant {
+        "-cut" => {}
+        "-asked" => chunk(session, "OGA_NEEDS_INPUT: Should I push it?"),
+        "-waiting" => chunk(session, "Started the suite. Waiting for it to finish."),
+        _ => chunk(session, LATE_REPORT),
+    }
+    answer_ends(session);
+    if variant == "-only" {
+        return;
+    }
+    if variant != "-cut" {
+        push_the_change(session);
+    }
+    match variant {
+        "-silent" | "-limit" => {}
+        "-repeats" => chunk(session, LATE_REPORT),
+        "-asks" => chunk(session, "OGA_NEEDS_INPUT: Which remote?"),
+        _ => chunk(session, "Pushed.\nOGA_RESULT: completed"),
+    }
+    answer_ends(session);
+}
+
 fn prompt(
     mode: &str,
     id: &Value,
@@ -606,6 +659,23 @@ fn prompt(
                 }
             }
             return;
+        }
+        turns if turns.starts_with("late-steer") => {
+            if prompts_logged(log_path) > 1 {
+                emit(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+                return;
+            }
+            if turns.ends_with("cut") {
+                chunk(&session, "Now I will rename the");
+                let used = json!({"sessionUpdate": "usage_update", "used": 9_000, "size": 200_000});
+                update(&session, used);
+            }
+            wait_for_steering(lines, log_path);
+            late_answers(&session, turns);
+            if turns.ends_with("limit") {
+                emit(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "max_tokens"}}));
+                return;
+            }
         }
         turns if turns.starts_with("steer") => {
             let taken = turns == "steer";
@@ -635,6 +705,20 @@ fn prompt(
                 break;
             }
             chunk(&session, "OGA_RESULT: completed");
+        }
+        "join-late" => {
+            let second = lines.by_ref().find_map(|line| {
+                let message = serde_json::from_str::<Value>(&line).ok()?;
+                log(log_path, &json!({"received": message}));
+                (message["method"] == "session/prompt").then(|| message["id"].clone())
+            });
+            chunk(&session, LATE_REPORT);
+            emit(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            push_the_change(&session);
+            chunk(&session, "Pushed.");
+            emit(&json!({"jsonrpc": "2.0", "id": second, "result": {"stopReason": "end_turn"}}));
+            return;
         }
         "join" => {
             let mut joined = None;

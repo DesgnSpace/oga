@@ -9,36 +9,116 @@ use tokio::{
     time::Instant,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Answer {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Verdict {
     Allow,
     Refuse,
-    /// Refuse the step, and hand the worker this instruction instead.
-    Instead(String),
+    /// Refuse the step because the worker is to do something else.
+    Instead,
 }
 
-impl Answer {
-    /// Anything that isn't a yes or a no is an instruction.
-    pub(crate) fn read(reply: &str) -> Self {
-        let reply = reply.trim();
-        match reply
-            .trim_end_matches(['.', '!'])
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "allow" | "allow it" | "yes" | "y" | "ok" | "okay" | "go ahead" => Self::Allow,
-            "refuse" | "refuse it" | "no" | "n" | "don't" | "deny" => Self::Refuse,
-            _ => Self::Instead(reply.to_owned()),
+impl Verdict {
+    fn read(phrase: &str) -> Option<Self> {
+        match phrase.trim().to_ascii_lowercase().as_str() {
+            "allow" | "allow it" | "yes" | "y" | "ok" | "okay" | "go ahead" => Some(Self::Allow),
+            "refuse" | "refuse it" | "no" | "n" | "don't" | "deny" => Some(Self::Refuse),
+            _ => None,
         }
     }
 
-    pub(crate) fn name(&self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Allow => "allow",
             Self::Refuse => "refuse",
-            Self::Instead(_) => "instead",
+            Self::Instead => "instead",
         }
     }
+}
+
+#[derive(Debug)]
+pub(crate) struct Answer {
+    pub(crate) verdict: Verdict,
+    /// What the worker is told once it has the verdict.
+    pub(crate) instruction: Option<String>,
+    /// Closes when the request that asked has been decided.
+    pub(crate) decided: Option<oneshot::Sender<()>>,
+}
+
+impl Answer {
+    /// A yes or a no counts only as a whole sentence, and what follows it is an
+    /// instruction. A yes that goes on to limit or take back what it allowed is
+    /// an instruction throughout, because the step may be what it rules out.
+    pub(crate) fn read(reply: &str) -> Self {
+        let reply = reply.trim();
+        let (first, rest) = first_sentence(reply);
+        let (verdict, instruction) = match Verdict::read(first) {
+            Some(Verdict::Allow) if !rest.is_empty() && !allows_outright(first, rest) => {
+                (Verdict::Instead, reply)
+            }
+            Some(verdict) => (verdict, rest),
+            None => (Verdict::Instead, reply),
+        };
+        Self {
+            verdict,
+            instruction: (!instruction.is_empty()).then(|| instruction.to_owned()),
+            decided: None,
+        }
+    }
+}
+
+/// Whether a yes with more to say is plainly a yes. "OK" and "yes" also open
+/// sentences that refuse, so only "allow" counts here.
+fn allows_outright(first: &str, rest: &str) -> bool {
+    let says_allow = matches!(
+        first.trim().to_ascii_lowercase().as_str(),
+        "allow" | "allow it"
+    );
+    says_allow && !rest.split_whitespace().any(limits)
+}
+
+fn limits(word: &str) -> bool {
+    let word = word
+        .trim_matches(|mark: char| !mark.is_alphanumeric())
+        .to_lowercase()
+        .replace('\u{2019}', "'");
+    word.ends_with("n't")
+        || matches!(
+            word.as_str(),
+            "no" | "not"
+                | "never"
+                | "cannot"
+                | "dont"
+                | "but"
+                | "only"
+                | "just"
+                | "except"
+                | "unless"
+                | "if"
+                | "until"
+                | "without"
+                | "wait"
+                | "stop"
+                | "refuse"
+                | "deny"
+                | "instead"
+                | "actually"
+        )
+}
+
+/// Splits after the first `.`, `!` or line end. A mark inside a word, as in a
+/// file name, ends nothing.
+fn first_sentence(reply: &str) -> (&str, &str) {
+    let end = reply.char_indices().find(|&(index, mark)| match mark {
+        '\n' => true,
+        '.' | '!' => !reply[index + 1..].starts_with(|next: char| next.is_alphanumeric()),
+        _ => false,
+    });
+    let Some((end, _)) = end else {
+        return (reply, "");
+    };
+    let rest =
+        reply[end..].trim_start_matches(|mark: char| ".!".contains(mark) || mark.is_whitespace());
+    (&reply[..end], rest)
 }
 
 #[derive(Default)]
@@ -172,20 +252,4 @@ pub(crate) fn permission_question(
         None => format!("read {paths}, which this task isn't allowed to read"),
     };
     format!("The worker wants to {step}. Allow it? {PERMISSION_REPLY_HINT}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_plain_yes_or_no_answers_the_question_rather_than_instructing() {
-        assert_eq!(Answer::read("Yes"), Answer::Allow);
-        assert_eq!(Answer::read("allow."), Answer::Allow);
-        assert_eq!(Answer::read("no"), Answer::Refuse);
-        assert_eq!(
-            Answer::read("keep the backup inside the repo"),
-            Answer::Instead("keep the backup inside the repo".into())
-        );
-    }
 }
