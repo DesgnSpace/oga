@@ -347,3 +347,33 @@ describe("an instruction sent while the worker works", () => {
     expect(screen.getAllByText(text)).toHaveLength(1);
   });
 });
+
+describe("a subagent the run left open", () => {
+  const launched = row(2, "agent.tool_call", "Subagent", {
+    source: "codex",
+    kind: "tool",
+    phase: "completed",
+    actionId: "launch",
+    turnId: 1,
+    subagents: [{ id: "soup", role: "launch", label: "Taste the soup" }],
+  });
+  const followUp = row(4, "follow_up_started", "Follow-up started", { detail: "Add a dessert", openSubagents: "unknown" });
+
+  function subagentEnding(items: TranscriptItem[]): string | undefined {
+    render(<Transcript items={items} />);
+    const card = screen.getByText("Subagent · Taste the soup").closest(".trace-row-main");
+    const words = card?.querySelector(".trace-result")?.textContent ?? undefined;
+    cleanup();
+    return words;
+  }
+
+  it("settles once the follow-up that says so arrives, though the feed shows that one as a message", () => {
+    const cache = new WorkSegmentCache();
+    const events = [started(1), launched, command(3, "ls soup")];
+    buildTranscript(task(), events, cache);
+    const items = buildTranscript(task(), [...events, followUp, started(5, 2)], cache)
+      .map((item) => (item.type === "work" ? { ...item, segment: { ...item.segment, startsExpanded: true } } : item));
+
+    expect(subagentEnding(items)).toBe("No report");
+  });
+});

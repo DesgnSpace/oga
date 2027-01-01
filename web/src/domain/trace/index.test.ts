@@ -705,7 +705,7 @@ describe("receipt rows", () => {
 
 describe("thinking rows", () => {
   const rows = (pulse: ReasoningPulse) =>
-    TraceRowBuilder.nodeRows({ type: "thinking", id: `thinking:${pulse.id}`, pulse }, "/repo", false);
+    TraceRowBuilder.nodeRows({ type: "thinking", id: `thinking:${pulse.id}`, pulse, events: [] }, "/repo", false);
 
   it("previews the first line and keeps the rest behind the row", () => {
     const [row] = rows({ id: 1, seconds: 12, text: "First the shape.\n\nThen the cost." });
