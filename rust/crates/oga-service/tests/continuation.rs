@@ -885,7 +885,7 @@ async fn reply_reopens_a_captured_session_only_from_needs_input() {
     let answered = reply(&dispatcher, ReplyRequest::new("question", "use path two"))
         .await
         .expect("reply");
-    assert_eq!(answered.state, TaskState::Queued);
+    assert_eq!(answered.task.state, TaskState::Queued);
     assert_eq!(
         wait_for_settlement(&dispatcher, "question").await,
         TaskState::Completed

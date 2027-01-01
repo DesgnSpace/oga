@@ -560,12 +560,16 @@ impl McpServer {
         if let Some(scope) = args.get("scope") {
             request.scope = Some(scope_value(scope)?);
         }
-        let task = self.state.dispatcher.reply(request).await?;
-        self.started_response(
-            task,
+        let replied = self.state.dispatcher.reply(request).await?;
+        let (mut value, cwd) = self.started_response(
+            replied.task,
             fields(args.get("fields"))?.unwrap_or_default(),
             hints::Move::Started,
-        )
+        )?;
+        if let Some(note) = replied.note {
+            value["note"] = json!(note);
+        }
+        Ok((value, cwd))
     }
 
     async fn resume(&self, args: &Value) -> Result<(Value, Option<String>), McpError> {

@@ -456,7 +456,7 @@ mod tests {
             (
                 "permission_asked",
                 "needs_input",
-                format!("{asked} Reply allow or refuse, or say what it should do instead."),
+                format!("{asked} {PERMISSION_REPLY_HINT}"),
                 asked,
             ),
             (

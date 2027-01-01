@@ -39,16 +39,8 @@ impl Verdict {
     }
 }
 
-/// What is known of the step a person is asked about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Step {
-    OnlyReads,
-    MayChange,
-}
-
-/// A question put to a person: what it is about, and where the answer goes.
+/// A question put to a person, and where the answer goes.
 pub(crate) struct Waiting {
-    pub(crate) step: Step,
     pub(crate) answer: oneshot::Sender<Answer>,
     /// Keeps the next question closed until this is dropped.
     pub(crate) next: OwnedMutexGuard<()>,
@@ -59,23 +51,19 @@ pub(crate) struct Answer {
     pub(crate) verdict: Verdict,
     /// What the worker is told once it has the verdict.
     pub(crate) instruction: Option<String>,
-    /// Closes when the request that asked has been decided.
-    pub(crate) decided: Option<oneshot::Sender<()>>,
+    /// Hears whether the step went ahead, once that is decided.
+    pub(crate) decided: Option<oneshot::Sender<bool>>,
 }
 
 impl Answer {
-    /// A yes or a no counts only as a whole sentence, and what follows it is an
-    /// instruction. What follows a yes can also limit it in more ways than can
-    /// be listed, so it stays a yes only for a step that changes nothing.
-    pub(crate) fn read(reply: &str, step: Step) -> Self {
+    /// A yes or a no counts only as a whole sentence, and what follows a no is
+    /// an instruction. What follows a yes can limit it in more ways than can be
+    /// listed, so a yes counts only on its own.
+    pub(crate) fn read(reply: &str) -> Self {
         let reply = reply.trim();
         let (first, rest) = first_sentence(reply);
         let (verdict, instruction) = match Verdict::read(first) {
-            Some(Verdict::Allow)
-                if !rest.is_empty() && !(step == Step::OnlyReads && allows_more(first, rest)) =>
-            {
-                (Verdict::Instead, reply)
-            }
+            Some(Verdict::Allow) if !rest.is_empty() => (Verdict::Instead, reply),
             Some(verdict) => (verdict, rest),
             None => (Verdict::Instead, reply),
         };
@@ -85,67 +73,6 @@ impl Answer {
             decided: None,
         }
     }
-}
-
-/// Whether a yes goes on to let the worker read something else, and only that.
-/// "OK" and "yes" also open sentences that refuse, so only "allow" counts here.
-fn allows_more(first: &str, rest: &str) -> bool {
-    let says_allow = matches!(
-        first.trim().to_ascii_lowercase().as_str(),
-        "allow" | "allow it"
-    );
-    let rest = rest
-        .to_lowercase()
-        .replace('\u{2019}', "'")
-        .replace("read-only", "");
-    let mut words = rest
-        .split(|mark: char| !mark.is_alphanumeric() && mark != '\'')
-        .filter(|word| !word.is_empty());
-    let permits = words.next() == Some("you")
-        && matches!(words.next(), Some("may" | "can"))
-        && words
-            .find(|word| *word != "also")
-            .is_some_and(|word| matches!(word, "read" | "open" | "look" | "view" | "search"));
-    says_allow && permits && !words.any(limits)
-}
-
-fn limits(word: &str) -> bool {
-    word.ends_with("n't")
-        || matches!(
-            word,
-            "no" | "not"
-                | "none"
-                | "nothing"
-                | "nor"
-                | "neither"
-                | "never"
-                | "cannot"
-                | "dont"
-                | "but"
-                | "only"
-                | "just"
-                | "except"
-                | "excluding"
-                | "excluded"
-                | "besides"
-                | "apart"
-                | "other"
-                | "else"
-                | "rather"
-                | "skip"
-                | "avoid"
-                | "leave"
-                | "unless"
-                | "if"
-                | "until"
-                | "without"
-                | "wait"
-                | "stop"
-                | "refuse"
-                | "deny"
-                | "instead"
-                | "actually"
-        )
 }
 
 /// Splits after the first `.`, `!` or line end. A mark inside a word, as in a
@@ -198,12 +125,7 @@ impl Questions {
 
     /// `None` when the run stopped first or `open` could not put the question
     /// to anyone.
-    pub(crate) async fn ask<Open>(
-        &self,
-        next: OwnedMutexGuard<()>,
-        step: Step,
-        open: Open,
-    ) -> Option<Answer>
+    pub(crate) async fn ask<Open>(&self, next: OwnedMutexGuard<()>, open: Open) -> Option<Answer>
     where
         Open: Future<Output = bool>,
     {
@@ -214,7 +136,6 @@ impl Questions {
                 return None;
             }
             slot.waiting = Some(Waiting {
-                step,
                 answer: sender,
                 next,
             });
