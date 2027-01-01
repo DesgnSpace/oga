@@ -38,7 +38,7 @@ function asked(taskId: string): TaskEventView[] {
 }
 
 /** Opens a task page and returns the replies it sends. */
-function open(task: Task, events: TaskEventView[]): unknown[] {
+function open(task: Task, events: TaskEventView[], note?: string): unknown[] {
   const replies: unknown[] = [];
   setTransport({
     invoke: async (command: string, args?: Record<string, unknown>) => {
@@ -51,7 +51,7 @@ function open(task: Task, events: TaskEventView[]): unknown[] {
       if (call === "taskEvents") return page as never;
       if (call === "replyTask") {
         replies.push(request);
-        return { id: task.id } as never;
+        return { id: task.id, note } as never;
       }
       throw { message: `no handler for ${call}` };
     },
@@ -133,6 +133,17 @@ describe("a task waiting for an answer", () => {
     expect(screen.queryByRole("button", { name: "Done, continue" })).toBeNull();
     expect(document.body.textContent!.split(question)).toHaveLength(2);
     expect(transcript().getByText(said)).toBeTruthy();
+  });
+
+  it("says when more than a plain yes refused the step", async () => {
+    const note = "This step was refused.";
+    const replies = open(waitingTask("worded"), asked("worded"), note);
+    const box = await screen.findByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "allow, but only this file" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+
+    await waitFor(() => expect(replies).toHaveLength(1));
+    await waitFor(() => expect(screen.getByText(note)).toBeTruthy());
   });
 
   it("holds the one-click answer back until it knows what is being asked", async () => {

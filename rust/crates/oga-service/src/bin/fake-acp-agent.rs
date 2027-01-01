@@ -82,7 +82,8 @@
 //! A mode whose turns are `outside` asks to run a command that reaches outside
 //! the task's folder, and finishes with the option it was given.
 //! `outside-steer` also waits for an instruction once it has its answer.
-//! `outside-read-steer` does the same, asking to read a file instead.
+//! `outside-read-steer` does the same, asking to read a file instead, and
+//! `outside-search-steer` asks to search with a command and reports no paths.
 //! `outside-pair-steer` asks about 2 commands at once, and ends with both answers and
 //! the instruction it was given.
 
@@ -558,39 +559,27 @@ fn ask_about_two(
     format!("{}, told: {}", answers.join(", "), told.unwrap_or_default())
 }
 
-/// Asks to run a command that reaches outside the task's folder and waits for
+/// Asks to take `step`, which reaches outside the task's folder and waits for
 /// the answer, taking any instruction handed to the turn meanwhile.
 fn ask_outside(
     session: &str,
-    command: &str,
-    kind: &str,
-    path: &str,
+    step: &Value,
     lines: &mut impl Iterator<Item = String>,
     log_path: &str,
 ) -> (String, Option<String>) {
     let id = 9004;
-    update(
-        session,
-        json!({
-            "sessionUpdate": "tool_call",
-            "toolCallId": "run-9004",
-            "title": command,
-            "kind": kind,
-            "locations": [{"path": path}],
-        }),
-    );
+    let mut call = step.clone();
+    call["toolCallId"] = json!("run-9004");
+    let mut started = call.clone();
+    started["sessionUpdate"] = json!("tool_call");
+    update(session, started);
     emit(&json!({
         "jsonrpc": "2.0",
         "id": id,
         "method": "session/request_permission",
         "params": {
             "sessionId": session,
-            "toolCall": {
-                "toolCallId": "run-9004",
-                "title": command,
-                "kind": kind,
-                "locations": [{"path": path}],
-            },
+            "toolCall": call,
             "options": [
                 {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
                 {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
@@ -922,16 +911,24 @@ fn prompt(
             chunk(&session, &format!("{text}\nOGA_RESULT: completed"));
         }
         turns if turns.starts_with("outside") => {
-            let (command, kind, path) = if turns == "outside-read-steer" {
-                ("Read /tmp/notes.txt", "read", "/tmp/notes.txt")
-            } else {
-                (
-                    "cp src/lib.rs /tmp/lib.rs.bak",
-                    "execute",
-                    "/tmp/lib.rs.bak",
-                )
+            let step = match turns {
+                "outside-read-steer" => json!({
+                    "title": "Read /tmp/notes.txt",
+                    "kind": "read",
+                    "locations": [{"path": "/tmp/notes.txt"}],
+                }),
+                "outside-search-steer" => json!({
+                    "title": "grep KEY notes /tmp/secret",
+                    "kind": "execute",
+                    "rawInput": {"command": "grep KEY notes /tmp/secret"},
+                }),
+                _ => json!({
+                    "title": "cp src/lib.rs /tmp/lib.rs.bak",
+                    "kind": "execute",
+                    "locations": [{"path": "/tmp/lib.rs.bak"}],
+                }),
             };
-            let (answer, mut told) = ask_outside(&session, command, kind, path, lines, log_path);
+            let (answer, mut told) = ask_outside(&session, &step, lines, log_path);
             if turns.ends_with("-steer") && told.is_none() {
                 told = wait_for_steering(lines, log_path);
             }
