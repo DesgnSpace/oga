@@ -63,7 +63,6 @@ describe("compositionContainsNode", () => {
     return ActivityStory.composeWithState(
       [launch(1, "task-a", "Alpha"), launch(2, "task-b", "Beta")],
       false,
-      undefined,
       false,
     );
   }

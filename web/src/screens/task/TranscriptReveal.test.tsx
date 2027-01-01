@@ -28,7 +28,6 @@ function items(): TranscriptItem[] {
   const composition = ActivityStory.composeWithState(
     [launch(1, "task-a", "Alpha"), launch(2, "task-b", "Beta")],
     false,
-    undefined,
     false,
   );
   return [{

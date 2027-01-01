@@ -427,7 +427,7 @@ describe("trace rows", () => {
       detail: "Short detail already on the row",
     };
     const rows = traceRows([lifecycleEvent], false);
-    expect(rows[0].target).toBe("Short detail already on the row");
+    expect(rows[0].target).toBe("Something happened · Short detail already on the row");
     expect(rows[0].expansion).toBeUndefined();
     expect(traceRowOffersExpansion(rows[0])).toBe(false);
   });
@@ -436,7 +436,7 @@ describe("trace rows", () => {
     const detail = "line one is quite long on its own\nand keeps going onto a second line entirely";
     const lifecycleEvent: TaskEventView = { ...event(1, "lifecycle", "Something happened"), detail };
     const rows = traceRows([lifecycleEvent], false);
-    expect(rows[0].target).toBe(detail.split("\n")[0]);
+    expect(rows[0].target).toBe("Something happened · line one is quite long on its own");
     expect(rows[0].expansion).toEqual({ type: "detail", text: detail });
     expect(traceRowOffersExpansion(rows[0])).toBe(true);
   });
@@ -691,6 +691,7 @@ describe("receipt rows", () => {
     const [row] = TraceRowBuilder.rows(
       [{
         type: "receipt",
+        completed: true,
         event: { ...event(1, "message", "Run complete"), presentation: { type: "usage", tokensOut: 1234 } },
         thinkingTokens: 56,
       }],

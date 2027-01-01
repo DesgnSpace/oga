@@ -5,13 +5,13 @@ import { useShowTechnicalDetails } from "@/appearance";
 import type { TaskEventView } from "@/bridge/types";
 import { readImagePreview } from "@/bridge";
 import type { FileChange } from "@/domain/changes";
+import { isToolCall } from "@/domain/activity";
 import { MarkdownContent } from "@/domain/markdown";
 import { parseBlocks, parseInline } from "@/domain/markdown/parse";
 import {
-  expansionLabel,
   findRevealTarget,
   stripTransportMarkup,
-  subagentIndicatorLabel,
+  traceStateLabel,
   subagentIndicatorState,
   traceRowOffersExpansion,
   turnMarkerLabel,
@@ -458,7 +458,7 @@ function TextDetailCard({ event, expansion, rawResult, children }: { event: Task
           if (!open) setAtBottom(false);
           setOpen((value) => !value);
         }}>
-          <span>Used {title}</span>
+          <span>{isToolCall(event) ? `Used ${title}` : title}</span>
           <span className={`trace-text-card-chevron${open ? " is-open" : ""}`} aria-hidden="true"><ChevronIcon size={ICON_SIZE.medium} /></span>
         </button>
       </div>
@@ -523,11 +523,6 @@ const TraceRowView = React.memo(function TraceRowView({
 }: TraceRowViewProps) {
   const isOpen = expanded.get(rowKey) ?? row.startsExpanded;
   const hasControl = traceRowOffersExpansion(row);
-  const controlLabel = row.expansion
-    ? expansionLabel(row.expansion, isOpen)
-    : isOpen
-      ? "Hide details"
-      : "Show details";
   const running = row.state === "running";
   const ownsRunningAnimation = running && (!insideGroup || row.children.length > 0);
   // A row's result and output preview wait until it is opened. Failures,
@@ -549,7 +544,7 @@ const TraceRowView = React.memo(function TraceRowView({
       {isSubagentRow && (
         <TaskStatusDot
           state={subagentIndicatorState(row.state)}
-          label={subagentIndicatorLabel(row.state)}
+          label={traceStateLabel(row.state)}
           decorative
         />
       )}
@@ -557,6 +552,9 @@ const TraceRowView = React.memo(function TraceRowView({
       <TraceTarget row={row} />
       {showOutcome && row.preview !== undefined && <span className="trace-preview">{row.preview}</span>}
       {showOutcome && row.result !== undefined && <span className="trace-result">{row.result}</span>}
+      {row.state !== "done" && (
+        <span className="visually-hidden">{`, ${traceStateLabel(row.state).toLowerCase()}`}</span>
+      )}
     </>
   );
 
@@ -578,7 +576,6 @@ const TraceRowView = React.memo(function TraceRowView({
           className="trace-row-main trace-row-main-toggle"
           type="button"
           aria-expanded={isOpen}
-          aria-label={controlLabel}
           onClick={() => onToggle(rowKey, row.startsExpanded)}
         >
           {main}

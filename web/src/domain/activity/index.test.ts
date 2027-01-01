@@ -593,7 +593,7 @@ describe("ActivityStory.compose", () => {
       subagentToolUse(2, "orphan-start", "wc -l README.md"),
     ];
 
-    const [subagent] = subagentsOf(ActivityStory.composeWithState(events, true, undefined, true));
+    const [subagent] = subagentsOf(ActivityStory.composeWithState(events, true, true));
     expect(subagent?.status).toBe("interrupted");
   });
 
@@ -644,37 +644,37 @@ describe("ActivityStoryProjection", () => {
       turnId: 1,
     }));
     const projection = new ActivityStoryProjection();
-    projection.update(events, false, undefined);
+    projection.update(events, false);
 
     events.push({ ...event(4, "command", "Run command"), detail: "step 4", turnId: 1 });
-    expect(projection.update(events, false, undefined)).toEqual(ActivityStory.composeWithState(events, false, undefined));
+    expect(projection.update(events, false)).toEqual(ActivityStory.composeWithState(events, false));
   });
 
   it("falls back when an append changes the grouping shape", () => {
     const events = [{ ...event(1, "command", "Run command"), detail: "step 1", turnId: 1 }];
     const projection = new ActivityStoryProjection();
-    projection.update(events, false, undefined);
+    projection.update(events, false);
     events.push({ ...event(2, "command", "Run command"), detail: "step 1", turnId: 1 });
 
-    expect(projection.update(events, false, undefined)).toEqual(ActivityStory.composeWithState(events, false, undefined));
+    expect(projection.update(events, false)).toEqual(ActivityStory.composeWithState(events, false));
   });
 
   it("falls back for retry events that the canonical composer rewrites", () => {
     const events = [{ ...event(1, "command", "API retry"), detail: "retrying" }];
     const projection = new ActivityStoryProjection();
-    projection.update(events, false, undefined);
+    projection.update(events, false);
     events.push({ ...event(2, "command", "Run command"), detail: "step 2" });
 
-    expect(projection.update(events, false, undefined)).toEqual(ActivityStory.composeWithState(events, false, undefined));
+    expect(projection.update(events, false)).toEqual(ActivityStory.composeWithState(events, false));
   });
 
   it("falls back for canonical signal rows", () => {
     const events = [{ ...event(1, "command", "Worker needs input"), detail: "answer this" }];
     const projection = new ActivityStoryProjection();
-    projection.update(events, false, undefined);
+    projection.update(events, false);
     events.push({ ...event(2, "command", "Run command"), detail: "step 2" });
 
-    expect(projection.update(events, false, undefined)).toEqual(ActivityStory.composeWithState(events, false, undefined));
+    expect(projection.update(events, false)).toEqual(ActivityStory.composeWithState(events, false));
   });
 
   it("falls back when canonical composition removes a redundant failure row", () => {
@@ -683,10 +683,10 @@ describe("ActivityStoryProjection", () => {
       { ...event(2, "command", "Task failed"), detail: "failed" },
     ];
     const projection = new ActivityStoryProjection();
-    projection.update(events, false, undefined);
+    projection.update(events, false);
     events.push({ ...event(3, "command", "Turn Failed"), detail: "failed" });
 
-    expect(projection.update(events, false, undefined)).toEqual(ActivityStory.composeWithState(events, false, undefined));
+    expect(projection.update(events, false)).toEqual(ActivityStory.composeWithState(events, false));
   });
 
   it("appends rich provider rows with raw payloads, presentations, and action ids", () => {
@@ -701,11 +701,11 @@ describe("ActivityStoryProjection", () => {
     });
     const events = [rich(1, "read-1", "/repo/one.ts")];
     const projection = new ActivityStoryProjection();
-    projection.update(events, false, undefined);
+    projection.update(events, false);
     events.push(rich(2, "read-2", "/repo/two.ts"));
 
-    expect(projection.update(events, false, undefined)).toEqual(ActivityStory.composeWithState(events, false, undefined));
-    expect(projection.update(events, false, undefined)).toBe(projection.update(events, false, undefined));
+    expect(projection.update(events, false)).toEqual(ActivityStory.composeWithState(events, false));
+    expect(projection.update(events, false)).toBe(projection.update(events, false));
   });
 
   it("settles a rich action incrementally when its provider update is adjacent", () => {
@@ -721,11 +721,11 @@ describe("ActivityStoryProjection", () => {
     });
     const events = [rich(1, "started")];
     const projection = new ActivityStoryProjection();
-    projection.update(events, false, undefined);
+    projection.update(events, false);
     events.push(rich(2, "completed"));
 
-    expect(projection.update(events, false, undefined)).toEqual(ActivityStory.composeWithState(events, false, undefined));
-    expect(projection.update(events, false, undefined)).toBe(projection.update(events, false, undefined));
+    expect(projection.update(events, false)).toEqual(ActivityStory.composeWithState(events, false));
+    expect(projection.update(events, false)).toBe(projection.update(events, false));
   });
 
   it("keeps repeated rich Codex actions equivalent while appending", () => {
@@ -747,11 +747,11 @@ describe("ActivityStoryProjection", () => {
     };
     const events = [codex(1), codex(2)];
     const projection = new ActivityStoryProjection();
-    projection.update(events, false, undefined);
+    projection.update(events, false);
     events.push(codex(3), codex(4));
 
-    expect(projection.update(events, false, undefined)).toEqual(ActivityStory.composeWithState(events, false, undefined));
-    expect(projection.update(events, false, undefined)).toBe(projection.update(events, false, undefined));
+    expect(projection.update(events, false)).toEqual(ActivityStory.composeWithState(events, false));
+    expect(projection.update(events, false)).toBe(projection.update(events, false));
   });
 
   it("falls back when a rich action reopens or changes turns", () => {
@@ -767,12 +767,12 @@ describe("ActivityStoryProjection", () => {
     });
     const events = [rich(1, "started", 1), rich(2, "completed", 1)];
     const projection = new ActivityStoryProjection();
-    projection.update(events, false, undefined);
+    projection.update(events, false);
     events.push(rich(3, "started", 1));
-    expect(projection.update(events, false, undefined)).toEqual(ActivityStory.composeWithState(events, false, undefined));
+    expect(projection.update(events, false)).toEqual(ActivityStory.composeWithState(events, false));
 
     events.push({ ...rich(4, "completed", 2), actionId: "command-2" });
-    expect(projection.update(events, false, undefined)).toEqual(ActivityStory.composeWithState(events, false, undefined));
+    expect(projection.update(events, false)).toEqual(ActivityStory.composeWithState(events, false));
     expect(projection.fallbackCount).toBe(3);
   });
 });
@@ -943,7 +943,6 @@ describe("stretches the worker opened with its own words", () => {
     const composition = ActivityStory.composeWithState(
       [narration(1, "Root cause found. Applying fixes."), call(2, "file", "Edit file")],
       false,
-      undefined,
       false,
     );
 
@@ -956,7 +955,6 @@ describe("stretches the worker opened with its own words", () => {
     const composition = ActivityStory.composeWithState(
       [call(1, "command", "Run command"), narration(2, answer)],
       true,
-      undefined,
       false,
     );
 

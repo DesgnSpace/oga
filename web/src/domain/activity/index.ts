@@ -6,7 +6,7 @@
 // halfway through ("Terminal" → the command it ran, "Preparing file…" → the
 // file it wrote) still gets exactly one row for it.
 
-import type { SubagentLink, TaskEventPresentation, TaskEventView, TaskState } from "@/bridge/types";
+import type { SubagentLink, TaskEventPresentation, TaskEventView } from "@/bridge/types";
 import { fileChangeFromRaw } from "@/domain/changes";
 import {
   ogaCall,
@@ -22,15 +22,6 @@ import { absoluteTime } from "@/ui/time";
 export interface ActivityComposition {
   blocks: ActivityBlock[];
   technical: TaskEventView[];
-}
-
-export interface ActivityEnding {
-  taskId: string;
-  state: TaskState;
-  error?: string;
-  reason?: string;
-  code?: string;
-  updatedAt: string;
 }
 
 /** A stretch of thinking with no work in between, folded into one row. */
@@ -52,7 +43,7 @@ export type ActivityStatus = "running" | "needs_input" | "failed" | "interrupted
 /** The timeline's top level: the run's turns, plus what sits outside them. */
 export type ActivityBlock =
   | { type: "turn"; turn: ActivityTurn }
-  | { type: "receipt"; event: TaskEventView; thinkingTokens: number; usageWindow?: string }
+  | { type: "receipt"; event: TaskEventView; completed: boolean; thinkingTokens: number; usageWindow?: string }
   | { type: "handoff"; boundary: HandoffBoundary };
 
 /** One round of work, keyed by the broker's turn id. */
@@ -294,7 +285,7 @@ function hopChain(hops: Hop[]): string {
 
 export const ActivityStory = {
   compose(events: TaskEventView[]): ActivityComposition {
-    return composeWithState(events, false, undefined, true);
+    return composeWithState(events, false, true);
   },
   composeWithState,
   responseEvent(events: TaskEventView[]): TaskEventView | undefined {
@@ -303,6 +294,7 @@ export const ActivityStory = {
       .find((event) => event.kind === "message" && event.minor !== true);
   },
   isTechnical,
+  pausedToWait,
 };
 
 /**
@@ -329,16 +321,15 @@ export class ActivityStoryProjection {
   update(
     events: TaskEventView[],
     settled: boolean,
-    ending: ActivityEnding | undefined,
     showReceipt = settled,
   ): ActivityComposition {
-    const key = `${settled}|${showReceipt}|${ending === undefined ? "" : JSON.stringify(ending)}`;
+    const key = `${settled}|${showReceipt}`;
     if (this.composition !== undefined && this.key === key && sameEvents(this.events, events)) {
       this.reused += 1;
       return this.composition;
     }
     this.composed += 1;
-    this.composition = ActivityStory.composeWithState(events, settled, ending, showReceipt);
+    this.composition = ActivityStory.composeWithState(events, settled, showReceipt);
     // A caller appends to the array it handed over, so the held copy is what
     // makes "nothing new arrived" answerable at all.
     this.events = events.slice();
@@ -355,7 +346,6 @@ function sameEvents(left: TaskEventView[] | undefined, right: TaskEventView[]): 
 function composeWithState(
   rawEvents: TaskEventView[],
   settled: boolean,
-  ending: ActivityEnding | undefined,
   showReceipt = settled,
 ): ActivityComposition {
   const events = deriveTurnIds(joinStreamedText(withoutDuplicateHookCalls(normalizeAntigravityEvents(rawEvents))));
@@ -363,7 +353,7 @@ function composeWithState(
     .map((event, index) => [index, event] as const)
     .filter(([, event]) => event.type === "handed_off");
   if (boundaries.length === 0) {
-    return composeTimeline(events, settled, ending, showReceipt);
+    return composeTimeline(events, settled, showReceipt);
   }
 
   const hops = boundaries.map(([, event]) => hopFromDetail(event.detail));
@@ -383,7 +373,6 @@ function composeWithState(
     composeTimeline(
       segment,
       index + 1 !== segments.length || settled,
-      index + 1 === segments.length ? ending : undefined,
       showReceipt,
     ),
   );
@@ -446,15 +435,15 @@ function receiptWithRunTotals(receipt: TaskEventView, events: TaskEventView[]): 
 function composeTimeline(
   rawEvents: TaskEventView[],
   settled: boolean,
-  ending: ActivityEnding | undefined,
   showReceipt: boolean,
 ): ActivityComposition {
-  const events = mergeHistoryNotices(
-    mergeSkipNotices(terminalOutcome(withoutRedundantTurnFailure(rawEvents.map(retryMessage)), ending)),
+  const toldOnce = withoutRepeatedInstructions(
+    withoutRepeatedMessages(withoutRedundantTurnFailure(rawEvents.map(retryMessage))),
   );
+  const events = mergeHistoryNotices(mergeSkipNotices(mergeWaits(toldOnce)));
   const usageWindow = usageWindowSummary(events);
   const receiptId = showReceipt ? findLast(events, (event) => event.kind === "usage")?.id : undefined;
-  const responseId = settled ? closingMessageId(events) : undefined;
+  const responseId = settled && !pausedToWait(rawEvents) ? closingMessageId(events) : undefined;
   const calls = foldCalls(events);
 
   const technical: TaskEventView[] = [];
@@ -543,7 +532,13 @@ function composeTimeline(
     .filter((turn): turn is ActivityTurn => turn !== undefined)
     .map((turn) => ({ type: "turn" as const, turn }));
   if (receipt) {
-    blocks.push({ type: "receipt", event: receiptWithRunTotals(receipt, events), thinkingTokens, usageWindow });
+    blocks.push({
+      type: "receipt",
+      event: receiptWithRunTotals(receipt, events),
+      completed: runEnding(events)?.type === "completed",
+      thinkingTokens,
+      usageWindow,
+    });
   }
   return { blocks, technical };
 }
@@ -629,6 +624,11 @@ function nodeRunning(node: ActivityNode): boolean {
 const AGENT_CALL_TYPES = new Set(["agent.tool_call", "agent.tool_call_update"]);
 
 const CALL_KINDS = new Set<TaskEventView["kind"]>(["tool", "command", "file"]);
+
+/** Whether a row is something the worker did with a tool, a file it had to try again included. */
+export function isToolCall(event: TaskEventView): boolean {
+  return CALL_KINDS.has(event.kind) || event.kind === "retry";
+}
 
 /** A heartbeat that only says a call is still going; its row already says so. */
 const TOOL_PROGRESS_TYPE = "agent.tool_progress";
@@ -937,7 +937,6 @@ function subagentStatus(launch: ActivityNode, reports: SubagentReport[], report:
 // ---------------------------------------------------------------------------
 
 const HISTORY_REMOVED_TYPE = "history_dropped";
-const HISTORY_REMOVED_TITLE = "Older activity removed";
 export const ACTIVITY_SKIPPED_TITLE = "Some activity was not recorded";
 /** Every provider's reasoning blocks share this title; it is how they fold. */
 export const REASONING_TITLE = "Thinking";
@@ -1022,6 +1021,123 @@ export function compositionHasThinking(composition: ActivityComposition): boolea
   );
 }
 
+/** Oga's own rows that close a run. */
+const RUN_ENDING_TYPES = new Set(["completed", "failed", "blocked", "cancelled", "needs_input"]);
+
+/** Oga's own rows that open one. */
+const RUN_OPENING_TYPES = new Set(["started", "resumed", "handed_off", "follow_up_started"]);
+
+/** The row that closed the last run in these events, `undefined` while that run is still going. */
+export function runEnding(events: TaskEventView[]): TaskEventView | undefined {
+  const last = findLast(events, (event) => RUN_ENDING_TYPES.has(event.type) || RUN_OPENING_TYPES.has(event.type));
+  return last !== undefined && RUN_ENDING_TYPES.has(last.type) ? last : undefined;
+}
+
+/**
+ * The ids of the failures that only paused a task: the account ran out or the
+ * connection dropped, and Oga then waited for that very thing. A failure with
+ * no wait after it stopped the task, or moved it to another worker.
+ */
+function pausingFailures(events: TaskEventView[]): Set<number> {
+  const pausing = new Set<number>();
+  let failure: TaskEventView | undefined;
+  for (const event of events) {
+    if (RUN_OPENING_TYPES.has(event.type)) failure = undefined;
+    else if (event.type === "failed") failure = event;
+    else if (event.type === "hold_armed" && failure !== undefined) {
+      if (stopCode(failure) === rawString(event, "wait")) pausing.add(failure.id);
+      failure = undefined;
+    }
+  }
+  return pausing;
+}
+
+function stopCode(failure: TaskEventView): string | undefined {
+  return stringValue(rawObject(rawObject(rawValue(failure))?.completion)?.code);
+}
+
+/** Whether the last run in these events stopped to wait and will go on by itself. */
+function pausedToWait(events: TaskEventView[]): boolean {
+  const ending = runEnding(events);
+  return ending?.type === "failed" && pausingFailures(events).has(ending.id);
+}
+
+/** The id every report of a provider error being retried shares. */
+const PROVIDER_RETRY_ACTION = "model-response-recovery";
+
+function reportsProviderRetry(event: TaskEventView): boolean {
+  return event.actionId === PROVIDER_RETRY_ACTION;
+}
+
+/**
+ * Leaves the wait as the one line for a run that only paused: it names the
+ * reason and when the task goes on, so the failure, the retries before it and
+ * the provider's own words for the limit go.
+ */
+function mergeWaits(events: TaskEventView[]): TaskEventView[] {
+  const pausing = pausingFailures(events);
+  if (pausing.size === 0) return events;
+  const told = new Set(pausing);
+  events.forEach((event, index) => {
+    if (pausing.has(event.id)) for (const id of limitReports(events.slice(0, index))) told.add(id);
+  });
+  return events.filter((event) => !told.has(event.id));
+}
+
+/** The rows at the end of a run in which the provider said why it would not go on. */
+function limitReports(run: TaskEventView[]): number[] {
+  const reports: number[] = [];
+  const errors: string[] = [];
+  for (const event of [...run].reverse()) {
+    if (reportsProviderRetry(event)) {
+      errors.push(rawString(event, "error") ?? event.detail ?? "");
+      reports.push(event.id);
+      continue;
+    }
+    const words = event.kind === "message" ? withoutFullStop(eventText(event) ?? "") : "";
+    if (words !== "" && errors.some((error) => withoutFullStop(error).endsWith(words))) {
+      reports.push(event.id);
+      continue;
+    }
+    if (!isTechnical(event)) break;
+  }
+  return reports;
+}
+
+function withoutFullStop(text: string): string {
+  return text.trim().replace(/\.+$/, "");
+}
+
+/** A provider sends its message again on each retry; the reader needs it once. */
+function withoutRepeatedMessages(events: TaskEventView[]): TaskEventView[] {
+  let said: string | undefined;
+  let retried = false;
+  return events.filter((event) => {
+    if (reportsProviderRetry(event)) {
+      retried = true;
+      return true;
+    }
+    if (event.kind === "message") {
+      const words = eventText(event)?.trim();
+      const repeated = retried && words !== undefined && words === said;
+      said = words;
+      retried = false;
+      return !repeated;
+    }
+    if (!isTechnical(event)) said = undefined;
+    return true;
+  });
+}
+
+/** An answer to a permission request that gives an instruction is followed by that instruction's own row. */
+function withoutRepeatedInstructions(events: TaskEventView[]): TaskEventView[] {
+  return events.map((event, index) => {
+    if (event.type !== "permission_replied" || event.detail === undefined) return event;
+    const instruction = events.slice(index + 1).find((later) => later.type === "steered");
+    return instruction?.detail === event.detail ? { ...event, detail: undefined } : event;
+  });
+}
+
 /**
  * Output goes missing a line at a time, so a lossy run can raise the notice
  * dozens of times. A reader needs to know once, with the total.
@@ -1068,7 +1184,7 @@ function mergeHistoryNotices(events: TaskEventView[]): TaskEventView[] {
   for (const event of events) {
     if (event.type === HISTORY_REMOVED_TYPE) removed += Number(event.detail?.match(/(\d+) updates?$/)?.[1] ?? 0);
   }
-  const detail = removed > 0 ? `${HISTORY_REMOVED_TITLE}: ${removed} update${removed === 1 ? "" : "s"}` : undefined;
+  const detail = removed > 0 ? `${removed} update${removed === 1 ? "" : "s"}` : undefined;
   return events.flatMap((event, index) => {
     if (event.type !== HISTORY_REMOVED_TYPE) return [event];
     return index === first ? [{ ...event, detail }] : [];
@@ -1723,58 +1839,6 @@ function withoutRedundantTurnFailure(events: TaskEventView[]): TaskEventView[] {
     return events.filter((event) => event.title !== "Turn Failed");
   }
   return events;
-}
-
-function terminalOutcome(events: TaskEventView[], ending: ActivityEnding | undefined): TaskEventView[] {
-  if (!ending || !(["failed", "blocked", "cancelled"] as TaskState[]).includes(ending.state)) return events;
-  let brokerTitle: string;
-  let title: string;
-  let action: string;
-  if (ending.state === "blocked") {
-    brokerTitle = "Task blocked";
-    title = "Run needs attention";
-    action = "Resolve the issue, then resume this task.";
-  } else if (ending.state === "cancelled") {
-    brokerTitle = "Task cancelled";
-    title = "Run cancelled";
-    action = "Resume this task to continue.";
-  } else {
-    brokerTitle = "Task failed";
-    title = "Run stopped before finishing";
-    action = "Resume this task to continue.";
-  }
-  const isOutcome = (event: TaskEventView) => event.source === "broker" && event.title === brokerTitle;
-  const found = findLast(events, isOutcome);
-  const outcome: TaskEventView = found
-    ? { ...found }
-    : {
-        id: (events.length > 0 ? Math.max(...events.map((event) => event.id)) : 0) + 1,
-        taskId: ending.taskId,
-        source: "broker",
-        type: "broker.terminal",
-        kind: ending.state === "failed" ? "error" : "lifecycle",
-        phase: "failed",
-        title: brokerTitle,
-        detail: ending.error,
-        createdAt: ending.updatedAt,
-      };
-  const reason = [ending.error, ending.reason, outcome.detail]
-    .filter((value): value is string => value !== undefined)
-    .find((value) => value.trim() !== "");
-  let detail = reason ?? "";
-  if (detail !== "") detail += "\n";
-  detail += action;
-  if (ending.code !== undefined) detail += `\nCode: ${ending.code}`;
-  outcome.title = title;
-  outcome.detail = detail;
-  outcome.phase = "failed";
-  outcome.presentation = { type: "signal", status: "terminal", text: detail, level: "error" };
-
-  const result = events.slice();
-  const index = findLastIndex(result, isOutcome);
-  if (index !== -1) result[index] = outcome;
-  else result.push(outcome);
-  return result;
 }
 
 // ---------------------------------------------------------------------------
