@@ -244,6 +244,39 @@ impl Harness {
             .expect("dispatched")
     }
 
+    /// Signs in a second account, `other`, that a task can move to.
+    fn add_second_account(&self) {
+        let mut other = self
+            .store
+            .repositories()
+            .profiles()
+            .get("work")
+            .expect("profile")
+            .expect("work profile");
+        other.id = "other".into();
+        self.store
+            .repositories()
+            .profiles()
+            .insert(&other, NOW)
+            .expect("other profile");
+        self.store
+            .repositories()
+            .settings()
+            .put(
+                &oga_config::canonical_cwd(oga_config::global_cwd())
+                    .display()
+                    .to_string(),
+                oga_config::MODEL_SETTINGS_KEY,
+                &serde_json::json!({"profiles": {
+                    "work": {"modelEnabled": {"model-one": true}},
+                    "other": {"modelEnabled": {"model-one": true}},
+                }})
+                .to_string(),
+                NOW,
+            )
+            .expect("model settings");
+    }
+
     /// What a `replay` agent streams for its nth prompt.
     fn script(&self, prompt: usize, updates: &[Value]) {
         let lines: Vec<String> = updates.iter().map(Value::to_string).collect();
@@ -482,6 +515,69 @@ async fn a_session_total_is_charged_once_however_often_the_agent_reports_it() {
         second.cost_usd,
         Some(2.5),
         "a second turn charges what the session grew by, never the whole total again"
+    );
+}
+
+/// The scripted agent's total is 1.25 more after each prompt.
+#[tokio::test]
+async fn a_task_that_changed_session_is_charged_what_each_session_grew_by() {
+    let harness = harness("usage");
+    harness.add_second_account();
+    let id = harness.run("edit the library").await.id;
+    // Only a task that stopped short can move to another account.
+    harness
+        .store
+        .transaction(|tx| {
+            tx.execute("UPDATE tasks SET state='failed' WHERE id=?", [&id])?;
+            Ok(())
+        })
+        .expect("a stopped task");
+
+    oga_service::handoff(
+        &harness.dispatcher,
+        oga_service::HandoffRequest::new(&id).profile("other"),
+    )
+    .await
+    .expect("handed off");
+    let moved = harness.settle(&id).await;
+
+    assert_eq!(
+        moved.cost_usd,
+        Some(1.25 + 2.5),
+        "a new session is charged from its first cent"
+    );
+
+    let follow_up = async || {
+        resume(
+            &harness.dispatcher,
+            ResumeRequest::new(&id).instruction("again"),
+        )
+        .await
+        .expect("resumed");
+        harness.settle(&id).await.cost_usd
+    };
+    assert_eq!(
+        follow_up().await,
+        Some(3.75 + 1.25),
+        "a reopened session is charged from its own last total"
+    );
+
+    // Oga stopped before that turn could be charged.
+    harness
+        .store
+        .transaction(|tx| {
+            tx.execute("UPDATE tasks SET cost_usd=3.75 WHERE id=?", [&id])?;
+            tx.execute(
+                "UPDATE task_turns SET status='interrupted' WHERE task_id=? AND ordinal=3",
+                [&id],
+            )?;
+            Ok(())
+        })
+        .expect("an uncharged turn");
+    assert_eq!(
+        follow_up().await,
+        Some(3.75 + 2.5),
+        "what an interrupted turn spent is charged with the next one"
     );
 }
 
@@ -2552,37 +2648,7 @@ async fn a_handoff_to_another_account_leaves_the_acp_conversation_behind() {
     let harness = harness("exit-after-prompt");
     let first = harness.run("start").await;
     assert_eq!(first.state, TaskState::Failed, "{first:?}");
-    let mut other = harness
-        .store
-        .repositories()
-        .profiles()
-        .get("work")
-        .expect("profile")
-        .expect("work profile");
-    other.id = "other".into();
-    harness
-        .store
-        .repositories()
-        .profiles()
-        .insert(&other, NOW)
-        .expect("other profile");
-    harness
-        .store
-        .repositories()
-        .settings()
-        .put(
-            &oga_config::canonical_cwd(oga_config::global_cwd())
-                .display()
-                .to_string(),
-            oga_config::MODEL_SETTINGS_KEY,
-            &serde_json::json!({"profiles": {
-                "work": {"modelEnabled": {"model-one": true}},
-                "other": {"modelEnabled": {"model-one": true}},
-            }})
-            .to_string(),
-            NOW,
-        )
-        .expect("model settings");
+    harness.add_second_account();
 
     oga_service::handoff(
         &harness.dispatcher,

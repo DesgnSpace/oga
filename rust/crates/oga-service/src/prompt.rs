@@ -792,7 +792,12 @@ fn duration_millis(lower: &str) -> u64 {
                 'h' => 3_600_000.0,
                 'm' => 60_000.0,
                 's' => 1_000.0,
-                _ => continue,
+                other => {
+                    if other.is_alphabetic() {
+                        amount.clear();
+                    }
+                    continue;
+                }
             };
             if let Ok(count) = amount.parse::<f64>() {
                 total = total.saturating_add((count * unit) as u64);
