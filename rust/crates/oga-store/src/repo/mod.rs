@@ -59,16 +59,37 @@ pub fn attach_task_dependencies(
     connection: &rusqlite::Connection,
     task: &mut Task,
 ) -> rusqlite::Result<()> {
+    let hold = connection
+        .query_row(
+            "SELECT args_json FROM task_holds WHERE task_id=?",
+            [&task.id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .and_then(|args| serde_json::from_str::<HoldArgs>(&args).ok())
+        .unwrap_or_default();
+    let rearmed_at = hold.rearm.as_ref().map(|rearm| rearm.at.as_str());
     let mut statement = connection.prepare_cached(
-        "SELECT tasks.id,tasks.title,tasks.state FROM task_dependencies JOIN tasks ON tasks.id=task_dependencies.blocker_id WHERE task_dependencies.task_id=? ORDER BY task_dependencies.rowid",
+        "SELECT tasks.id,tasks.title,tasks.state,(SELECT MAX(created_at) FROM task_events WHERE task_events.task_id=tasks.id AND event_type IN ('completed','completion_asserted','failed','cancelled','blocked')) FROM task_dependencies JOIN tasks ON tasks.id=task_dependencies.blocker_id WHERE task_dependencies.task_id=? ORDER BY task_dependencies.rowid",
     )?;
     task.prerequisites = statement
         .query_map([&task.id], |row| {
+            let state: TaskState =
+                decode(&format!("\"{}\"", row.get::<_, String>(2)?)).map_err(store_row_error)?;
+            let ended_at: Option<String> = row.get(3)?;
+            let ended = matches!(
+                state,
+                TaskState::Completed
+                    | TaskState::Failed
+                    | TaskState::Cancelled
+                    | TaskState::Blocked
+            );
+            let ended_before_rearm = rearmed_at.is_some_and(|at| ended_at.as_deref() <= Some(at));
             Ok(Prerequisite {
                 id: row.get(0)?,
                 title: row.get(1)?,
-                state: decode(&format!("\"{}\"", row.get::<_, String>(2)?))
-                    .map_err(store_row_error)?,
+                state,
+                awaited: !ended || ended_before_rearm,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -77,18 +98,9 @@ pub fn attach_task_dependencies(
         .iter()
         .map(|prerequisite| prerequisite.id.clone())
         .collect();
-    if task.depends_on.is_empty() {
-        return Ok(());
+    if !task.depends_on.is_empty() {
+        task.on_blocker_failure = hold.on_blocker_failure;
     }
-    task.on_blocker_failure = connection
-        .query_row(
-            "SELECT args_json FROM task_holds WHERE task_id=?",
-            [&task.id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-        .and_then(|args| serde_json::from_str::<HoldArgs>(&args).ok())
-        .and_then(|args| args.on_blocker_failure);
     Ok(())
 }
 

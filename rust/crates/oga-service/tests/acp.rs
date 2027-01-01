@@ -277,6 +277,32 @@ impl Harness {
             .expect("model settings");
     }
 
+    /// Leaves a turn as Oga does when it restarts before the turn is charged.
+    fn lose_turn(&self, id: &str, ordinal: i64, cost_before: f64) {
+        self.store
+            .transaction(|tx| {
+                tx.execute(
+                    "UPDATE tasks SET cost_usd=? WHERE id=?",
+                    rusqlite::params![cost_before, id],
+                )?;
+                tx.execute(
+                    "UPDATE task_turns SET status='interrupted',ended_at=? WHERE task_id=? AND ordinal=?",
+                    rusqlite::params![NOW, id, ordinal],
+                )?;
+                oga_store::append_event(
+                    tx,
+                    id,
+                    "run_interrupted",
+                    TaskState::Failed,
+                    &json!({"reason": "stopped when Oga restarted"}),
+                    NOW,
+                    None,
+                )?;
+                Ok(())
+            })
+            .expect("a lost turn");
+    }
+
     /// What a `replay` agent streams for its nth prompt.
     fn script(&self, prompt: usize, updates: &[Value]) {
         let lines: Vec<String> = updates.iter().map(Value::to_string).collect();
@@ -562,23 +588,46 @@ async fn a_task_that_changed_session_is_charged_what_each_session_grew_by() {
         "a reopened session is charged from its own last total"
     );
 
-    // Oga stopped before that turn could be charged.
+    // A handoff interrupts a turn too, and still charges it.
     harness
         .store
         .transaction(|tx| {
-            tx.execute("UPDATE tasks SET cost_usd=3.75 WHERE id=?", [&id])?;
             tx.execute(
                 "UPDATE task_turns SET status='interrupted' WHERE task_id=? AND ordinal=3",
                 [&id],
             )?;
             Ok(())
         })
-        .expect("an uncharged turn");
+        .expect("a turn ended by a handoff");
     assert_eq!(
         follow_up().await,
-        Some(3.75 + 2.5),
-        "what an interrupted turn spent is charged with the next one"
+        Some(5.0 + 1.25),
+        "a turn is charged once, however it ended"
     );
+
+    harness.lose_turn(&id, 4, 5.0);
+    assert_eq!(
+        follow_up().await,
+        Some(5.0 + 2.5),
+        "what a lost turn spent is charged with the next one"
+    );
+}
+
+#[tokio::test]
+async fn a_session_whose_first_turn_was_lost_is_charged_from_its_first_cent() {
+    let harness = harness("usage");
+    let id = harness.run("edit the library").await.id;
+    // What the task spent before, in a session of another account.
+    harness.lose_turn(&id, 1, 5.0);
+
+    resume(
+        &harness.dispatcher,
+        ResumeRequest::new(&id).instruction("again"),
+    )
+    .await
+    .expect("resumed");
+
+    assert_eq!(harness.settle(&id).await.cost_usd, Some(5.0 + 2.5));
 }
 
 /// Recorded from an fx run: the agent retried a failing provider, gave up on a
@@ -746,6 +795,7 @@ async fn a_used_up_allowance_is_not_asked_again_but_any_other_error_is() {
         ("The usage limit has been reached", 0),
         ("Credit balance is too low", 0),
         ("Connection dropped (ECONNRESET)", 2),
+        ("429 Too Many Requests", 2),
     ] {
         let harness = harness("usage-limit-error");
         fs::write(harness.cwd.join("provider-error.txt"), message).expect("provider error");

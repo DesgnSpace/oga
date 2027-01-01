@@ -1311,14 +1311,65 @@ async fn a_waiting_task_names_everything_it_waits_for() {
     assert_eq!(
         body["prerequisites"],
         json!([
-            {"id": "menu", "title": "Get the menu to finish on one page", "state": "running"},
-            {"id": "photos", "state": "queued"},
-            {"id": "prices", "title": "Check the prices", "state": "completed"},
+            {"id": "menu", "title": "Get the menu to finish on one page", "state": "running", "awaited": true},
+            {"id": "photos", "state": "queued", "awaited": true},
+            {"id": "prices", "title": "Check the prices", "state": "completed", "awaited": false},
         ])
     );
     assert_eq!(
         body["hold"]["waitingOn"],
         "Get the menu to finish on one page"
+    );
+
+    // Set to run again after both, of which only "prices" has finished since.
+    let rearmed_at = "2026-07-20T12:00:00.000Z";
+    fixture
+        .store
+        .transaction(|tx| {
+            tx.execute(
+                "DELETE FROM task_dependencies WHERE blocker_id='photos'",
+                [],
+            )?;
+            tx.execute("DELETE FROM task_holds", [])?;
+            tx.execute("UPDATE tasks SET state='completed' WHERE id='menu'", [])?;
+            for (id, ended_at) in [
+                ("menu", "2026-07-20T11:00:00.000Z"),
+                ("prices", "2026-07-20T13:00:00.000Z"),
+            ] {
+                let state = TaskState::Completed;
+                oga_store::append_event(tx, id, "completed", state, &json!({}), ended_at, None)?;
+            }
+            Ok(())
+        })
+        .expect("finished prerequisites");
+    let rearm = oga_service::dependencies::rearm_hold(
+        "print",
+        &blockers,
+        oga_domain::OnBlockerFailure::Hold,
+        None,
+        TaskState::Completed,
+        rearmed_at,
+    );
+    let finished = task("print", Some("Print the menu"), TaskState::Pending);
+    assert!(oga_service::arm_hold(&fixture.store, &rearm, &finished).expect("rearm"));
+
+    let print = request(
+        &fixture.router,
+        Method::GET,
+        "/api/tasks/print",
+        Body::empty(),
+    )
+    .await;
+    let (_, body) = json_response(print).await;
+
+    let awaited = body["prerequisites"].as_array().expect("prerequisites");
+    let awaited = awaited.iter().map(|task| (&task["id"], &task["awaited"]));
+    assert_eq!(
+        awaited.collect::<Vec<_>>(),
+        [
+            (&json!("menu"), &json!(true)),
+            (&json!("prices"), &json!(false))
+        ]
     );
 }
 

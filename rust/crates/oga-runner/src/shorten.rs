@@ -8,7 +8,6 @@ pub(crate) const MAX_EVENT_BYTES: usize = 64 * 1024;
 /// contents are ever shortened.
 const MIN_SHORTENED_BYTES: usize = 1024;
 
-/// Room for the line that says how much of the text was kept.
 const MARKER_BYTES: usize = 64;
 
 /// Cuts the middle out of the largest texts until the event fits, leaving every

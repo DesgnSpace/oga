@@ -275,13 +275,17 @@ pub fn classify_failure(value: &str) -> CompletionCode {
     CompletionCode::WorkerError
 }
 
-/// Whether provider text says the account has nothing left to spend. Asking
-/// again only gets the same answer.
+/// Whether provider text says the account has nothing left to spend for now.
+/// Asking again only gets the same answer, unlike a plain "too many requests".
 pub(crate) fn is_out_of_allowance(value: &str) -> bool {
-    matches!(
-        classify_failure(value),
-        CompletionCode::RateLimit | CompletionCode::Billing
-    )
+    match classify_failure(value) {
+        CompletionCode::Billing => true,
+        CompletionCode::RateLimit => {
+            contains_any(&value.to_ascii_lowercase(), &PLAN_LIMITS)
+                || rate_limit_reset_at(value).is_some()
+        }
+        _ => false,
+    }
 }
 
 /// Whether provider text says the session it was asked to reopen does not
