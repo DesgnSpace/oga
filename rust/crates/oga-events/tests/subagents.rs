@@ -28,6 +28,23 @@ impl From<StoredEvent> for TaskEvent {
     }
 }
 
+/// Reads JSON held as text inside JSON too, where the order of keys shows.
+fn without_key_order(value: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => match serde_json::from_str(&text) {
+            Ok(inner @ (Value::Object(_) | Value::Array(_))) => without_key_order(inner),
+            _ => Value::String(text),
+        },
+        Value::Array(items) => items.into_iter().map(without_key_order).collect(),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(name, field)| (name, without_key_order(field)))
+            .collect(),
+        other => other,
+    }
+}
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -89,10 +106,12 @@ fn subagent_fixtures_are_normalized_for_the_web() {
             fs::create_dir_all(output.parent().unwrap()).unwrap();
             fs::write(&output, &json).unwrap();
         } else {
-            assert_eq!(
-                fs::read_to_string(&output).unwrap(),
-                json,
-                "refresh with UPDATE_SUBAGENT_FIXTURES=1"
+            // Key order depends on which crates are built together.
+            let [stored, built] = [&fs::read_to_string(&output).unwrap(), &json]
+                .map(|text| without_key_order(serde_json::from_str(text).unwrap()));
+            assert!(
+                stored == built,
+                "{driver}: refresh with UPDATE_SUBAGENT_FIXTURES=1"
             );
         }
 

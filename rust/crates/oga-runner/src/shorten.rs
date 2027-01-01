@@ -10,8 +10,8 @@ const MIN_SHORTENED_BYTES: usize = 1024;
 
 const MARKER_BYTES: usize = 64;
 
-/// Cuts the middle out of the largest texts until the event fits, leaving every
-/// other value as it was.
+/// Cuts the middle out of the largest texts until the event fits. When that is
+/// not enough, long lists lose their later items too.
 pub(crate) fn shorten(payload: &mut Value) {
     let size = payload.to_string().len();
     if size <= MAX_EVENT_BYTES {
@@ -25,6 +25,59 @@ pub(crate) fn shorten(payload: &mut Value) {
             *text = without_middle(text, limit);
         }
     });
+    fit(payload, MAX_EVENT_BYTES);
+}
+
+/// Makes `value` take at most `budget` bytes. An object's small fields come
+/// first, so an id, a status or an exit code outlives any list beside it.
+fn fit(value: &mut Value, budget: usize) {
+    if size(value) <= budget {
+        return;
+    }
+    match value {
+        Value::String(text) if budget > 2 * MARKER_BYTES => *text = without_middle(text, budget),
+        Value::Array(items) => {
+            let mut left = budget.saturating_sub(2);
+            if let Some(first) = items.first_mut() {
+                fit(first, left);
+            }
+            let kept = items
+                .iter()
+                .take_while(|item| {
+                    let needed = size(item) + 1;
+                    let fits = needed <= left;
+                    left = left.saturating_sub(needed);
+                    fits
+                })
+                .count();
+            items.truncate(kept);
+        }
+        Value::Object(fields) => {
+            let mut sizes: Vec<_> = fields
+                .iter()
+                .map(|(name, field)| (size(field), name.clone()))
+                .collect();
+            sizes.sort();
+            let mut left = budget.saturating_sub(2);
+            for (index, (_, name)) in sizes.iter().enumerate() {
+                let share = left / (sizes.len() - index);
+                let around = json_len(name) + 4;
+                let field = fields.get_mut(name).expect("a listed field");
+                fit(field, share.saturating_sub(around));
+                let taken = size(field) + around;
+                if taken > left {
+                    fields.remove(name);
+                } else {
+                    left -= taken;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn size(value: &Value) -> usize {
+    value.to_string().len()
 }
 
 fn each_long_text(value: &mut Value, visit: &mut impl FnMut(&mut String)) {
