@@ -82,6 +82,9 @@
 //! A mode whose turns are `outside` asks to run a command that reaches outside
 //! the task's folder, and finishes with the option it was given.
 //! `outside-steer` also waits for an instruction once it has its answer.
+//! `outside-read-steer` does the same, asking to read a file instead.
+//! `outside-pair-steer` asks about 2 commands at once, and ends with both answers and
+//! the instruction it was given.
 
 use std::{
     env,
@@ -508,23 +511,72 @@ fn ask_permission(
     "no answer".into()
 }
 
+/// Asks about 2 commands before either has its answer, and waits for both and
+/// for an instruction.
+fn ask_about_two(
+    session: &str,
+    lines: &mut impl Iterator<Item = String>,
+    log_path: &str,
+) -> String {
+    for (id, path) in [(9004, "/tmp/first.bak"), (9005, "/tmp/second.bak")] {
+        emit(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "session/request_permission",
+            "params": {
+                "sessionId": session,
+                "toolCall": {
+                    "toolCallId": format!("run-{id}"),
+                    "title": format!("cp src/lib.rs {path}"),
+                    "kind": "execute",
+                    "locations": [{"path": path}],
+                },
+                "options": [
+                    {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+                ],
+            },
+        }));
+    }
+    let mut answers = std::collections::BTreeMap::new();
+    let mut told = None;
+    for line in lines.by_ref() {
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        log(log_path, &json!({"received": message}));
+        if let Some(text) = take_steering(&message) {
+            told = Some(text);
+        } else if let Some(answer) = message["result"]["outcome"]["optionId"].as_str() {
+            answers.insert(message["id"].as_i64(), answer.to_owned());
+        }
+        if answers.len() == 2 && told.is_some() {
+            break;
+        }
+    }
+    let answers: Vec<_> = answers.into_values().collect();
+    format!("{}, told: {}", answers.join(", "), told.unwrap_or_default())
+}
+
 /// Asks to run a command that reaches outside the task's folder and waits for
 /// the answer, taking any instruction handed to the turn meanwhile.
 fn ask_outside(
     session: &str,
+    command: &str,
+    kind: &str,
+    path: &str,
     lines: &mut impl Iterator<Item = String>,
     log_path: &str,
 ) -> (String, Option<String>) {
     let id = 9004;
-    let command = "cp src/lib.rs /tmp/lib.rs.bak";
     update(
         session,
         json!({
             "sessionUpdate": "tool_call",
             "toolCallId": "run-9004",
             "title": command,
-            "kind": "execute",
-            "locations": [{"path": "/tmp/lib.rs.bak"}],
+            "kind": kind,
+            "locations": [{"path": path}],
         }),
     );
     emit(&json!({
@@ -536,8 +588,8 @@ fn ask_outside(
             "toolCall": {
                 "toolCallId": "run-9004",
                 "title": command,
-                "kind": "execute",
-                "locations": [{"path": "/tmp/lib.rs.bak"}],
+                "kind": kind,
+                "locations": [{"path": path}],
             },
             "options": [
                 {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
@@ -865,9 +917,22 @@ fn prompt(
                 &format!("first: {first}, second: {second}\nOGA_RESULT: completed"),
             );
         }
+        "outside-pair-steer" => {
+            let text = ask_about_two(&session, lines, log_path);
+            chunk(&session, &format!("{text}\nOGA_RESULT: completed"));
+        }
         turns if turns.starts_with("outside") => {
-            let (answer, mut told) = ask_outside(&session, lines, log_path);
-            if turns == "outside-steer" && told.is_none() {
+            let (command, kind, path) = if turns == "outside-read-steer" {
+                ("Read /tmp/notes.txt", "read", "/tmp/notes.txt")
+            } else {
+                (
+                    "cp src/lib.rs /tmp/lib.rs.bak",
+                    "execute",
+                    "/tmp/lib.rs.bak",
+                )
+            };
+            let (answer, mut told) = ask_outside(&session, command, kind, path, lines, log_path);
+            if turns.ends_with("-steer") && told.is_none() {
                 told = wait_for_steering(lines, log_path);
             }
             let told = told.map_or_else(String::new, |text| format!(", told: {text}"));
@@ -1058,6 +1123,12 @@ fn prompt(
                     }));
                     return;
                 }
+                if let Some(file) = line["waitFor"].as_str() {
+                    while !std::path::Path::new(file).exists() {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    continue;
+                }
                 update(&session, line);
             }
         }
@@ -1123,12 +1194,6 @@ fn main() {
                 "CODEX_CONFIG": env::var("CODEX_CONFIG").ok(),
                 "DISABLE_MCP_CONFIG_FILTERING": env::var("DISABLE_MCP_CONFIG_FILTERING").ok(),
                 "GEMINI_HOME": env::var("GEMINI_HOME").ok(),
-                if let Some(file) = line["waitFor"].as_str() {
-                    while !std::path::Path::new(file).exists() {
-                        std::thread::sleep(std::time::Duration::from_millis(5));
-                    }
-                    continue;
-                }
                 "AGY_ACP_FORCE_FILE_STORAGE": env::var("AGY_ACP_FORCE_FILE_STORAGE").ok(),
                 "PI_CODING_AGENT_DIR": env::var("PI_CODING_AGENT_DIR").ok(),
                 "PI_CODING_AGENT_SESSION_DIR": env::var("PI_CODING_AGENT_SESSION_DIR").ok(),

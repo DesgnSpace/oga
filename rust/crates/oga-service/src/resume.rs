@@ -11,7 +11,7 @@ use crate::{
     handoff_brief::{FreshSessionCause, HandoffBriefOptions, handoff_brief},
     holds,
     lifecycle::now_iso,
-    require_existing_worktree, require_profile, require_task, resume_prompt,
+    require_existing_worktree, require_profile, require_scope_inside, require_task, resume_prompt,
     schedule::{StartAt, parse_start_at},
     validate_model, waiting,
 };
@@ -74,6 +74,7 @@ pub async fn resume(
     request: ResumeRequest,
 ) -> Result<Task, ContinuationError> {
     let old = require_task(dispatcher.store(), &request.task_id)?;
+    require_scope_inside(request.scope.as_ref()).map_err(ContinuationError::Refusal)?;
     if !matches!(
         old.state,
         TaskState::Failed
@@ -556,8 +557,8 @@ fn hold_until(
         start_at: Some(until.clone()),
         await_model: await_profile.as_ref().map(|_| old.model.clone()),
         await_profile,
-        next_check_at: until,
         expires_at: holds::expiry_after(&until, now_ms),
+        next_check_at: until,
         probe_count: 0,
         note,
         created_at: now.clone(),

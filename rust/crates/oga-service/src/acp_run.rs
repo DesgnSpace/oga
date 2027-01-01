@@ -38,10 +38,10 @@ use oga_runner::{ProviderRunner, RunRequest, Termination};
 use oga_store::{Store, StoreError, append_event};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 use crate::{
-    acp_question::{Answer, Questions, TurnClock, Verdict, permission_question},
+    acp_question::{Answer, Questions, Step, TurnClock, Verdict, Waiting, permission_question},
     lifecycle::{
         ActiveRun, ActiveRuns, LifecycleError, MAX_ABORT_RETRIES, RunOutcome, Settlement,
         broker_base_url, completion, encode, iso_from_unix_millis, load_task, now_iso,
@@ -153,7 +153,7 @@ impl AcpRun {
         }
     }
 
-    pub(crate) fn take_question(&self) -> Option<oneshot::Sender<Answer>> {
+    pub(crate) fn take_question(&self) -> Option<Waiting> {
         self.questions.take()
     }
 
@@ -1616,23 +1616,7 @@ impl TaskPolicy {
             .flatten()
             .map(|location| location.path.clone())
             .collect();
-        let paths = fields
-            .raw_input
-            .as_ref()
-            .and_then(Value::as_object)
-            .filter(|input| {
-                input.keys().all(|field| {
-                    matches!(
-                        field.as_str(),
-                        "command" | "description" | "timeout" | "run_in_background"
-                    )
-                })
-            })
-            .and_then(|input| input.get("command"))
-            .and_then(Value::as_str)
-            .filter(|_| fields.kind == Some(ToolKind::Execute))
-            .and_then(|command| crate::shell_scope::locations(&self.cwd, command, &reported))
-            .unwrap_or(reported);
+        let paths = self.shell_locations(fields, &reported).unwrap_or(reported);
         paths
             .iter()
             .map(PathBuf::as_path)
@@ -1648,8 +1632,49 @@ impl TaskPolicy {
             .collect()
     }
 
+    /// The paths of a shell command that only reads. `None` for any other step,
+    /// and for a command Oga cannot follow.
+    fn shell_locations(
+        &self,
+        fields: &oga_acp::schema::ToolCallUpdateFields,
+        reported: &[PathBuf],
+    ) -> Option<Vec<PathBuf>> {
+        fields
+            .raw_input
+            .as_ref()
+            .and_then(Value::as_object)
+            .filter(|input| {
+                input.keys().all(|field| {
+                    matches!(
+                        field.as_str(),
+                        "command" | "description" | "timeout" | "run_in_background"
+                    )
+                })
+            })
+            .and_then(|input| input.get("command"))
+            .and_then(Value::as_str)
+            .filter(|_| fields.kind == Some(ToolKind::Execute))
+            .and_then(|command| crate::shell_scope::locations(&self.cwd, command, reported))
+    }
+
+    fn step(&self, fields: &oga_acp::schema::ToolCallUpdateFields) -> Step {
+        let reads = matches!(fields.kind, Some(ToolKind::Read | ToolKind::Search))
+            || self.shell_locations(fields, &[]).is_some();
+        if reads {
+            Step::OnlyReads
+        } else {
+            Step::MayChange
+        }
+    }
+
     /// Parks the task on a question for a person and waits for the answer.
-    async fn ask(&self, mut payload: Value, question: String) -> Option<Answer> {
+    async fn ask(
+        &self,
+        next: tokio::sync::OwnedMutexGuard<()>,
+        step: Step,
+        mut payload: Value,
+        question: String,
+    ) -> Option<Answer> {
         let store = Arc::clone(&self.store);
         let (task_id, turn_id) = (self.task_id.clone(), self.turn_id);
         let open = async move {
@@ -1680,7 +1705,7 @@ impl TaskPolicy {
                 false
             })
         };
-        self.questions.ask(open).await
+        self.questions.ask(next, step, open).await
     }
 
     /// Saves the scope with the task, so the paths a person let through stay
@@ -1715,7 +1740,14 @@ impl AcpPolicy for TaskPolicy {
                 fields.kind,
                 Some(ToolKind::Edit | ToolKind::Delete | ToolKind::Move)
             );
-            let outside = self.outside_scope(fields, writes);
+            let mut outside = self.outside_scope(fields, writes);
+            // Kept until this step is decided, so what an answer lets through
+            // is known before the next question is put to the person.
+            let mut turn = None;
+            if !outside.is_empty() && !self.declines_questions {
+                turn = Some(self.questions.turn().await);
+                outside = self.outside_scope(fields, writes);
+            }
             let mut payload = json!({
                 "toolCallId": request.tool_call.tool_call_id.0.as_ref(),
                 "title": fields.title,
@@ -1724,13 +1756,17 @@ impl AcpPolicy for TaskPolicy {
                 "outsideScope": outside,
             });
             // Only the scope stands in the way, so the person decides.
-            let answer = if !outside.is_empty() && !self.declines_questions {
+            let answer = if let Some(turn) = &mut turn
+                && !outside.is_empty()
+            {
                 let command = fields
                     .title
                     .as_deref()
                     .filter(|_| fields.kind == Some(ToolKind::Execute));
                 let question = permission_question(command, writes, &outside);
-                match self.ask(payload.clone(), question).await {
+                let next = turn.next.take().expect("a turn asks once");
+                let step = self.step(fields);
+                match self.ask(next, step, payload.clone(), question).await {
                     Some(answer) => Some(answer),
                     None => return Decision::Cancel,
                 }

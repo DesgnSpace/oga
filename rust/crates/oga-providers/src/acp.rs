@@ -307,7 +307,15 @@ fn claude() -> AcpAdapter {
         .oga_tools(true)
         .native_sessions_from("@agentclientprotocol/claude-agent-acp")
         .environment(|launch| {
-            let mut env = BTreeMap::from([("ANTHROPIC_MODEL".to_owned(), launch.model.to_owned())]);
+            let mut env = BTreeMap::from([
+                ("ANTHROPIC_MODEL".to_owned(), launch.model.to_owned()),
+                // A `cd` otherwise lasts into later commands, whose relative
+                // paths Oga reads from the task's folder.
+                (
+                    "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR".to_owned(),
+                    "1".to_owned(),
+                ),
+            ]);
             if !launch.profile.env.contains_key("CLAUDE_CODE_EXECUTABLE") {
                 env.insert("CLAUDE_CODE_EXECUTABLE".to_owned(), "claude".to_owned());
             }

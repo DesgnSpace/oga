@@ -11,7 +11,7 @@ use crate::{
     handoff_brief::{FreshSessionCause, HandoffBriefOptions, handoff_brief},
     holds,
     lifecycle::now_iso,
-    require_existing_worktree, require_profile, require_task, validate_model,
+    require_existing_worktree, require_profile, require_scope_inside, require_task, validate_model,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -57,6 +57,7 @@ pub async fn handoff(
     request: HandoffRequest,
 ) -> Result<Task, ContinuationError> {
     let old = require_task(dispatcher.store(), &request.task_id)?;
+    require_scope_inside(request.scope.as_ref()).map_err(ContinuationError::Refusal)?;
     move_task(dispatcher, old, request, MoveGuard::AnyState).await
 }
 

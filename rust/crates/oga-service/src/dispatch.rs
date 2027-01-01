@@ -1705,6 +1705,7 @@ fn validate_request(request: &DispatchRequest) -> Result<(), DispatchError> {
             "timeout must be greater than zero".into(),
         ));
     }
+    crate::require_scope_inside(Some(&request.scope)).map_err(DispatchError::Refusal)?;
     Ok(())
 }
 

@@ -2115,8 +2115,9 @@ fn answered_before_told(harness: &Harness) -> bool {
 
 #[tokio::test]
 async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
-    for (said, option, answer, title, instruction) in [
+    for (mode, said, option, answer, title, instruction) in [
         (
+            "outside-read-steer",
             "allow. You may read any package under crates",
             "allow",
             "allow",
@@ -2124,13 +2125,39 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
             "You may read any package under crates",
         ),
         (
-            "Allow it!\nThen open the read-only copy.",
+            "outside-read-steer",
+            "Allow it!\nYou can open the read-only copy.",
             "allow",
             "allow",
             "You gave permission",
-            "Then open the read-only copy.",
+            "You can open the read-only copy.",
         ),
         (
+            "outside-steer",
+            "Allow. Read-only access.",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "Allow. Read-only access.",
+        ),
+        (
+            "outside-steer",
+            "allow. You may read the docs folder",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "allow. You may read the docs folder",
+        ),
+        (
+            "outside-read-steer",
+            "Allow. Read-only access, src excluded.",
+            "reject",
+            "instead",
+            "You refused permission and said what to do instead",
+            "Allow. Read-only access, src excluded.",
+        ),
+        (
+            "outside-steer",
             "No. Keep the backup inside the project.",
             "reject",
             "refuse",
@@ -2138,6 +2165,7 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
             "Keep the backup inside the project.",
         ),
         (
+            "outside-steer",
             "OK. Don't run that.",
             "reject",
             "instead",
@@ -2145,6 +2173,7 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
             "OK. Don't run that.",
         ),
         (
+            "outside-steer",
             "Allow. But only the docs.",
             "reject",
             "instead",
@@ -2152,6 +2181,7 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
             "Allow. But only the docs.",
         ),
         (
+            "outside-steer",
             "Allow, but only this file",
             "reject",
             "instead",
@@ -2159,6 +2189,7 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
             "Allow, but only this file",
         ),
         (
+            "outside-steer",
             "y.txt is the wrong name",
             "reject",
             "instead",
@@ -2166,7 +2197,7 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
             "y.txt is the wrong name",
         ),
     ] {
-        let harness = harness("outside-steer");
+        let harness = harness(mode);
         let asked = harness.asked(None).await;
 
         reply(&harness.dispatcher, ReplyRequest::new(&asked.id, said))
@@ -2192,6 +2223,69 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
         let row = oga_events::event_view(&replied, Provider::Claude);
         assert_eq!(row.title, title, "{said}");
         assert_eq!(row.detail.as_deref(), Some(instruction), "{said}");
+    }
+}
+
+/// The worker can ask about its next step before it has heard the whole answer
+/// to this one.
+#[tokio::test]
+async fn an_instruction_arrives_even_when_another_question_is_waiting() {
+    for _ in 0..5 {
+        let harness = harness("outside-pair-steer");
+        let asked = harness.asked(None).await;
+        let id = &asked.id;
+
+        reply(
+            &harness.dispatcher,
+            ReplyRequest::new(id, "No. Keep the backup inside the project."),
+        )
+        .await
+        .expect("the first answer and its instruction");
+        let next = harness.await_question(id).await;
+        assert!(
+            next.question
+                .as_deref()
+                .is_some_and(|question| question.contains("second.bak")),
+            "{next:?}"
+        );
+        reply(&harness.dispatcher, ReplyRequest::new(id, "allow"))
+            .await
+            .expect("the second answer");
+
+        assert_eq!(
+            harness.settle(id).await.output,
+            "reject, allow, told: Keep the backup inside the project."
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_scope_that_points_outside_the_folder_is_refused_wherever_it_is_given() {
+    let harness = harness("outside");
+    for entry in ["/opt/packages/**", "~/packages", "src/../../packages"] {
+        let elsewhere = || TaskScope {
+            read: vec!["src/**".into(), entry.into()],
+            write: Vec::new(),
+        };
+        let fresh = DispatchRequest::new("work", "look around", &harness.cwd).scope(elsewhere());
+        let created = harness.dispatcher.dispatch(fresh).await.err();
+        let asked = harness.asked(None).await.id;
+        let answer = ReplyRequest::new(&asked, "allow").scope(elsewhere());
+        let replied = reply(&harness.dispatcher, answer).await.err();
+        cancel(&harness.dispatcher, CancelRequest::new(&asked))
+            .await
+            .expect("cancelled");
+        let again = ResumeRequest::new(&asked).scope(elsewhere());
+        let resumed = resume(&harness.dispatcher, again).await.err();
+
+        for refusal in [
+            created.map(|error| error.to_string()),
+            replied.map(|error| error.to_string()),
+            resumed.map(|error| error.to_string()),
+        ] {
+            let refusal = refusal.expect(entry);
+            assert!(refusal.contains(entry), "{refusal}");
+        }
     }
 }
 
