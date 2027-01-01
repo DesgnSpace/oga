@@ -102,10 +102,8 @@ impl ActiveRun {
         }
     }
 
-    /// The answer channel of a permission question the worker is parked on.
-    pub(crate) fn take_question(
-        &self,
-    ) -> Option<tokio::sync::oneshot::Sender<crate::acp_question::Answer>> {
+    /// The permission question the worker is parked on.
+    pub(crate) fn take_question(&self) -> Option<crate::acp_question::Waiting> {
         match self {
             Self::Cli(_) => None,
             Self::Acp(run) => run.take_question(),

@@ -1,6 +1,6 @@
 //! Task dispatch, lifecycle orchestration, and task actions.
 
-use oga_domain::{Profile, Task, TaskAttempt, TaskState};
+use oga_domain::{Profile, Task, TaskAttempt, TaskScope, TaskState};
 use oga_store::{Store, StoreError};
 use serde::Serialize;
 use thiserror::Error;
@@ -88,6 +88,29 @@ pub(crate) fn require_existing_worktree(task: &Task) -> Result<(), ContinuationE
         oga_worktree::require_worktree_paths(worktree)?;
     }
     Ok(())
+}
+
+/// A scope entry names a place inside the task's folder. One that points
+/// elsewhere would match nothing, so the worker would still have to ask.
+pub(crate) fn require_scope_inside(scope: Option<&TaskScope>) -> Result<(), String> {
+    let Some(scope) = scope else {
+        return Ok(());
+    };
+    let points_elsewhere = |entry: &str| {
+        let entry = entry.trim();
+        entry.starts_with(['/', '~']) || entry.split(['/', '\\']).any(|part| part == "..")
+    };
+    match scope
+        .read
+        .iter()
+        .chain(&scope.write)
+        .find(|entry| points_elsewhere(entry))
+    {
+        Some(entry) => Err(format!(
+            "scope cannot hold \"{entry}\": its paths are relative to the task's folder and stay inside it, such as \"src/**\". Leave it out; the worker asks before it reaches outside the folder"
+        )),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn validate_model(model: &str) -> Result<String, ContinuationError> {

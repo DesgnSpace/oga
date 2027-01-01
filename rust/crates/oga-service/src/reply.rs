@@ -6,12 +6,12 @@ use serde_json::json;
 
 use crate::{
     ContinuationError, SteerRequest,
-    acp_question::Answer,
+    acp_question::{Answer, Waiting},
     close_attempt, continuation_prompt,
     dispatch::Dispatcher,
     encode_store,
     lifecycle::{ActiveRun, now_iso},
-    require_existing_worktree, require_profile, require_task,
+    require_existing_worktree, require_profile, require_scope_inside, require_task,
 };
 
 #[derive(Debug, Clone)]
@@ -63,13 +63,14 @@ pub async fn reply(
             old.id
         )));
     }
+    require_scope_inside(request.scope.as_ref()).map_err(ContinuationError::Refusal)?;
     if let Some((run, waiting)) = dispatcher
         .active_runs()
         .get(&old.id)
         .and_then(|run| run.take_question().map(|waiting| (run, waiting)))
     {
         let reply = LiveReply {
-            answer: Answer::read(answer),
+            answer: Answer::read(answer, waiting.step),
             scope: request.scope,
         };
         return answer_live_question(dispatcher, &old, &run, waiting, reply).await;
@@ -151,7 +152,7 @@ async fn answer_live_question(
     dispatcher: &Dispatcher,
     old: &Task,
     run: &ActiveRun,
-    waiting: tokio::sync::oneshot::Sender<Answer>,
+    waiting: Waiting,
     LiveReply { mut answer, scope }: LiveReply,
 ) -> Result<Task, ContinuationError> {
     let now = now_iso();
@@ -187,6 +188,12 @@ async fn answer_live_question(
     if let Some(scope) = scope {
         run.set_scope(scope);
     }
+    // No other question opens until the worker has the instruction too.
+    let Waiting {
+        answer: waiting,
+        next: _next,
+        ..
+    } = waiting;
     let (decided, step_decided) = tokio::sync::oneshot::channel();
     answer.decided = Some(decided);
     if waiting.send(answer).is_err() {

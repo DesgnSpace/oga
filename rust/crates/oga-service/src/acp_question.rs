@@ -1,11 +1,15 @@
 //! Permission requests outside the task's scope, put to a person one at a time
 //! while the worker stays parked on them.
 
-use std::{future::Future, sync::Mutex, time::Duration};
+use std::{
+    future::Future,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use oga_domain::PERMISSION_REPLY_HINT;
 use tokio::{
-    sync::{Notify, oneshot},
+    sync::{Notify, OwnedMutexGuard, oneshot},
     time::Instant,
 };
 
@@ -35,6 +39,21 @@ impl Verdict {
     }
 }
 
+/// What is known of the step a person is asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Step {
+    OnlyReads,
+    MayChange,
+}
+
+/// A question put to a person: what it is about, and where the answer goes.
+pub(crate) struct Waiting {
+    pub(crate) step: Step,
+    pub(crate) answer: oneshot::Sender<Answer>,
+    /// Keeps the next question closed until this is dropped.
+    pub(crate) next: OwnedMutexGuard<()>,
+}
+
 #[derive(Debug)]
 pub(crate) struct Answer {
     pub(crate) verdict: Verdict,
@@ -46,13 +65,15 @@ pub(crate) struct Answer {
 
 impl Answer {
     /// A yes or a no counts only as a whole sentence, and what follows it is an
-    /// instruction. A yes that goes on to limit or take back what it allowed is
-    /// an instruction throughout, because the step may be what it rules out.
-    pub(crate) fn read(reply: &str) -> Self {
+    /// instruction. What follows a yes can also limit it in more ways than can
+    /// be listed, so it stays a yes only for a step that changes nothing.
+    pub(crate) fn read(reply: &str, step: Step) -> Self {
         let reply = reply.trim();
         let (first, rest) = first_sentence(reply);
         let (verdict, instruction) = match Verdict::read(first) {
-            Some(Verdict::Allow) if !rest.is_empty() && !allows_outright(first, rest) => {
+            Some(Verdict::Allow)
+                if !rest.is_empty() && !(step == Step::OnlyReads && allows_more(first, rest)) =>
+            {
                 (Verdict::Instead, reply)
             }
             Some(verdict) => (verdict, rest),
@@ -66,14 +87,20 @@ impl Answer {
     }
 }
 
-/// Whether a yes with more to say is plainly a yes. "OK" and "yes" also open
-/// sentences that refuse, so only "allow" counts here.
-fn allows_outright(first: &str, rest: &str) -> bool {
+/// Whether a yes goes on to permit something else, and only that. "OK" and
+/// "yes" also open sentences that refuse, so only "allow" counts here.
+fn allows_more(first: &str, rest: &str) -> bool {
     let says_allow = matches!(
         first.trim().to_ascii_lowercase().as_str(),
         "allow" | "allow it"
     );
-    says_allow && !rest.split_whitespace().any(limits)
+    let permits = rest
+        .to_ascii_lowercase()
+        .split_once(char::is_whitespace)
+        .is_some_and(|(you, more)| {
+            you == "you" && ["may ", "can "].iter().any(|word| more.starts_with(word))
+        });
+    says_allow && permits && !rest.split_whitespace().any(limits)
 }
 
 fn limits(word: &str) -> bool {
@@ -124,32 +151,57 @@ fn first_sentence(reply: &str) -> (&str, &str) {
 #[derive(Default)]
 struct Slot {
     closed: bool,
-    waiting: Option<oneshot::Sender<Answer>>,
+    waiting: Option<Waiting>,
+}
+
+pub(crate) struct Turn<'a> {
+    _turn: tokio::sync::MutexGuard<'a, ()>,
+    pub(crate) next: Option<OwnedMutexGuard<()>>,
 }
 
 #[derive(Default)]
 pub(crate) struct Questions {
     /// Tokio's mutex is fair, so queued questions open oldest first.
     turn: tokio::sync::Mutex<()>,
+    /// Held from an open question until its answer, with any instruction, has
+    /// reached the worker.
+    next: Arc<tokio::sync::Mutex<()>>,
     slot: Mutex<Slot>,
     pub(crate) clock: TurnClock,
 }
 
 impl Questions {
+    /// Waits until every earlier question is done with. The caller keeps the
+    /// turn until it has acted on its answer.
+    pub(crate) async fn turn(&self) -> Turn<'_> {
+        Turn {
+            _turn: self.turn.lock().await,
+            next: Some(Arc::clone(&self.next).lock_owned().await),
+        }
+    }
+
     /// `None` when the run stopped first or `open` could not put the question
     /// to anyone.
-    pub(crate) async fn ask<Open>(&self, open: Open) -> Option<Answer>
+    pub(crate) async fn ask<Open>(
+        &self,
+        next: OwnedMutexGuard<()>,
+        step: Step,
+        open: Open,
+    ) -> Option<Answer>
     where
         Open: Future<Output = bool>,
     {
-        let _turn = self.turn.lock().await;
         let (sender, answer) = oneshot::channel();
         {
             let mut slot = self.slot();
             if slot.closed {
                 return None;
             }
-            slot.waiting = Some(sender);
+            slot.waiting = Some(Waiting {
+                step,
+                answer: sender,
+                next,
+            });
         }
         if !open.await {
             self.slot().waiting = None;
@@ -161,8 +213,8 @@ impl Questions {
         answer
     }
 
-    /// The open question's answer channel, taken so only one reply decides it.
-    pub(crate) fn take(&self) -> Option<oneshot::Sender<Answer>> {
+    /// The open question, taken so only one reply decides it.
+    pub(crate) fn take(&self) -> Option<Waiting> {
         self.slot().waiting.take()
     }
 
