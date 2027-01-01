@@ -36,7 +36,7 @@ use oga_providers::{
 };
 use oga_runner::{ProviderRunner, RunRequest, Termination};
 use oga_store::{Store, StoreError, append_event};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
@@ -493,7 +493,7 @@ pub(crate) async fn run(turn: AcpTurn<'_>) -> Result<AcpEnd, LifecycleError> {
     }
     let mut worker = outcome(ended, run.was_cancelled(), &transcript, &diagnostics.stderr);
     worker.output = transcript.with_earlier_answers(worker.output);
-    let usage = transcript.usage(task.cost_usd);
+    let usage = transcript.usage(charged_for_session(&turn)?);
     let settled = settle_task(
         store,
         task,
@@ -506,6 +506,43 @@ pub(crate) async fn run(turn: AcpTurn<'_>) -> Result<AcpEnd, LifecycleError> {
         task: settled,
         worker,
     })))
+}
+
+/// How much of this turn's session the task has already paid for.
+fn charged_for_session(turn: &AcpTurn<'_>) -> Result<f64, LifecycleError> {
+    let AcpStart::Restore { session_id, .. } = &turn.start else {
+        return Ok(0.0);
+    };
+    let charged = last_charged_total(turn.store, &turn.task.id, session_id, turn.turn_id)?;
+    Ok(charged.or(turn.task.cost_usd).unwrap_or_default())
+}
+
+/// The session's total when an earlier turn last charged it. A turn that was
+/// interrupted reported a total but never charged it.
+fn last_charged_total(
+    store: &Store,
+    task_id: &str,
+    session_id: &str,
+    turn_id: i64,
+) -> Result<Option<f64>, StoreError> {
+    store.with_connection(|connection| {
+        Ok(connection
+            .query_row(
+                "SELECT json_extract(payload,'$.cost.amount') FROM task_events
+                 WHERE task_id=?1 AND event_type='agent.usage_update' AND turn_id<>?3
+                   AND json_extract(payload,'$.cost.amount') IS NOT NULL
+                   AND turn_id IN (
+                     SELECT id FROM task_turns WHERE task_id=?1 AND status<>'interrupted')
+                   AND turn_id IN (
+                     SELECT turn_id FROM task_events
+                     WHERE task_id=?1 AND event_type IN ('session_captured','session_reused')
+                       AND json_extract(payload,'$.acpSessionId')=?2)
+                 ORDER BY id DESC LIMIT 1",
+                params![task_id, session_id, turn_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    })
 }
 
 const CONTINUE_AFTER_TURN_ERROR: &str = "Your last step stopped on an error inside the worker, not in your work. Continue from where you stopped, without redoing finished steps.";
@@ -1420,11 +1457,9 @@ impl Transcript {
     }
 
     // ACP reports session totals, so charge only the growth since the last charge.
-    fn usage(&self, charged: Option<f64>) -> Usage {
+    fn usage(&self, charged: f64) -> Usage {
         Usage {
-            cost_usd: self
-                .session_cost
-                .map(|total| (total - charged.unwrap_or_default()).max(0.0)),
+            cost_usd: self.session_cost.map(|total| (total - charged).max(0.0)),
             ..Usage::default()
         }
     }

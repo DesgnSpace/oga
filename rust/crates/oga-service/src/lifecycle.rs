@@ -597,12 +597,11 @@ pub(crate) async fn run_task_with_session_and_active(
         };
         apply_estimated_cost(&mut run.usage, profile.provider, &task.model).await;
         let retry_session = session_id.clone().or_else(|| run.session_id.clone());
-        if aborted_turn(&run.stdout).is_some()
-            && profile.command.is_none()
-            && retry_session.is_some()
-            && retries < MAX_ABORT_RETRIES
-            && !is_out_of_allowance(&provider_errors(&run))
-        {
+        let was_cut_off = aborted_turn(&run.stdout).is_some();
+        let can_reopen = profile.command.is_none() && retry_session.is_some();
+        let can_ask_again =
+            retries < MAX_ABORT_RETRIES && !is_out_of_allowance(&provider_errors(&run));
+        if was_cut_off && can_reopen && can_ask_again {
             append_retry_events(
                 &store,
                 &task,
