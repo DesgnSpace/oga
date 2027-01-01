@@ -535,6 +535,7 @@ const TraceRowView = React.memo(function TraceRowView({
   }`;
   // Matches both a lone card's `subagent:` id and a batch's `subagents:` id.
   const isSubagentRow = row.nodeId?.startsWith("subagent") ?? false;
+  const stateLabel = traceStateLabel(row.state);
 
   const main = row.marker === "handoff" && row.handoff !== undefined ? (
     <TraceHandoffMarker handoff={row.handoff} />
@@ -544,16 +545,17 @@ const TraceRowView = React.memo(function TraceRowView({
       {isSubagentRow && (
         <TaskStatusDot
           state={subagentIndicatorState(row.state)}
-          label={traceStateLabel(row.state)}
+          label={stateLabel}
           decorative
         />
       )}
       {row.verb !== undefined && <span className="trace-verb">{row.verb}</span>}
       <TraceTarget row={row} />
+      {row.ending !== undefined && <span className="trace-result" title={row.ending}>{row.ending}</span>}
       {showOutcome && row.preview !== undefined && <span className="trace-preview">{row.preview}</span>}
       {showOutcome && row.result !== undefined && <span className="trace-result">{row.result}</span>}
-      {row.state !== "done" && (
-        <span className="visually-hidden">{`, ${traceStateLabel(row.state).toLowerCase()}`}</span>
+      {row.state !== "done" && row.ending !== stateLabel && (
+        <span className="visually-hidden">{`, ${stateLabel.toLowerCase()}`}</span>
       )}
     </>
   );

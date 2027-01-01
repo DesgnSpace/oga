@@ -1,10 +1,11 @@
 // Turns the flat activity stream into a conversation transcript.
 
-import type { Task, TaskAttempt, TaskCompletion, TaskEventView, TaskState } from "@/bridge/types";
+import type { SubagentEnd, Task, TaskAttempt, TaskCompletion, TaskEventView, TaskState } from "@/bridge/types";
 import {
   ActivityStory,
   ActivityStoryProjection,
   deriveTurnIds,
+  endOfOpenSubagents,
   runEnding,
   type ActivityComposition,
 } from "@/domain/activity";
@@ -170,9 +171,12 @@ export class WorkSegmentCache {
   private source: TaskEventView[] | undefined;
   private sourceLength = 0;
   private activeSource: TaskEventView[] | undefined;
+  /** The rows of the whole stream that say how the subagents above them ended. */
+  private subagentEnds: TaskEventView[] = [];
 
   begin(source: TaskEventView[]): void {
     this.activeSource = source;
+    this.subagentEnds = source.filter((event) => event.openSubagents !== undefined);
   }
 
   /** The segment for this turn, composed only if the last build did not have it unchanged. */
@@ -183,6 +187,10 @@ export class WorkSegmentCache {
     compose: (composition: ActivityComposition) => WorkSegment,
   ): WorkSegment {
     const previous = this.held.get(key);
+    // The row that says how a turn's subagents ended can sit in a later turn,
+    // or be one the transcript shows as a bubble or a question.
+    const lastEvent = turn[turn.length - 1];
+    const laterEnd = lastEvent && endOfOpenSubagents(this.subagentEnds, lastEvent.id);
     const activeSource = this.activeSource;
     const append =
       previous !== undefined &&
@@ -202,6 +210,7 @@ export class WorkSegmentCache {
       append === false &&
       sameEventsAsPrevious &&
       previous.settled === options.settled &&
+      previous.laterEnd === laterEnd &&
       previous.segment.startsExpanded === options.startsExpanded;
     const entry = unchanged
       ? previous
@@ -209,9 +218,10 @@ export class WorkSegmentCache {
           const projection = previous?.projection ?? new ActivityStoryProjection();
           return {
             turn,
-            segment: compose(projection.update(turn, options.settled)),
+            segment: compose(projection.update(turn, options.settled, options.settled, laterEnd)),
             projection,
             settled: options.settled,
+            laterEnd,
           };
         })();
     this.built.set(key, entry);
@@ -233,6 +243,7 @@ interface CachedSegment {
   segment: WorkSegment;
   projection: ActivityStoryProjection;
   settled: boolean;
+  laterEnd?: SubagentEnd;
 }
 
 /** Merging replaces a revised event with a new object, so identity is the test. */

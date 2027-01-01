@@ -27,19 +27,20 @@ import { ogaResultText } from "@/domain/oga";
 import { parseRawJson } from "@/lib/raw-json";
 
 export type TraceStyle = "work" | "message" | "notice";
-export type TraceState = "running" | "needs-input" | "failed" | "interrupted" | "done";
+export type TraceState = "running" | "needs-input" | "failed" | "interrupted" | "unknown" | "done";
 
 /**
  * The shared task status indicator only knows `TaskState`, so a subagent row
- * borrows the task state whose look already matches what it means here: an
- * interrupted subagent never finished cleanly, so it reads the same as one
- * that failed outright.
+ * borrows the task state whose look already matches what it means here. One
+ * that was stopped, or whose end nobody reported, did not fail and did not
+ * succeed, so it takes the neutral look of a cancelled task.
  */
 const INDICATOR_STATE_BY_TRACE_STATE = {
   running: "running",
   "needs-input": "needs_input",
   failed: "failed",
-  interrupted: "failed",
+  interrupted: "cancelled",
+  unknown: "cancelled",
   done: "completed",
 } satisfies Record<TraceState, TaskState>;
 
@@ -52,6 +53,7 @@ const INDICATOR_LABEL_BY_TRACE_STATE = {
   "needs-input": "Needs input",
   failed: "Failed",
   interrupted: "Interrupted",
+  unknown: "Ended",
   done: "Done",
 } satisfies Record<TraceState, string>;
 
@@ -408,6 +410,8 @@ export interface TraceRow {
   verb?: string;
   target?: string;
   result?: string;
+  /** How a subagent ended when it did not simply finish, in words that stay in view while its row is closed. */
+  ending?: string;
   state: TraceState;
   event?: TaskEventView;
   expansion?: EventExpansion;
@@ -554,7 +558,7 @@ function turnRows(turn: ActivityTurn, cwd: string, live: boolean, nested: boolea
  * said label that one row instead of nesting it.
  */
 function segmentRows(segment: ActivitySegment, cwd: string, live: boolean): TraceRow[] {
-  const rows = segment.nodes.flatMap((node) => [nodeRow(node, cwd, live)]);
+  const rows = segment.nodes.map((node) => looseSubagentMessageRow(node) ?? nodeRow(node, cwd, live));
   if (segment.lead === undefined) return rows;
   const [head, ...rest] = rows;
   if (head === undefined || rest.length === 0) return rows;
@@ -567,6 +571,24 @@ function segmentRows(segment: ActivitySegment, cwd: string, live: boolean): Trac
     state: rowsState(rest, live),
     children: rest,
   }];
+}
+
+/**
+ * What a subagent said when its launch is not among these rows, such as while
+ * earlier activity is still to load. It reads as the subagent's, never as
+ * something the worker said.
+ */
+function looseSubagentMessageRow(node: ActivityNode): TraceRow | undefined {
+  if (node.type !== "message") return undefined;
+  const author = node.event.subagents?.find((link) => link.role === "member");
+  const text = eventText(node.event);
+  if (author === undefined || text === undefined) return undefined;
+  return {
+    ...blankRow(node.event.id),
+    nodeId: node.id,
+    target: subagentTitle(author.label),
+    expansion: { type: "report", text },
+  };
 }
 
 function nodesSummary(nodes: ActivityNode[], durationMs = nodesDurationMs(nodes)): string | undefined {
@@ -640,9 +662,15 @@ function subagentsRow(node: Extract<ActivityNode, { type: "subagents" }>, cwd: s
     nodeId: node.id,
     target: runningCount > 0 ? `${runningCount} of ${rows.length} subagents running` : `${rows.length} subagents`,
     result: formatDuration(nodesDurationMs([node])),
-    state: rowsState(rows, live),
+    state: subagentsState(rows, live),
     children: rows,
   };
+}
+
+function subagentsState(rows: TraceRow[], live: boolean): TraceState {
+  const state = rowsState(rows, live);
+  if (state !== "done") return state;
+  return (["interrupted", "unknown"] as const).find((end) => rows.some((row) => row.state === end)) ?? "done";
 }
 
 /** Opens onto the subagent's own calls when its provider sent them, and onto its report. */
@@ -653,12 +681,30 @@ function subagentRow(subagent: ActivitySubagent, cwd: string, live: boolean): Tr
   return {
     ...blankRow(subagent.events[0]?.id ?? 0),
     nodeId: subagent.id,
-    target: subagent.label !== undefined ? `Subagent · ${subagent.label}` : "Subagent",
+    target: subagentTitle(subagent.label),
     result: nodesSummary(subagent.nodes, subagentDurationMs(subagent)),
+    ending: subagentEnding(subagent),
     state: topState(subagent.status, live),
     expansion: subagent.report !== undefined ? { type: "report", text: subagent.report } : undefined,
     children,
   };
+}
+
+function subagentTitle(label: string | undefined): string {
+  return label !== undefined ? `Subagent · ${label}` : "Subagent";
+}
+
+function subagentEnding(subagent: ActivitySubagent): string | undefined {
+  switch (subagent.status) {
+    case "failed":
+      return subagent.reason ?? traceStateLabel("failed");
+    case "interrupted":
+      return traceStateLabel("interrupted");
+    case "unknown":
+      return subagent.report === undefined ? "No report" : undefined;
+    default:
+      return undefined;
+  }
 }
 
 function blankRow(id: number): TraceRow {
@@ -910,7 +956,7 @@ function topState(status: ActivityStatus, live: boolean): TraceState {
   if (status === "running" && live) return "running";
   if (status === "needs_input") return "needs-input";
   if (status === "failed") return "failed";
-  if (status === "interrupted") return "interrupted";
+  if (status === "interrupted" || status === "unknown") return status;
   return "done";
 }
 

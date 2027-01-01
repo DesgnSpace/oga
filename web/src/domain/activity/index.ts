@@ -6,7 +6,7 @@
 // halfway through ("Terminal" → the command it ran, "Preparing file…" → the
 // file it wrote) still gets exactly one row for it.
 
-import type { SubagentLink, TaskEventPresentation, TaskEventView } from "@/bridge/types";
+import type { SubagentEnd, SubagentLink, TaskEventPresentation, TaskEventView } from "@/bridge/types";
 import { fileChangeFromRaw } from "@/domain/changes";
 import {
   ogaCall,
@@ -36,9 +36,10 @@ export interface ReasoningPulse {
 /**
  * How a node ended. `interrupted` is a call the worker opened and never
  * closed on a turn that has since settled — it did not finish, and it is not
- * still running either.
+ * still running either. `unknown` is a subagent whose run is over and whose
+ * provider never said how it ended.
  */
-export type ActivityStatus = "running" | "needs_input" | "failed" | "interrupted" | "done";
+export type ActivityStatus = "running" | "needs_input" | "failed" | "interrupted" | "unknown" | "done";
 
 /** The timeline's top level: the run's turns, plus what sits outside them. */
 export type ActivityBlock =
@@ -74,7 +75,7 @@ export interface ActivitySegment {
 export type ActivityNode =
   | { type: "call"; call: ActivityCall }
   | { type: "message"; id: string; event: TaskEventView }
-  | { type: "thinking"; id: string; pulse: ReasoningPulse }
+  | { type: "thinking"; id: string; pulse: ReasoningPulse; events: TaskEventView[] }
   | { type: "notice"; id: string; event: TaskEventView }
   | { type: "subagents"; id: string; subagents: ActivitySubagent[] };
 
@@ -99,13 +100,15 @@ export interface ActivityCall {
  * provider reports only the launch and the answer, not the work in between.
  */
 export interface ActivitySubagent {
-  /** `subagent:<subagent id>`. */
+  /** `subagent:<subagent id>`, plus the launching row's id when an earlier launch used the same id. */
   id: string;
   label?: string;
   /** The rows that launched it, then the rows that delivered its report. */
   events: TaskEventView[];
   nodes: ActivityNode[];
   report?: string;
+  /** Why it failed, in the provider's words. */
+  reason?: string;
   status: ActivityStatus;
 }
 
@@ -291,7 +294,7 @@ export const ActivityStory = {
   responseEvent(events: TaskEventView[]): TaskEventView | undefined {
     return joinStreamedText(normalizeAntigravityEvents(events))
       .reverse()
-      .find((event) => event.kind === "message" && event.minor !== true);
+      .find((event) => event.kind === "message" && event.minor !== true && authorOf(event) === undefined);
   },
   isTechnical,
   pausedToWait,
@@ -322,14 +325,15 @@ export class ActivityStoryProjection {
     events: TaskEventView[],
     settled: boolean,
     showReceipt = settled,
+    laterEnd?: SubagentEnd,
   ): ActivityComposition {
-    const key = `${settled}|${showReceipt}`;
+    const key = `${settled}|${showReceipt}|${laterEnd}`;
     if (this.composition !== undefined && this.key === key && sameEvents(this.events, events)) {
       this.reused += 1;
       return this.composition;
     }
     this.composed += 1;
-    this.composition = ActivityStory.composeWithState(events, settled, showReceipt);
+    this.composition = ActivityStory.composeWithState(events, settled, showReceipt, laterEnd);
     // A caller appends to the array it handed over, so the held copy is what
     // makes "nothing new arrived" answerable at all.
     this.events = events.slice();
@@ -343,17 +347,23 @@ function sameEvents(left: TaskEventView[] | undefined, right: TaskEventView[]): 
   return left.every((event, index) => event === right[index]);
 }
 
+/**
+ * `laterEnd` is what the first row after these events says of the subagents
+ * they leave open, for a caller that composes one stretch of a longer run.
+ */
 function composeWithState(
   rawEvents: TaskEventView[],
   settled: boolean,
   showReceipt = settled,
+  laterEnd?: SubagentEnd,
 ): ActivityComposition {
+  const endOfOpen = (launchedAt: number) => endOfOpenSubagents(rawEvents, launchedAt) ?? laterEnd;
   const events = deriveTurnIds(joinStreamedText(withoutDuplicateHookCalls(normalizeAntigravityEvents(rawEvents))));
   const boundaries = events
     .map((event, index) => [index, event] as const)
     .filter(([, event]) => event.type === "handed_off");
   if (boundaries.length === 0) {
-    return composeTimeline(events, settled, showReceipt);
+    return composeTimeline(events, settled, showReceipt, endOfOpen);
   }
 
   const hops = boundaries.map(([, event]) => hopFromDetail(event.detail));
@@ -374,6 +384,7 @@ function composeWithState(
       segment,
       index + 1 !== segments.length || settled,
       showReceipt,
+      endOfOpen,
     ),
   );
   const earlierRuns: HandoffRun[] = composed
@@ -436,6 +447,7 @@ function composeTimeline(
   rawEvents: TaskEventView[],
   settled: boolean,
   showReceipt: boolean,
+  endOfOpen: EndOfOpen,
 ): ActivityComposition {
   const toldOnce = withoutRepeatedInstructions(
     withoutRepeatedMessages(withoutRedundantTurnFailure(rawEvents.map(retryMessage))),
@@ -474,6 +486,7 @@ function composeTimeline(
     const last = pulse[pulse.length - 1];
     const text = mergeReasoning(pulse);
     const tokens = pulseTokens;
+    const events = pulse;
     pulse = [];
     pulseTokens = 0;
     place(first, {
@@ -485,6 +498,7 @@ function composeTimeline(
         tokens: tokens > 0 ? tokens : undefined,
         seconds: eventDurationSeconds(first.createdAt, last.createdAt),
       },
+      events,
     });
   };
 
@@ -504,6 +518,7 @@ function composeTimeline(
       continue;
     }
     if (isThinkingPulse(event)) {
+      if (pulse[0] !== undefined && authorOf(pulse[0]) !== authorOf(event)) flushPulse();
       pulse.push(event);
       continue;
     }
@@ -519,6 +534,10 @@ function composeTimeline(
 
     const turn = turnFor(event);
     turn.events.push(event);
+    if (event.kind === "message" && authorOf(event) !== undefined) {
+      place(event, { type: "message", id: `message:${event.id}`, event });
+      continue;
+    }
     if (event.kind === "message") {
       turn.segments.push({ lead: event, nodes: [{ type: "message", id: `message:${event.id}`, event }] });
       continue;
@@ -528,7 +547,7 @@ function composeTimeline(
   flushPulse();
 
   const blocks: ActivityBlock[] = drafts
-    .map((draft, index) => finishTurn(draft, settled || index + 1 < drafts.length))
+    .map((draft, index) => finishTurn(draft, settled || index + 1 < drafts.length, endOfOpen))
     .filter((turn): turn is ActivityTurn => turn !== undefined)
     .map((turn) => ({ type: "turn" as const, turn }));
   if (receipt) {
@@ -548,8 +567,8 @@ function composeTimeline(
  * and once the turn itself has closed, a call it never ended reads as
  * interrupted rather than as work still in flight.
  */
-function finishTurn(draft: TurnDraft, closed: boolean): ActivityTurn | undefined {
-  const nested = nestSubagents(draft.segments.map((segment) => segment.nodes));
+function finishTurn(draft: TurnDraft, closed: boolean, endOfOpen: EndOfOpen): ActivityTurn | undefined {
+  const nested = nestSubagents(draft.segments.map((segment) => segment.nodes), endOfOpen);
   const segments = draft.segments
     .map((segment, index) => ({
       id: `segment:${draft.ordinal}:${index}`,
@@ -577,7 +596,7 @@ function turnTitle(segments: ActivitySegment[]): { title: string; id: number } |
     for (const node of segment.nodes) {
       // Codex sends its messages with an item id, so they arrive as calls.
       const event = node.type === "message" ? node.event : node.type === "call" ? node.call.event : undefined;
-      if (event?.kind !== "message") continue;
+      if (event?.kind !== "message" || authorOf(event) !== undefined) continue;
       const title = titleFromMessage(event);
       if (title !== undefined) return { title, id: event.id };
     }
@@ -748,7 +767,7 @@ function markInterrupted(nodes: ActivityNode[]): ActivityNode[] {
       const subagents = node.subagents.map((subagent) => {
         const nodes = markInterrupted(subagent.nodes);
         const status = subagent.status === "running" ? closedSubagentStatus(subagent, nodes) : subagent.status;
-        return { ...subagent, status, nodes };
+        return withLastWords({ ...subagent, status, nodes });
       });
       return { ...node, subagents };
     }
@@ -756,7 +775,7 @@ function markInterrupted(nodes: ActivityNode[]): ActivityNode[] {
   });
 }
 
-/** Claude never reports a background subagent's end, so calls that all ended are the only sign of it. */
+/** Nothing said how the subagent ended, so calls that all ended are the only sign that it did. */
 function closedSubagentStatus(subagent: ActivitySubagent, nodes: ActivityNode[]): ActivityStatus {
   const accepted = subagent.events.some((event) => event.phase === "completed");
   const calls = nodes.filter((node) => node.type === "call");
@@ -772,6 +791,19 @@ function links(event: TaskEventView, role: SubagentLink["role"]): SubagentLink[]
   return event.subagents?.filter((link) => link.role === role) ?? [];
 }
 
+/** The subagent that said or did what a row holds; `undefined` when the worker itself did. */
+function authorOf(event: TaskEventView): string | undefined {
+  return links(event, "member")[0]?.id;
+}
+
+/** How a subagent launched at a row ended, going by the rows after it that speak for every open one. */
+type EndOfOpen = (launchedAt: number) => SubagentEnd | undefined;
+
+/** What the first row past `after` that speaks for every open subagent says. */
+export function endOfOpenSubagents(events: TaskEventView[], after: number): SubagentEnd | undefined {
+  return events.find((event) => event.id > after && event.openSubagents !== undefined)?.openSubagents;
+}
+
 /** Every row a node was folded from, not only the one it shows. */
 function nodeRows(node: ActivityNode): TaskEventView[] {
   switch (node.type) {
@@ -781,6 +813,7 @@ function nodeRows(node: ActivityNode): TaskEventView[] {
     case "notice":
       return [node.event];
     case "thinking":
+      return node.events;
     case "subagents":
       return [];
   }
@@ -788,6 +821,10 @@ function nodeRows(node: ActivityNode): TaskEventView[] {
 
 interface SubagentDraft {
   id: string;
+  /** What its card is keyed by. */
+  nodeId: string;
+  /** The id of the row that launched it. */
+  launchedAt: number;
   /** Every id the launch carried, so rows that named it early still find it. */
   ids: Set<string>;
   label?: string;
@@ -801,35 +838,41 @@ interface SubagentReport {
   link: SubagentLink;
 }
 
+/** The id a launch goes by until its provider names the subagent. */
+const UNNAMED_LAUNCH = /^launch:/;
+
 /**
- * Moves each subagent's own calls and report rows under its launch, by link, across the turn's
- * segments; launches that start back to back share one node.
+ * Moves what each subagent said and did, and its report rows, under its launch, by link, across
+ * the turn's segments; launches that start back to back share one node. A provider can launch the
+ * same subagent again, so a row belongs to the nearest launch above it.
  */
-function nestSubagents(segments: ActivityNode[][]): ActivityNode[][] {
+function nestSubagents(segments: ActivityNode[][], endOfOpen: EndOfOpen): ActivityNode[][] {
   const drafts: SubagentDraft[] = [];
-  const byId = new Map<string, SubagentDraft>();
   const launched = new Map<ActivityNode, SubagentDraft[]>();
   for (const node of segments.flat()) {
     const started = launchedBy(node);
     if (started.length === 0) continue;
-    for (const draft of started) for (const id of draft.ids) byId.set(id, draft);
+    for (const draft of started) {
+      if (drafts.some((earlier) => earlier.nodeId === draft.nodeId)) draft.nodeId += `:${draft.launchedAt}`;
+    }
     drafts.push(...started);
     launched.set(node, started);
   }
   if (drafts.length === 0) return segments;
 
-  const resolve = (link: SubagentLink): SubagentDraft | undefined => {
-    const found = byId.get(link.id);
+  const resolve = (link: SubagentLink, row: TaskEventView): SubagentDraft | undefined => {
+    const above = drafts.filter((draft) => draft.launchedAt <= row.id);
+    const found = findLast(above, (draft) => draft.ids.has(link.id));
     if (found !== undefined || link.label === undefined) return found;
-    // Until a launch settles, its members name the subagent only by its label.
-    const named = drafts.filter((draft) => draft.label === link.label);
+    // Until a launch settles, its members share only its label with it.
+    const named = above.filter((draft) => UNNAMED_LAUNCH.test(draft.id) && draft.label === link.label);
     return named.length === 1 ? named[0] : undefined;
   };
   const ownerOf = (node: ActivityNode): SubagentDraft | undefined => {
     const own = launched.get(node) ?? [];
     for (const row of nodeRows(node)) {
       for (const link of links(row, "member")) {
-        const owner = resolve(link);
+        const owner = resolve(link, row);
         if (owner !== undefined && !own.includes(owner)) return owner;
       }
     }
@@ -861,7 +904,7 @@ function nestSubagents(segments: ActivityNode[][]): ActivityNode[][] {
         continue;
       }
       const reports = nodeRows(node).flatMap((row) =>
-        links(row, "report").map((link) => ({ row, link, draft: resolve(link) })),
+        links(row, "report").map((link) => ({ row, link, draft: resolve(link, row) })),
       );
       for (const { row, link, draft } of reports) draft?.reports.push({ row, link });
       if (reports.length > 0 && reports.every((report) => report.draft !== undefined)) continue;
@@ -869,7 +912,7 @@ function nestSubagents(segments: ActivityNode[][]): ActivityNode[][] {
     }
     return root;
   });
-  for (const { node, drafts } of batches) node.subagents.push(...drafts.map(finishSubagent));
+  for (const { node, drafts } of batches) node.subagents.push(...drafts.map((draft) => finishSubagent(draft, endOfOpen(draft.launchedAt))));
   return nested;
 }
 
@@ -881,6 +924,8 @@ function launchedBy(node: ActivityNode): SubagentDraft[] {
   const earlier = rows.flatMap((row) => links(row, "launch"));
   const started = links(latest, "launch").map((link): SubagentDraft => ({
     id: link.id,
+    nodeId: `subagent:${link.id}`,
+    launchedAt: rows[0]?.id ?? latest.id,
     ids: new Set([link.id]),
     launch: node,
     nodes: [],
@@ -894,42 +939,67 @@ function launchedBy(node: ActivityNode): SubagentDraft[] {
   return started;
 }
 
-function finishSubagent(draft: SubagentDraft): ActivitySubagent {
+function finishSubagent(draft: SubagentDraft, endOfOpen: SubagentEnd | undefined): ActivitySubagent {
   const launchRows = nodeRows(draft.launch);
   const reports = draft.reports.slice().sort((left, right) => left.row.id - right.row.id);
   const carried = [
     ...launchRows.flatMap((row) => links(row, "launch")).filter((link) => draft.ids.has(link.id)),
     ...reports.map((report) => report.link),
   ];
+  const settling = findLast(carried, (link) => link.end !== undefined);
   const report = findLast(carried, (link) => link.report !== undefined && link.report.trim() !== "")?.report;
-  return {
-    id: `subagent:${draft.id}`,
+  return withLastWords({
+    id: draft.nodeId,
     label: draft.label,
     events: [...new Set([...launchRows, ...reports.map((entry) => entry.row)])],
     nodes: draft.nodes,
     report,
-    status: subagentStatus(draft.launch, reports, report),
-  };
+    reason: settling?.reason,
+    status: settling?.end ?? endByRows(draft.launch, reports, report) ?? endOfOpen ?? "running",
+  });
 }
 
 /**
- * Done once its report arrives; a report row still waiting keeps it running.
- * A launching call reaching its own terminal phase is not that report — a
- * fire-and-forget launch reports itself accepted long before the subagent it
- * started has anything to say, so only a failure there, or an actual report,
- * moves a subagent off "running".
+ * How the subagent's own rows say it ended when no link does. A launch that
+ * completed says only that the subagent started, and a call that asked after a
+ * subagent can come back before it is done; a notice that it finished cannot.
  */
-function subagentStatus(launch: ActivityNode, reports: SubagentReport[], report: string | undefined): ActivityStatus {
-  const row = launch.type === "call" ? launch.call.event : launch.type === "notice" ? launch.event : undefined;
-  if (row?.phase === "failed") return "failed";
-  const last = reports.at(-1);
-  if (last !== undefined) {
-    if (last.row.phase === "failed") return "failed";
-    if (last.link.report !== undefined) return "done";
-    return last.row.phase === "started" ? "running" : "done";
-  }
-  if (report !== undefined) return "done";
-  return "running";
+function endByRows(
+  launch: ActivityNode,
+  reports: SubagentReport[],
+  report: string | undefined,
+): SubagentEnd | undefined {
+  const launchRow = launch.type === "call" ? launch.call.event : launch.type === "notice" ? launch.event : undefined;
+  const last = reports.at(-1)?.row;
+  const notice = last === undefined || last.phase === "started" || isToolCall(last) ? undefined : last;
+  if (launchRow?.phase === "failed" || notice?.phase === "failed") return "failed";
+  return report !== undefined || notice !== undefined ? "done" : undefined;
+}
+
+/**
+ * The last thing a subagent said is its report when nothing else delivered
+ * one. Either way a report is told once, so that message leaves its work.
+ */
+function withLastWords(subagent: ActivitySubagent): ActivitySubagent {
+  if (subagent.status === "running") return subagent;
+  const at = findLastIndex(subagent.nodes, (node) => node.type === "message" && wholeMessage(node.event) !== undefined);
+  const node = subagent.nodes[at];
+  if (node?.type !== "message") return subagent;
+  const said = wholeMessage(node.event);
+  const report = subagent.report ?? said;
+  if (report?.trim() !== said?.trim()) return subagent;
+  return {
+    ...subagent,
+    report,
+    events: [...subagent.events, node.event],
+    nodes: subagent.nodes.filter((_, index) => index !== at),
+  };
+}
+
+/** One message a subagent sent in full, which is never a slice of a longer one. */
+function wholeMessage(event: TaskEventView): string | undefined {
+  const said = links(event, "member")[0]?.report;
+  return said !== undefined && said.trim() !== "" ? said : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -1117,6 +1187,7 @@ function withoutRepeatedMessages(events: TaskEventView[]): TaskEventView[] {
       retried = true;
       return true;
     }
+    if (authorOf(event) !== undefined) return true;
     if (event.kind === "message") {
       const words = eventText(event)?.trim();
       const repeated = retried && words !== undefined && words === said;
@@ -1217,17 +1288,22 @@ function usageWindowSummary(events: TaskEventView[]): string | undefined {
 function closingMessageId(events: TaskEventView[]): number | undefined {
   const index = findLastIndex(
     events,
-    (event) => event.kind === "message" && event.minor !== true && eventText(event) !== undefined,
+    (event) =>
+      event.kind === "message" &&
+      event.minor !== true &&
+      eventText(event) !== undefined &&
+      authorOf(event) === undefined,
   );
   if (index === -1) return undefined;
   const rest = events.slice(index + 1);
   // A run tidies up after it speaks — session bookkeeping, the worker's own
   // logging, the row that closes the task — and none of that makes the words
-  // before it something other than the closing answer. A failure does, and
-  // keeps the answer in the trace where it happened.
-  return rest.every((event) => isTechnical(event) || event.kind === "usage" || event.kind === "lifecycle")
-    ? events[index].id
-    : undefined;
+  // before it something other than the closing answer. Neither does a subagent
+  // that is still at work. A failure does, and keeps the answer in the trace
+  // where it happened.
+  const goesOn = (event: TaskEventView) =>
+    !isTechnical(event) && event.kind !== "usage" && event.kind !== "lifecycle" && authorOf(event) === undefined;
+  return rest.some(goesOn) ? undefined : events[index].id;
 }
 
 // ---------------------------------------------------------------------------
@@ -1283,15 +1359,18 @@ function isChunk(event: TaskEventView): boolean {
  * as a message between its pieces. The joined row keeps the first slice's id,
  * so a reply that is still growing stays one row. When an assistant message
  * ends, its final text replaces the slices streamed for it.
+ *
+ * The worker and each of its subagents write at the same time, so only the
+ * same author's rows continue or interrupt a text.
  */
 export function joinStreamedText(rawEvents: TaskEventView[]): TaskEventView[] {
   const events = withoutReplacedSlices(rawEvents);
   const out: TaskEventView[] = [];
   const pieces = new Map<number, string[]>();
-  let open: { kind: TaskEventView["kind"]; index: number } | undefined;
-  const continues = (event: TaskEventView): boolean => {
-    if (open === undefined || open.kind !== event.kind) return false;
-    const first = out[open.index];
+  const openBy = new Map<string | undefined, number>();
+  const continues = (index: number, event: TaskEventView): boolean => {
+    const first = out[index];
+    if (first.kind !== event.kind) return false;
     return (
       (event.turnId === undefined || first.turnId === undefined || event.turnId === first.turnId) &&
       (event.contentIndex === undefined || event.contentIndex === first.contentIndex)
@@ -1299,21 +1378,23 @@ export function joinStreamedText(rawEvents: TaskEventView[]): TaskEventView[] {
   };
 
   for (const event of events) {
-    if (!isChunk(event)) {
-      if (!isTechnical(event)) open = undefined;
+    const author = authorOf(event);
+    if (!isChunk(event) || wholeMessage(event) !== undefined) {
+      if (!isTechnical(event)) openBy.delete(author);
       out.push(event);
       continue;
     }
     const text = event.detail ?? "";
-    if (open !== undefined && continues(event)) {
-      pieces.get(open.index)?.push(text);
+    const open = openBy.get(author);
+    if (open !== undefined && continues(open, event)) {
+      pieces.get(open)?.push(text);
       continue;
     }
     // Whitespace between two stretches of another kind is only a gap in them.
     if (text.trim() === "") continue;
     out.push(event);
-    open = { kind: event.kind, index: out.length - 1 };
-    pieces.set(open.index, [text]);
+    openBy.set(author, out.length - 1);
+    pieces.set(out.length - 1, [text]);
   }
 
   for (const [index, parts] of pieces) {

@@ -295,15 +295,32 @@ export interface TaskEventView {
   /** On a streamed slice of text or thinking: the block of its message it belongs to. */
   contentIndex?: number;
   subagents?: SubagentLink[];
+  /**
+   * How every subagent launched above this row ended, when nothing about that
+   * subagent itself says so. The first such row after a launch settles it.
+   */
+  openSubagents?: SubagentEnd;
 }
 
-/** A row `launch`es a subagent, is a call it ran as a `member`, or delivers its `report` without being the launch. */
+/** A row `launch`es a subagent, is something it did as a `member`, or delivers its `report` without being the launch. */
 export interface SubagentLink {
   id: string;
   role: "launch" | "member" | "report";
   label?: string;
+  /**
+   * What the subagent said back. On a `member` row it is one whole message of
+   * the subagent's own, and its last one stands as the report of a launch that
+   * carries none.
+   */
   report?: string;
+  /** How the subagent ended, once this row settles it. */
+  end?: SubagentEnd;
+  /** Why it failed, in the provider's words. */
+  reason?: string;
 }
+
+/** `interrupted`: its run stopped first. `unknown`: its run is over and the provider never said how it ended. */
+export type SubagentEnd = "done" | "failed" | "interrupted" | "unknown";
 
 /** Which two sides a task diff compared. */
 export type TaskDiffBasis = "branch" | "working_tree";
