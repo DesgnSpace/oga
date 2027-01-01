@@ -13,6 +13,7 @@ import {
   ActivityTurn,
   callDurationMs,
   isToolCall,
+  memberLink,
   nodesCallCount,
   nodesDurationMs,
   ReasoningPulse,
@@ -394,6 +395,7 @@ function newestTodoItems(events: TaskEventView[]): TodoItem[] | undefined {
   for (let at = events.length - 1; at >= 0; at -= 1) {
     const event = events[at];
     if (event?.presentation?.type !== "todo" || event.rawText === undefined) continue;
+    if (memberLink(event) !== undefined) continue;
     const items = todoItems(event.rawText);
     if (items !== undefined) return items;
   }
@@ -410,7 +412,7 @@ export interface TraceRow {
   verb?: string;
   target?: string;
   result?: string;
-  /** How a subagent ended when it did not simply finish, in words that stay in view while its row is closed. */
+  /** How a subagent ended when it did not simply finish. It stays in view while its row is closed. */
   ending?: string;
   state: TraceState;
   event?: TaskEventView;
@@ -558,7 +560,7 @@ function turnRows(turn: ActivityTurn, cwd: string, live: boolean, nested: boolea
  * said label that one row instead of nesting it.
  */
 function segmentRows(segment: ActivitySegment, cwd: string, live: boolean): TraceRow[] {
-  const rows = segment.nodes.map((node) => looseSubagentMessageRow(node) ?? nodeRow(node, cwd, live));
+  const rows = segment.nodes.map((node) => looseSubagentRow(node) ?? nodeRow(node, cwd, live));
   if (segment.lead === undefined) return rows;
   const [head, ...rest] = rows;
   if (head === undefined || rest.length === 0) return rows;
@@ -574,13 +576,18 @@ function segmentRows(segment: ActivitySegment, cwd: string, live: boolean): Trac
 }
 
 /**
- * What a subagent said when its launch is not among these rows, such as while
- * earlier activity is still to load. It reads as the subagent's, never as
- * something the worker said.
+ * What a subagent said or thought while its launch is not loaded. It must not
+ * read as the worker's own words.
  */
-function looseSubagentMessageRow(node: ActivityNode): TraceRow | undefined {
+function looseSubagentRow(node: ActivityNode): TraceRow | undefined {
+  if (node.type === "thinking") {
+    const author = node.events[0] && memberLink(node.events[0]);
+    if (author === undefined) return undefined;
+    const row = thinkingRow(node.pulse);
+    return { ...row, nodeId: node.id, target: `${subagentTitle(author.label)} · ${row.target}` };
+  }
   if (node.type !== "message") return undefined;
-  const author = node.event.subagents?.find((link) => link.role === "member");
+  const author = memberLink(node.event);
   const text = eventText(node.event);
   if (author === undefined || text === undefined) return undefined;
   return {

@@ -199,7 +199,6 @@ function patchLine(line: string): DiffLine {
   return { kind: "context", text: line };
 }
 
-/** Collects the hunks of a patch text under the file each one belongs to. */
 class PatchReader {
   readonly changes: FileChange[] = [];
   private lines: DiffLine[] = [];
@@ -281,9 +280,8 @@ function headerPath(line: string): string | undefined {
 }
 
 /**
- * Gathers changes under the file they belong to. A payload can name one file
- * by its full path and again from the project folder, and can repeat an edit
- * without saying which file it was.
+ * A payload can name one file by its full path and again from the project
+ * folder, and can repeat an edit without saying which file it was.
  */
 function onePerFile(found: FileChange[]): FileChange[] {
   const byPath = new Map<string | undefined, FileChange>();
@@ -313,7 +311,6 @@ function onePerFile(found: FileChange[]): FileChange[] {
   return rest.length > 0 ? [...named, { blocks: rest }] : named;
 }
 
-/** Whether a full path ends in a relative one. */
 function endsWithPath(fullPath: string, path: string): boolean {
   return fullPath.startsWith("/") && !path.startsWith("/") && fullPath.endsWith(`/${path}`);
 }
@@ -569,7 +566,7 @@ export class RunChangeProjection {
 
     const wholeDiffs = codexWholeDiffs(event, raw);
     if (wholeDiffs !== undefined) {
-      for (const { path, blocks } of wholeDiffs) this.keep(relativePath(path, cwd), CODEX_EDIT, blocks);
+      for (const { path, blocks } of wholeDiffs) this.keepWholeDiff(relativePath(path, cwd), event.id, blocks);
       return;
     }
 
@@ -596,7 +593,7 @@ export class RunChangeProjection {
     if (event.actionId !== undefined) this.calls.set(event.actionId, { edit, paths, ended: endsCall(event) });
   }
 
-  /** Records what one edit did to a file, in place of what it was last said to do. */
+  /** Replaces what the same edit was last said to do to the file. */
   private keep(path: string, edit: string, blocks: DiffLine[][]): void {
     let file = this.files.get(path);
     // A file named without its lines belongs in the list, and adds nothing to one that is there.
@@ -608,6 +605,13 @@ export class RunChangeProjection {
     file.edits.set(edit, blocks);
     this.touched.add(file);
     this.stale = true;
+  }
+
+  /** Keeps a file's diff since its last commit, in place of the earlier one it grew from. */
+  private keepWholeDiff(path: string, eventId: number, blocks: DiffLine[][]): void {
+    const held = [...(this.files.get(path)?.edits ?? [])].reverse();
+    const grownFrom = held.find(([edit, earlier]) => edit.startsWith(CODEX_EDIT) && startsFromSameCommit(earlier, blocks));
+    this.keep(path, grownFrom?.[0] ?? `${CODEX_EDIT}${eventId}`, blocks);
   }
 
   /** Takes back a call's edits to the files its newer row no longer lists. */
@@ -646,14 +650,32 @@ function namedPath(event: TaskEventView): string | undefined {
   return event.presentation?.path || undefined;
 }
 
-/** Every Codex edit of a file is kept as this one. */
-const CODEX_EDIT = "codex";
+const CODEX_EDIT = "codex:";
 
 /**
- * The files a Codex edit names, each with its whole diff so far. So the newest
- * diff of a file takes in every one before it, unlike other providers, whose
- * diffs each hold one edit.
+ * Whether two diffs of a file count from the same commit. The lines a diff
+ * takes out are that commit's own, while a line it adds can be rewritten later.
  */
+function startsFromSameCommit(earlier: DiffLine[][], newer: DiffLine[][]): boolean {
+  const kind = writtenLines(earlier, "removed").length > 0 ? "removed" : "added";
+  const lines = writtenLines(earlier, kind);
+  const left = writtenLines(newer, kind);
+  let kept = 0;
+  for (const line of lines) {
+    const at = left.indexOf(line);
+    if (at === -1) continue;
+    left.splice(at, 1);
+    kept += 1;
+  }
+  return kept * 2 >= lines.length;
+}
+
+/** The changed lines of one kind, without the blank ones that match anywhere. */
+function writtenLines(blocks: DiffLine[][], kind: DiffKind): string[] {
+  return blocks.flat().flatMap((line) => (line.kind === kind && line.text.trim() !== "" ? [line.text] : []));
+}
+
+/** The files a Codex edit names, each with its whole diff since the last commit. */
 function codexWholeDiffs(event: TaskEventView, raw: string): { path: string; blocks: DiffLine[][] }[] | undefined {
   if (event.source !== "codex") return undefined;
   const payload = parseRawJson(raw);

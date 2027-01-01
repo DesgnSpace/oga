@@ -56,6 +56,16 @@ describe("a task waiting for other tasks", () => {
     expect(window.location.pathname).toBe("/tasks/menu");
   });
 
+  it("names exactly the ones still awaited when the task is set to run again", () => {
+    const menu: Prerequisite = { id: "menu", title: "Draft the menu", state: "completed", awaited: true };
+    const shop: Prerequisite = { id: "shop", title: "Buy the food", state: "completed", awaited: false };
+    const table: Prerequisite = { id: "table", title: "Set the table", state: "running", awaited: true };
+
+    expect(notice(waiting([menu, shop, table]))).toBe("Waiting for “Draft the menu” and “Set the table” to finish");
+    cleanup();
+    expect(notice(waiting([menu, shop]))).toBe("Waiting for “Draft the menu” to finish again");
+  });
+
   it("falls back to the wait's own names when every prerequisite finished once", () => {
     expect(notice(waiting([{ id: "menu", title: "Draft the menu", state: "completed" }], "Draft the menu")))
       .toBe("Waiting for Draft the menu to finish again");

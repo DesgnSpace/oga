@@ -7,14 +7,10 @@ const MAX_TITLE_CHARS = 80;
 
 export interface StopWords {
   headline: string;
-  /** One line that adds to the headline. */
   reason?: string;
 }
 
-/**
- * Says why a task stopped from what was stored with it. `deniedPaths` are the
- * files or folders it would need access to.
- */
+/** `deniedPaths` are the files or folders the task would need access to. */
 export function stopWords(completion: TaskCompletion | undefined, stored: string | undefined, deniedPaths: string[]): StopWords {
   const prerequisite = endedPrerequisite(stored);
   if (completion?.dependencyBlocked) {
@@ -88,11 +84,9 @@ const OGA_SENTENCE =
   /^(?:(?:The|This) worker|Oga could not|The connection didn't|\S+ (?:needs you to sign in|couldn't connect|can't use this|declined to start))\b/;
 
 interface OgaReason {
-  /** What happened, as a sentence of its own. */
   lead: string;
-  /** What the provider said about it. */
+  /** In the provider's words. */
   cause?: string;
-  /** What to do about it. */
   advice?: string;
 }
 

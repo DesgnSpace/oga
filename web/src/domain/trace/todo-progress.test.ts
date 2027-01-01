@@ -32,6 +32,16 @@ function call(id: number): TaskEventView {
 }
 
 describe("latestTodoProgress", () => {
+  it("keeps the worker's own list while a subagent writes one of its own", () => {
+    const own = todoEvent(1, [{ content: "Serve dinner", status: "in_progress" }]);
+    const subagents = [
+      { ...todoEvent(2, [{ content: "Peel the leeks", status: "in_progress" }]), subagents: [{ id: "peeler", role: "member" as const }] },
+    ];
+
+    expect(latestTodoProgress([own, ...subagents], true)?.current).toBe("Serve dinner");
+    expect(latestTodoProgress(subagents, true)).toBeUndefined();
+  });
+
   it("counts the steps done and names the one in hand", () => {
     const progress = latestTodoProgress(
       [

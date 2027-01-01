@@ -87,11 +87,12 @@ export interface TaskHoldView {
   expiresAt: string;
 }
 
-/** A task another one waits for, as it stands now. */
 export interface Prerequisite {
   id: string;
   title?: string;
   state: TaskState;
+  /** Whether it still has to end. One that already ended is awaited when this task is set to run again. */
+  awaited?: boolean;
 }
 
 export type TaskKind = "delegated" | "orchestrator";
@@ -308,9 +309,8 @@ export interface SubagentLink {
   role: "launch" | "member" | "report";
   label?: string;
   /**
-   * What the subagent said back. On a `member` row it is one whole message of
-   * the subagent's own, and its last one stands as the report of a launch that
-   * carries none.
+   * What the subagent said back. On a `member` row it is one whole message, and
+   * the last one is the report of a launch that carries none.
    */
   report?: string;
   /** How the subagent ended, once this row settles it. */

@@ -727,7 +727,7 @@ function foldCalls(events: TaskEventView[]): CallFolds {
   for (const call of opened) if (!first.has(call.actionId)) first.set(call.actionId, call);
   for (const call of opened) {
     // A subagent's own call belongs to its subagent, not under the launching call.
-    if (call.events.some((event) => links(event, "member").length > 0)) continue;
+    if (call.events.some((event) => memberLink(event) !== undefined)) continue;
     const parent = parentActionId(call.row);
     const owner = parent === undefined ? undefined : first.get(parent);
     if (owner === undefined || owner === call) continue;
@@ -792,8 +792,12 @@ function links(event: TaskEventView, role: SubagentLink["role"]): SubagentLink[]
 }
 
 /** The subagent that said or did what a row holds; `undefined` when the worker itself did. */
+export function memberLink(event: TaskEventView): SubagentLink | undefined {
+  return links(event, "member")[0];
+}
+
 function authorOf(event: TaskEventView): string | undefined {
-  return links(event, "member")[0]?.id;
+  return memberLink(event)?.id;
 }
 
 /** How a subagent launched at a row ended, going by the rows after it that speak for every open one. */
@@ -821,9 +825,8 @@ function nodeRows(node: ActivityNode): TaskEventView[] {
 
 interface SubagentDraft {
   id: string;
-  /** What its card is keyed by. */
   nodeId: string;
-  /** The id of the row that launched it. */
+  /** A row id, not a time. */
   launchedAt: number;
   /** Every id the launch carried, so rows that named it early still find it. */
   ids: Set<string>;
@@ -842,9 +845,8 @@ interface SubagentReport {
 const UNNAMED_LAUNCH = /^launch:/;
 
 /**
- * Moves what each subagent said and did, and its report rows, under its launch, by link, across
- * the turn's segments; launches that start back to back share one node. A provider can launch the
- * same subagent again, so a row belongs to the nearest launch above it.
+ * Moves each subagent's rows under its launch, across the turn's segments. A provider can
+ * launch the same subagent again, so a row belongs to the nearest launch above it.
  */
 function nestSubagents(segments: ActivityNode[][], endOfOpen: EndOfOpen): ActivityNode[][] {
   const drafts: SubagentDraft[] = [];
@@ -960,9 +962,8 @@ function finishSubagent(draft: SubagentDraft, endOfOpen: SubagentEnd | undefined
 }
 
 /**
- * How the subagent's own rows say it ended when no link does. A launch that
- * completed says only that the subagent started, and a call that asked after a
- * subagent can come back before it is done; a notice that it finished cannot.
+ * A completed launch says only that the subagent started, and a call that asked
+ * after one can come back before it is done; a notice that it finished cannot.
  */
 function endByRows(
   launch: ActivityNode,
@@ -998,7 +999,7 @@ function withLastWords(subagent: ActivitySubagent): ActivitySubagent {
 
 /** One message a subagent sent in full, which is never a slice of a longer one. */
 function wholeMessage(event: TaskEventView): string | undefined {
-  const said = links(event, "member")[0]?.report;
+  const said = memberLink(event)?.report;
   return said !== undefined && said.trim() !== "" ? said : undefined;
 }
 
@@ -1091,10 +1092,8 @@ export function compositionHasThinking(composition: ActivityComposition): boolea
   );
 }
 
-/** Oga's own rows that close a run. */
 const RUN_ENDING_TYPES = new Set(["completed", "failed", "blocked", "cancelled", "needs_input"]);
 
-/** Oga's own rows that open one. */
 const RUN_OPENING_TYPES = new Set(["started", "resumed", "handed_off", "follow_up_started"]);
 
 /** The row that closed the last run in these events, `undefined` while that run is still going. */
@@ -1104,9 +1103,8 @@ export function runEnding(events: TaskEventView[]): TaskEventView | undefined {
 }
 
 /**
- * The ids of the failures that only paused a task: the account ran out or the
- * connection dropped, and Oga then waited for that very thing. A failure with
- * no wait after it stopped the task, or moved it to another worker.
+ * The ids of the failures that only paused a task: Oga then waited for what the
+ * run lacked, or started over because the worker lost its session.
  */
 function pausingFailures(events: TaskEventView[]): Set<number> {
   const pausing = new Set<number>();
@@ -1114,6 +1112,7 @@ function pausingFailures(events: TaskEventView[]): Set<number> {
   for (const event of events) {
     if (RUN_OPENING_TYPES.has(event.type)) failure = undefined;
     else if (event.type === "failed") failure = event;
+    else if (event.type === "session_rejected" && failure !== undefined) pausing.add(failure.id);
     else if (event.type === "hold_armed" && failure !== undefined) {
       if (stopCode(failure) === rawString(event, "wait")) pausing.add(failure.id);
       failure = undefined;
@@ -1126,10 +1125,19 @@ function stopCode(failure: TaskEventView): string | undefined {
   return stringValue(rawObject(rawObject(rawValue(failure))?.completion)?.code);
 }
 
-/** Whether the last run in these events stopped to wait and will go on by itself. */
+/** Whether the last run in these events goes on by itself. */
 function pausedToWait(events: TaskEventView[]): boolean {
-  const ending = runEnding(events);
-  return ending?.type === "failed" && pausingFailures(events).has(ending.id);
+  const last = findLast(
+    events,
+    ({ type }) => type === "run_interrupted" || RUN_ENDING_TYPES.has(type) || RUN_OPENING_TYPES.has(type),
+  );
+  if (last === undefined) return false;
+  return startsAgain(last) || pausingFailures(events).has(last.id);
+}
+
+/** Only an interrupted run that Oga picks up again by itself counts its tries. */
+function startsAgain(event: TaskEventView): boolean {
+  return event.type === "run_interrupted" && Number.isInteger(rawObject(rawValue(event))?.attempt);
 }
 
 /** The id every report of a provider error being retried shares. */
@@ -1140,9 +1148,8 @@ function reportsProviderRetry(event: TaskEventView): boolean {
 }
 
 /**
- * Leaves the wait as the one line for a run that only paused: it names the
- * reason and when the task goes on, so the failure, the retries before it and
- * the provider's own words for the limit go.
+ * Leaves out a failure that only paused a run, and the retries and provider's
+ * words before it: the line after it names the reason.
  */
 function mergeWaits(events: TaskEventView[]): TaskEventView[] {
   const pausing = pausingFailures(events);
@@ -1302,7 +1309,8 @@ function closingMessageId(events: TaskEventView[]): number | undefined {
   // that is still at work. A failure does, and keeps the answer in the trace
   // where it happened.
   const goesOn = (event: TaskEventView) =>
-    !isTechnical(event) && event.kind !== "usage" && event.kind !== "lifecycle" && authorOf(event) === undefined;
+    event.type === "run_interrupted" ||
+    (!isTechnical(event) && event.kind !== "usage" && event.kind !== "lifecycle" && authorOf(event) === undefined);
   return rest.some(goesOn) ? undefined : events[index].id;
 }
 
@@ -2029,7 +2037,7 @@ function rawValue(event: TaskEventView): unknown {
   return event.rawText ? parseRawJson(event.rawText) : undefined;
 }
 
-function rawString(event: TaskEventView, key: string): string | undefined {
+export function rawString(event: TaskEventView, key: string): string | undefined {
   const found = rawObject(rawValue(event))?.[key];
   return typeof found === "string" && found !== "" ? found : undefined;
 }

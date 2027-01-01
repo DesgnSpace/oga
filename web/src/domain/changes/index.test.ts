@@ -399,6 +399,28 @@ describe("a file edited over and over", () => {
     expect(set.files.map((file) => [file.added, file.removed, file.change.blocks.length])).toEqual([[2, 2, 1]]);
   });
 
+  it("keeps the edit Codex committed when it edits the file again", () => {
+    const set = collectRunChanges(
+      [
+        codexEdit(1, "@@ -1,1 +1,1 @@\n-leek\n+pea\n"),
+        codexEdit(2, "@@ -1,2 +1,2 @@\n-leek\n-salt\n+pea\n+pepper\n"),
+        codexEdit(3, "@@ -4,1 +4,2 @@\n-stir\n+simmer\n+taste\n"),
+      ],
+      "/kitchen",
+    );
+
+    expect(set.files.map((file) => [file.added, file.removed, file.edits])).toEqual([[4, 3, 2]]);
+  });
+
+  it("counts a line Codex rewrote before any commit once", () => {
+    const set = collectRunChanges(
+      [codexEdit(1, "@@ -1,1 +1,1 @@\n-leek\n+pea\n"), codexEdit(2, "@@ -1,1 +1,1 @@\n-leek\n+bean\n")],
+      "/kitchen",
+    );
+
+    expect(set.files.map((file) => [file.added, file.removed])).toEqual([[1, 1]]);
+  });
+
   it("adds up the diffs of a worker that reports each edit on its own", () => {
     const set = collectRunChanges(
       [

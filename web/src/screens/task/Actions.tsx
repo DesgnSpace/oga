@@ -345,7 +345,6 @@ function isOutOfUsage(task: Task): boolean {
   return task.state === "failed" && ranOutOfUsage(task.completion);
 }
 
-/** What `explainBlocked` reads off a stopped task. */
 export type StoppedTask = Pick<Task, "completion" | "error"> & { scope?: TaskScope };
 
 /** Explains why a task failed, was blocked, or never started. */
@@ -1042,14 +1041,17 @@ export function WaitNotice({ task, onChanged }: { task: Task; onChanged: () => v
 /** States a prerequisite does not leave on its own, so nothing waits for it any more. */
 const ENDED_STATES: TaskState[] = ["completed", "failed", "cancelled", "blocked"];
 
-/** Names the tasks this one waits for, each linking to its own page. */
 export function PrerequisiteNotice({ task }: { task: Task }) {
   const { navigate } = useRouter();
   if (task.state !== "pending" || task.hold?.kind !== "dependency") return null;
   const prerequisites = task.prerequisites ?? [];
-  const awaited = prerequisites.filter((prerequisite) => !ENDED_STATES.includes(prerequisite.state));
-  // A task set to run again waits on tasks that already finished once.
-  const runsAgain = prerequisites.length > 0 && prerequisites.every((prerequisite) => prerequisite.state === "completed");
+  const awaited = prerequisites.filter((prerequisite) => prerequisite.awaited ?? !ENDED_STATES.includes(prerequisite.state));
+  // A task set to run again waits on tasks that already ended once. A server
+  // that does not say which are awaited leaves them all out of the list.
+  const runsAgain = awaited.length > 0
+    ? awaited.every((prerequisite) => ENDED_STATES.includes(prerequisite.state))
+    : prerequisites.length > 0 &&
+      prerequisites.every((prerequisite) => prerequisite.awaited === undefined && prerequisite.state === "completed");
 
   return (
     <p className="waiting-task" role="status">

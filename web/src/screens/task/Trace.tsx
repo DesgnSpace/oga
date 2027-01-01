@@ -575,7 +575,7 @@ const TraceRowView = React.memo(function TraceRowView({
       {row.ending !== undefined && <span className="trace-result" title={row.ending}>{row.ending}</span>}
       {showOutcome && row.preview !== undefined && <span className="trace-preview">{row.preview}</span>}
       {showOutcome && row.result !== undefined && <span className="trace-result">{row.result}</span>}
-      {row.state !== "done" && row.ending !== stateLabel && (
+      {row.style !== "message" && row.state !== "done" && row.ending !== stateLabel && (
         <span className="visually-hidden">{`, ${stateLabel.toLowerCase()}`}</span>
       )}
     </>

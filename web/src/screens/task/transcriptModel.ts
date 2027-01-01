@@ -6,6 +6,7 @@ import {
   ActivityStoryProjection,
   deriveTurnIds,
   endOfOpenSubagents,
+  rawString,
   runEnding,
   type ActivityComposition,
 } from "@/domain/activity";
@@ -272,11 +273,16 @@ function bubbleKind(title: string): BubbleKind | undefined {
   }
 }
 
-/** The bubble for an event in which the owner wrote to the worker. */
+/** `undefined` for an event in which the owner did not write to the worker. */
 export function ownerBubble(event: TaskEventView): Bubble | undefined {
   const kind = bubbleKind(event.title);
   if (kind === undefined) return undefined;
-  return { id: event.id, text: event.detail ?? bubbleFallback(kind), at: event.createdAt, kind, rawText: event.rawText };
+  return { id: event.id, text: instructionOf(event) ?? bubbleFallback(kind), at: event.createdAt, kind, rawText: event.rawText };
+}
+
+/** What the owner wrote. The detail can add Oga's reason for queueing it after the words. */
+function instructionOf(event: TaskEventView): string | undefined {
+  return rawString(event, "instruction") ?? event.detail;
 }
 
 /** Whether a message reached a worker mid-run, which goes on with the same work. */
@@ -291,7 +297,8 @@ function withoutStartedQueue(events: TaskEventView[]): TaskEventView[] {
   for (const event of events) {
     if (event.title === QUEUED_FOLLOW_UP_TITLE) queued.push(event);
     if (event.title !== STARTED_FOLLOW_UP_TITLE) continue;
-    const source = queued.find((waiting) => waiting.detail === event.detail && !started.has(waiting));
+    const instruction = instructionOf(event);
+    const source = queued.find((waiting) => instructionOf(waiting) === instruction && !started.has(waiting));
     if (source !== undefined) started.add(source);
   }
   return started.size === 0 ? events : events.filter((event) => !started.has(event));
@@ -406,6 +413,7 @@ function withoutQuestion(report: string, question: string): string {
 /** Reads a past attempt's reply off the attempt row itself, since that is the one place its curated answer lives. */
 function attemptResolver(attempt: TaskAttempt, index: number): (segment: TaskEventView[]) => ResponseBlock | undefined {
   return (segment) => {
+    if (wasCancelled(attempt, segment)) return undefined;
     if (attempt.error) {
       return {
         id: attemptResponseId(index),
@@ -417,6 +425,11 @@ function attemptResolver(attempt: TaskAttempt, index: number): (segment: TaskEve
     if (attempt.output !== "") return { id: attemptResponseId(index), text: attempt.output, error: false };
     return messageResponse(segment);
   };
+}
+
+/** The feed says it was cancelled. A task blocked before it could start is stored with the same code. */
+function wasCancelled(attempt: TaskAttempt, segment: TaskEventView[]): boolean {
+  return attempt.completion?.code === "cancelled" && runEnding(segment)?.type !== "blocked";
 }
 
 /** A run stopped on a permission or an authority the worker never held is waiting on a person, not broken. */
@@ -518,7 +531,6 @@ function pushWork(
   });
 }
 
-/** What names a turn's segment from one build to the next. */
 function turnKey(turn: TaskEventView[], cwd: string): string {
   return `${turn[0]?.id ?? REQUEST_ID}-${cwd}`;
 }
@@ -559,8 +571,8 @@ function finalResponse(task: Task, segment: TaskEventView[], live: boolean): Res
   if (live || task.state === "blocked" || task.state === "failed") return undefined;
   if (ActivityStory.pausedToWait(segment)) return undefined;
   if (task.error !== undefined && task.error !== "") {
-    // A waiting task goes on by itself, so what stopped its last run is not how it ended.
-    if (WAITING_STATES.includes(task.state)) return undefined;
+    // A waiting task goes on by itself, and the feed says when one was cancelled.
+    if (WAITING_STATES.includes(task.state) || task.state === "cancelled") return undefined;
     return { id: REQUEST_ID, text: task.error, error: true };
   }
   if (task.output !== "") {
