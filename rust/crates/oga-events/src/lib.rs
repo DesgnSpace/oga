@@ -680,7 +680,7 @@ pub fn event_views(events: Vec<TaskEvent>, timeline: &ProviderTimeline) -> Vec<T
             if provider == Provider::Cursor {
                 acp::tidy_cursor_diffs(&mut event);
             }
-            patches::keep_only_patches(&mut event);
+            patches::keep_only_patches(&mut event, timeline.cwd());
             // The row shows the payload as recorded, before the patch fills it in.
             let mut raw_text = raw_text(&event);
             // A task-tool row expands into the whole checklist, which only the
@@ -931,7 +931,7 @@ fn annotate_subagents(
             }
             Some("task_notification") => {
                 if let Some(id) = tree_value(payload, &["task_id", "taskId"]) {
-                    let failed = text_value(payload.get("status")) == Some("failed");
+                    let failed = claude_subagent_failed(text_value(payload.get("status")));
                     view.subagents.push(SubagentLink {
                         id,
                         role: SubagentRole::Report,
@@ -1886,6 +1886,10 @@ pub const ACTIVITY_SKIPPED_TITLE: &str = "Some activity was not recorded";
 /// recognise a run of them and fold it into one row.
 pub const REASONING_TITLE: &str = "Thinking";
 
+fn claude_subagent_failed(status: Option<&str>) -> bool {
+    matches!(status, Some("failed" | "error" | "cancelled"))
+}
+
 fn claude_system_view(
     event: &TaskEvent,
     provider: Provider,
@@ -1926,7 +1930,7 @@ fn claude_system_view(
         )),
         "task_notification" => {
             let status = text_value(payload.get("status"));
-            let failed = matches!(status, Some("failed" | "error" | "cancelled"));
+            let failed = claude_subagent_failed(status);
             Some(provider_view(
                 event,
                 provider,
@@ -2208,11 +2212,11 @@ fn item_event_view(
                 .copied()
                 .filter(|kind| kinds.iter().all(|other| other == kind));
             let mut presentation = file_presentation(first.to_owned());
-            presentation.change = (paths.len() > 1).then(|| {
-                let rest = paths.len() - 1;
-                format!("{rest} more file{}", if rest == 1 { "" } else { "s" })
-            });
-            let title = if paths.len() == 1 {
+            let omitted = number_u64(item.get(&oga_domain::omitted_field("changes")));
+            let rest = paths.len() as u64 - 1 + omitted.unwrap_or_default();
+            presentation.change =
+                (rest > 0).then(|| format!("{rest} more file{}", if rest == 1 { "" } else { "s" }));
+            let title = if rest == 0 {
                 "Edit file".to_owned()
             } else {
                 "Edit files".to_owned()
@@ -3953,8 +3957,18 @@ fn shell_body(command: &str) -> &str {
 /// A quote counts whether or not it arrived escaped: unwrapping the shell
 /// wrapper leaves the inner quotes still spelled `\"`.
 fn command_segments(command: &str) -> Vec<&str> {
+    joined_segments(command)
+        .into_iter()
+        .map(|(_, segment)| segment)
+        .collect()
+}
+
+/// The segments of a shell line, each with the operator before it. A line end
+/// reads as no operator.
+fn joined_segments(command: &str) -> Vec<(String, &str)> {
     let body = shell_body(command);
     let mut segments = Vec::new();
+    let mut operator = String::new();
     let mut start = 0;
     let mut quote: Option<char> = None;
     for (index, character) in body.char_indices() {
@@ -3963,18 +3977,23 @@ fn command_segments(command: &str) -> Vec<&str> {
             (Some(_), _) => {}
             (None, '\'' | '"') => quote = Some(character),
             (None, '|' | ';' | '&' | '\n') => {
-                segments.push(&body[start..index]);
+                let segment = body[start..index].trim();
+                if !segment.is_empty() {
+                    segments.push((std::mem::take(&mut operator), segment));
+                }
+                if character != '\n' {
+                    operator.push(character);
+                }
                 start = index + character.len_utf8();
             }
             (None, _) => {}
         }
     }
-    segments.push(&body[start..]);
+    let segment = body[start..].trim();
+    if !segment.is_empty() {
+        segments.push((operator, segment));
+    }
     segments
-        .into_iter()
-        .map(str::trim)
-        .filter(|segment| !segment.is_empty())
-        .collect()
 }
 
 /// The words of one segment with its preamble taken off: a leading `VAR=value`
@@ -4158,15 +4177,50 @@ fn search_command_subject(command: &str) -> Option<String> {
         .then(|| cap(&command_summary(command), 120).0)
 }
 
-/// Whether the exit code of a shell line is a search's own: `cat a | grep b`
-/// ends with what `grep` found.
+/// Whether the exit code of a shell line can only be a search's own, as in
+/// `cat a | grep b`. In `make && grep b` it can also be `make`'s.
 fn ends_with_search(command: &str) -> bool {
-    command_segments(command)
-        .into_iter()
-        .rev()
-        .map(segment_role)
-        .find(|segment| !matches!(segment, Segment::Ignored))
-        .is_some_and(|segment| matches!(segment, Segment::Role(role) if role.shows_subject()))
+    let mut last = Program::Quiet;
+    let mut other_may_have_failed = false;
+    for (operator, segment) in joined_segments(command) {
+        // What `2>&1` leaves behind once the line is split on its operators.
+        if operator == "&" && segment.chars().all(|character| character.is_ascii_digit()) {
+            continue;
+        }
+        let program = Program::of(segment);
+        match operator.as_str() {
+            "" | ";" => other_may_have_failed = false,
+            "|" => {}
+            "&&" if last == Program::Search && program == Program::Quiet => continue,
+            "&&" => other_may_have_failed |= last == Program::Other,
+            _ => return false,
+        }
+        last = program;
+    }
+    last == Program::Search && !other_may_have_failed
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Program {
+    Search,
+    /// Fails only with a message, which a search that found nothing has not.
+    Quiet,
+    Other,
+}
+
+impl Program {
+    fn of(segment: &str) -> Self {
+        if matches!(
+            command_words(segment).next(),
+            Some("cd" | "echo" | "printf" | "pwd" | "true")
+        ) {
+            return Self::Quiet;
+        }
+        match segment_role(segment) {
+            Segment::Role(role) if role.shows_subject() => Self::Search,
+            _ => Self::Other,
+        }
+    }
 }
 
 fn search_command(input: &Map<String, Value>) -> Option<String> {
@@ -7018,6 +7072,30 @@ mod tests {
         let raw = view.raw_text.expect("raw provider payload");
         let raw: Value = serde_json::from_str(&raw).expect("raw JSON");
         assert_eq!(raw["item"]["changes"][0]["patch"], patch);
+    }
+
+    #[test]
+    fn a_shortened_codex_edit_still_counts_every_file() {
+        let view = event_view(
+            &provider_event(
+                1,
+                "agent.item.completed",
+                serde_json::json!({"type": "item.completed", "item": {
+                    "id": "item-31",
+                    "type": "file_change",
+                    "changes": [
+                        {"path": "src/a.rs", "kind": "update"},
+                        {"path": "src/b.rs", "kind": "update"}
+                    ],
+                    "changes_omitted": 1998,
+                    "status": "completed"
+                }}),
+            ),
+            Provider::Codex,
+        );
+
+        let change = view.presentation.and_then(|shown| shown.change);
+        assert_eq!(change.as_deref(), Some("1999 more files"));
     }
 
     /// The started event's `query` is a draft, often empty; the completed

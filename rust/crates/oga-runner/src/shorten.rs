@@ -1,5 +1,6 @@
 //! Shortens an event that is too large to store and send whole.
 
+use oga_domain::omitted_field;
 use serde_json::Value;
 
 pub(crate) const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -9,6 +10,9 @@ pub(crate) const MAX_EVENT_BYTES: usize = 64 * 1024;
 const MIN_SHORTENED_BYTES: usize = 1024;
 
 const MARKER_BYTES: usize = 64;
+
+/// What `_omitted` and a count take beside the name of a list.
+const OMITTED_BYTES: usize = 32;
 
 /// Cuts the middle out of the largest texts until the event fits. When that is
 /// not enough, long lists lose their later items too.
@@ -29,7 +33,8 @@ pub(crate) fn shorten(payload: &mut Value) {
 }
 
 /// Makes `value` take at most `budget` bytes. An object's small fields come
-/// first, so an id, a status or an exit code outlives any list beside it.
+/// first, so an id, a status or an exit code outlives any list beside it. A
+/// list that loses items leaves their number beside it.
 fn fit(value: &mut Value, budget: usize) {
     if size(value) <= budget {
         return;
@@ -63,12 +68,22 @@ fn fit(value: &mut Value, budget: usize) {
                 let share = left / (sizes.len() - index);
                 let around = json_len(name) + 4;
                 let field = fields.get_mut(name).expect("a listed field");
-                fit(field, share.saturating_sub(around));
-                let taken = size(field) + around;
+                let items = field.as_array().map_or(0, Vec::len);
+                let count = if items > 0 {
+                    2 * around + OMITTED_BYTES
+                } else {
+                    around
+                };
+                fit(field, share.saturating_sub(count));
+                let omitted = items - field.as_array().map_or(0, Vec::len);
+                let taken = size(field) + if omitted > 0 { count } else { around };
                 if taken > left {
                     fields.remove(name);
-                } else {
-                    left -= taken;
+                    continue;
+                }
+                left -= taken;
+                if omitted > 0 {
+                    fields.insert(omitted_field(name), omitted.into());
                 }
             }
         }

@@ -1,6 +1,6 @@
 //! The files an agent reports it changed, each with the patch of that change.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::Path};
 
 use oga_domain::TaskEvent;
 use serde_json::{Map, Value};
@@ -55,7 +55,7 @@ fn has_patch(file: &Value) -> bool {
 
 /// Leaves each change in the payload once. An agent that reports patches also
 /// sends the same edits as whole files, which read as edits of their own.
-pub(crate) fn keep_only_patches(event: &mut TaskEvent) {
+pub(crate) fn keep_only_patches(event: &mut TaskEvent, cwd: Option<&Path>) {
     let patched: Vec<String> = reported_files(&event.payload)
         .into_iter()
         .flatten()
@@ -68,7 +68,7 @@ pub(crate) fn keep_only_patches(event: &mut TaskEvent) {
     if let Some(Value::Array(blocks)) = event.payload.get_mut("content") {
         blocks.retain(|block| {
             let path = block["path"].as_str().unwrap_or_default();
-            block["type"] != "diff" || !patched.iter().any(|file| is_same_file(path, file))
+            block["type"] != "diff" || !patched.iter().any(|file| is_same_file(path, file, cwd))
         });
     }
     if let Some(Value::Array(files)) = event
@@ -80,10 +80,14 @@ pub(crate) fn keep_only_patches(event: &mut TaskEvent) {
     }
 }
 
-/// Whole files come with their full path, and patches from the project folder.
-fn is_same_file(full: &str, file: &str) -> bool {
-    full.strip_suffix(file)
-        .is_some_and(|folder| folder.is_empty() || folder.ends_with('/'))
+/// Whole files come with their full path, and patches from the project: the
+/// task's folder, or the repository that folder is in.
+fn is_same_file(full: &str, file: &str, cwd: Option<&Path>) -> bool {
+    full == file
+        || cwd
+            .into_iter()
+            .flat_map(Path::ancestors)
+            .any(|project| project.join(file) == Path::new(full))
 }
 
 fn one_per_path(files: Vec<Value>) -> Vec<Value> {
@@ -98,8 +102,15 @@ fn one_per_path(files: Vec<Value>) -> Vec<Value> {
 }
 
 fn add_patch(known: &mut Map<String, Value>, file: &Value) {
-    let patches = [&known["patch"], &file["patch"]].map(|patch| patch.as_str().unwrap_or_default());
-    known.insert("patch".into(), patches.join("\n").into());
+    let patches = [known.get("patch"), file.get("patch")]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|patch| !patch.is_empty())
+        .collect::<Vec<_>>();
+    if !patches.is_empty() {
+        known.insert("patch".into(), patches.join("\n").into());
+    }
     for lines in ["additions", "deletions"] {
         let both = known.get(lines).and_then(Value::as_u64).unwrap_or_default()
             + file[lines].as_u64().unwrap_or_default();
