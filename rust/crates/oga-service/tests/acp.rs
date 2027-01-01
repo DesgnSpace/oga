@@ -1391,6 +1391,79 @@ async fn shell_scope_still_asks_about_searches_it_cannot_follow() {
     }
 }
 
+const PRINT_LINES_COMMAND: &str = "cd ROOT/rust/crates/alpha; sed -n 420,490p src/lib.rs; sed -n '12,$p' tests/run.rs; sed -n 7p ../beta/src/file.rs";
+
+#[tokio::test]
+async fn shell_scope_follows_cd_into_printing_lines_of_a_sibling_folder() {
+    let harness = shell_scope_harness();
+    fs::create_dir_all(harness.cwd.join("rust/crates/alpha")).expect("first crate");
+    fs::create_dir_all(harness.cwd.join("rust/crates/beta/src")).expect("second crate");
+    let command = PRINT_LINES_COMMAND.replace("ROOT", &harness.cwd.display().to_string());
+    let reported = harness.cwd.join("../beta/src/file.rs");
+    let dispatched = harness
+        .dispatcher
+        .dispatch(shell_scope_fixture(&harness, &command, &reported))
+        .await
+        .expect("dispatched");
+    let task = harness.settle(&dispatched.task.id).await;
+    assert_eq!(task.state, TaskState::Completed, "{task:?}");
+    assert!(task.output.contains("step: allow"), "{}", task.output);
+}
+
+/// Only `src` may be read. Each command either reads outside it, or does more
+/// than print lines and names a file that would wrongly pass as one in `src`.
+#[tokio::test]
+async fn shell_scope_still_asks_about_sed_that_leaves_the_scope_or_does_more_than_print() {
+    for (command, reported) in [
+        ("cd ./src; sed -n 1p ../../private.txt", "../../private.txt"),
+        (
+            "cd ./src; sed -n 1p linked/private.txt",
+            "linked/private.txt",
+        ),
+        ("cd ./missing; sed -n 1p ../private.txt", "../private.txt"),
+        ("cd ./src; sed -n 1p private.txt | sh", "private.txt"),
+        ("cd ./src; sed -i 1p private.txt", "private.txt"),
+        ("cd ./src; sed -n 1p private.txt -i", "private.txt"),
+        ("cd ./src; sed -n -i 1p private.txt", "private.txt"),
+        ("cd ./src; sed -n '1w out' private.txt", "private.txt"),
+        ("cd ./src; sed -n '1e cmd' private.txt", "private.txt"),
+        ("cd ./src; sed -n 's/a/b/w out' private.txt", "private.txt"),
+        ("cd ./src; sed -n '1p;2w out' private.txt", "private.txt"),
+        ("cd ./src; sed -n '1,2w p' private.txt", "private.txt"),
+        ("cd ./src; sed -n -f script private.txt", "private.txt"),
+        ("cd ./src; sed -n -e 1p private.txt", "private.txt"),
+        ("cd ./src; sed 1p private.txt", "private.txt"),
+        ("cd ./src; sed -n 1p", "private.txt"),
+        (
+            "cd ./src; sed -n 1p private.txt 2>/dev/null ../../private.txt",
+            "private.txt",
+        ),
+        (
+            "cd ./src; sed -n 1p private.txt 2>/dev/null -i",
+            "private.txt",
+        ),
+        (
+            "cd ./src; cat private.txt 2>/dev/null ../../private.txt",
+            "private.txt",
+        ),
+    ] {
+        let harness = shell_scope_harness();
+        std::os::unix::fs::symlink(&harness.cwd, harness.cwd.join("src/linked")).expect("symlink");
+        let request =
+            shell_scope_fixture(&harness, command, &harness.cwd.join(reported)).scope(TaskScope {
+                read: vec!["src/**".into()],
+                write: vec!["src/**".into()],
+            });
+        let dispatched = harness
+            .dispatcher
+            .dispatch(request)
+            .await
+            .expect("dispatched");
+        let task = harness.settle(&dispatched.task.id).await;
+        assert_eq!(task.state, TaskState::NeedsInput, "{command}: {task:?}");
+    }
+}
+
 #[tokio::test]
 async fn shell_scope_keeps_approval_when_the_tool_selects_its_own_folder_or_shell() {
     for field in ["cwd", "workdir", "directory", "working_directory", "shell"] {
