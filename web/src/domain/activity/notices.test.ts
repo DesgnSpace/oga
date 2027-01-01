@@ -22,7 +22,7 @@ function notice(id: number, type: string, title: string, extra: Partial<TaskEven
 
 const removed = (id: number, count: number) =>
   notice(id, "history_dropped", "Older activity removed", {
-    detail: `Older activity removed: ${count} update${count === 1 ? "" : "s"}`,
+    detail: `${count} update${count === 1 ? "" : "s"}`,
   });
 
 function shown(events: TaskEventView[]): string[] {
@@ -36,7 +36,7 @@ describe("removed history", () => {
   it("shows once per run, with every removed update counted", () => {
     const events = [2, 3, 1, 573].map((count, index) => removed(10 + index, count));
 
-    expect(shown(events)).toEqual(["Older activity removed: 579 updates"]);
+    expect(shown(events)).toEqual(["Older activity removed · 579 updates"]);
   });
 });
 

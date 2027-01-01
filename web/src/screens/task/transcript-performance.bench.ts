@@ -209,18 +209,18 @@ function projectionBenchmark(
     const events = Array.from({ length: size }, (_, index) => makeEvent(index + 1));
     const projection = new ActivityStoryProjection();
     const initialStart = performance.now();
-    const optimizedInitial = projection.update(events, false, undefined);
+    const optimizedInitial = projection.update(events, false);
     initialTimes.push(performance.now() - initialStart);
-    const baselineInitial = ActivityStory.composeWithState(events, false, undefined);
+    const baselineInitial = ActivityStory.composeWithState(events, false);
     outputEquivalent &&= JSON.stringify(optimizedInitial) === JSON.stringify(baselineInitial);
 
     for (let append = 0; append < APPENDS; append += 1) {
       events.push(makeEvent(size + append + 1));
       let start = performance.now();
-      const optimized = projection.update(events, false, undefined);
+      const optimized = projection.update(events, false);
       optimizedTimes.push(performance.now() - start);
       start = performance.now();
-      const baseline = ActivityStory.composeWithState(events, false, undefined);
+      const baseline = ActivityStory.composeWithState(events, false);
       baselineTimes.push(performance.now() - start);
       outputEquivalent &&= JSON.stringify(optimized) === JSON.stringify(baseline);
       appendUpdates += 1;

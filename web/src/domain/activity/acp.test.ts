@@ -305,7 +305,7 @@ describe("a run that tidies up after it speaks", () => {
   const done = row(14, { type: "completed", source: "broker", kind: "lifecycle", phase: "completed", title: "Task completed" });
 
   function answerStaysInTheTrace(events: TaskEventView[]): boolean {
-    return ActivityStory.composeWithState(events, true, undefined, true).blocks.some(
+    return ActivityStory.composeWithState(events, true, true).blocks.some(
       (block) =>
         block.type === "turn" &&
         block.turn.segments.some((segment) =>
@@ -395,7 +395,7 @@ describe("whole runs, as the daemon served them", () => {
   }
 
   function storyRows(events: TaskEventView[]): TraceRow[] {
-    const composition = ActivityStory.composeWithState(events, true, undefined, true);
+    const composition = ActivityStory.composeWithState(events, true, true);
     return TraceVisibility.interleavedRows(composition, "/Users/malico/desgn/oga", false).filter(
       (row) => !row.isTechnical,
     );
@@ -403,7 +403,7 @@ describe("whole runs, as the daemon served them", () => {
 
   it("reads an Antigravity probe as the three calls it made and nothing else", async () => {
     const events = await run("antigravity-acp-probe");
-    const composition = ActivityStory.composeWithState(events, true, undefined, true);
+    const composition = ActivityStory.composeWithState(events, true, true);
     const calls = compositionCalls(composition.blocks);
 
     // Both edits carry the same file and the same title; only their call ids
@@ -419,7 +419,7 @@ describe("whole runs, as the daemon served them", () => {
 
   it("reads every command in a resumed Claude run as one call under its final name", async () => {
     const events = await run("claude-acp-resumed");
-    const calls = compositionCalls(ActivityStory.composeWithState(events, true, undefined, true).blocks);
+    const calls = compositionCalls(ActivityStory.composeWithState(events, true, true).blocks);
     const commands = calls.filter((call) => call.event.kind === "command");
     const streamed = new Set(
       events.filter((event) => event.kind === "command" && event.actionId !== undefined).map((event) => event.actionId),
@@ -436,7 +436,7 @@ describe("whole runs, as the daemon served them", () => {
 
   it("keeps a finished command's output on the call it settles", async () => {
     const events = await run("claude-acp-resumed");
-    const calls = compositionCalls(ActivityStory.composeWithState(events, true, undefined, true).blocks);
+    const calls = compositionCalls(ActivityStory.composeWithState(events, true, true).blocks);
     const finished = calls.filter((call) => call.event.kind === "command" && call.status === "done");
 
     expect(finished.length).toBeGreaterThan(0);
@@ -452,7 +452,7 @@ describe("a Command Code run", () => {
   async function rows(): Promise<TraceRow[]> {
     // SAFETY: the fixture is the Rust mapper's `TaskEventView[]` for a recorded run.
     const events = (await Bun.file(new URL("./fixtures/command-code.json", import.meta.url)).json()) as TaskEventView[];
-    const composition = ActivityStory.composeWithState(events, true, undefined, true);
+    const composition = ActivityStory.composeWithState(events, true, true);
     return TraceVisibility.interleavedRows(composition, "/Users/malico/desgn/oga", false).filter(
       (row) => !row.isTechnical,
     );
@@ -499,7 +499,7 @@ describe("a Cursor run", () => {
   async function rows(): Promise<TraceRow[]> {
     // SAFETY: the fixture is the Rust mapper's `TaskEventView[]` for a recorded run.
     const events = (await Bun.file(new URL("./fixtures/cursor.json", import.meta.url)).json()) as TaskEventView[];
-    const composition = ActivityStory.composeWithState(events, true, undefined, true);
+    const composition = ActivityStory.composeWithState(events, true, true);
     const flat = (row: TraceRow): TraceRow[] => [row, ...row.children.flatMap(flat)];
     return TraceVisibility.interleavedRows(composition, "/home/dev/desgn/oga", false)
       .flatMap(flat)
@@ -585,7 +585,7 @@ describe("a Claude shell call titled only \"Terminal\"", () => {
   }
 
   function rows(events: TaskEventView[]): TraceRow[] {
-    const composition = ActivityStory.composeWithState(events, true, undefined, true);
+    const composition = ActivityStory.composeWithState(events, true, true);
     return TraceVisibility.interleavedRows(composition, "/home/dev/desgn/oga", false).filter((row) => !row.isTechnical);
   }
 
@@ -633,7 +633,7 @@ describe("a Claude run while it works", () => {
 
   /** The panel's rows while the run is live, from the events so far. */
   function liveRows(events: TaskEventView[]): TraceRow[] {
-    const composition = ActivityStory.composeWithState(events, false, undefined);
+    const composition = ActivityStory.composeWithState(events, false);
     return withoutThinking(TraceVisibility.interleavedRows(composition, "/repo", true).filter((row) => !row.isTechnical));
   }
 
@@ -674,7 +674,7 @@ describe("a Claude run while it works", () => {
   });
 
   it("does not call a background subagent interrupted when its work all ended", async () => {
-    const composition = ActivityStory.composeWithState(await recorded(), true, undefined);
+    const composition = ActivityStory.composeWithState(await recorded(), true);
     const row = TraceVisibility.interleavedRows(composition, "/repo", false)
       .find((candidate) => candidate.nodeId === `subagent:${launch}`);
 

@@ -81,12 +81,12 @@ describe("buildTranscript work segments", () => {
     if (workItems[0]?.type !== "work" || workItems[1]?.type !== "work") throw new Error("expected work items");
     // First turn's window is id 1's timestamp through id 2's.
     expect(workItems[0].segment.id).toBe(1);
-    expect(workItems[0].segment.durationMs).toBe(1_000);
+    expect(workItems[0].segment).toMatchObject({ startedAt: events[0].createdAt, lastEventAt: events[1].createdAt });
     expect(workItems[0].segment.startsExpanded).toBe(false);
     // Second turn starts fresh at id 3 rather than carrying the first
     // turn's span forward.
     expect(workItems[1].segment.id).toBe(3);
-    expect(workItems[1].segment.durationMs).toBe(2_000);
+    expect(workItems[1].segment).toMatchObject({ startedAt: events[2].createdAt, lastEventAt: events[4].createdAt });
     expect(workItems[1].segment.startsExpanded).toBe(true);
   });
 
@@ -101,7 +101,7 @@ describe("buildTranscript work segments", () => {
     const workItems = items.filter((item) => item.type === "work");
     expect(workItems.length).toBe(1);
     if (workItems[0]?.type !== "work") throw new Error("expected a work item");
-    expect(workItems[0].segment.durationMs).toBe(2_000);
+    expect(workItems[0].segment).toMatchObject({ startedAt: events[0].createdAt, lastEventAt: events[2].createdAt });
   });
 
   it("keeps one segment when every event shares the same turn id", () => {
@@ -233,7 +233,7 @@ describe("currentRunEvents", () => {
   });
 
   it("leaves a past run's work out once a follow-up opens a new one", () => {
-    const followUp: TaskEventView = { ...event(2, undefined, "Follow-up queued"), detail: "and the tests" };
+    const followUp: TaskEventView = { ...event(2, undefined, "Follow-up started"), detail: "and the tests" };
     const items = buildTranscript(task({ state: "running" }), [event(1, 10), followUp, event(3, 11)]);
 
     expect(currentRunEvents(items).map((event) => event.id)).toEqual([3]);

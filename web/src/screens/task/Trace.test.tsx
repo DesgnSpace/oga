@@ -89,7 +89,7 @@ describe("TraceRows", () => {
       expansion: { type: "content", text: "Please continue from the saved brief.", language: "plain", hiddenLines: 0 },
     })]} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Show preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "resume task" }));
 
     expect(screen.getByText("Used oga: resume")).toBeTruthy();
     expect(screen.getByText("Message:")).toBeTruthy();

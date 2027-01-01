@@ -5,8 +5,8 @@ import {
   ActivityStory,
   ActivityStoryProjection,
   deriveTurnIds,
+  runEnding,
   type ActivityComposition,
-  type ActivityEnding,
 } from "@/domain/activity";
 import type { TurnMarkerKind } from "@/domain/trace";
 
@@ -31,7 +31,9 @@ export interface WorkSegment {
   cwd: string;
   live: boolean;
   startsExpanded: boolean;
-  durationMs?: number;
+  startedAt?: string;
+  /** When the run closed, or its newest event while it is still open. */
+  lastEventAt?: string;
 }
 
 export interface ResponseBlock {
@@ -109,8 +111,10 @@ export function withoutOpenQuestion(items: TranscriptItem[], task: Task): Transc
  * its own, "Worker needs input" ends the run in progress and surfaces the
  * question, and everything else accumulates into the run's collapsed
  * activity until one of those markers — or the attempt's own end — closes
- * it out with that attempt's reply. What's left after the last attempt is
- * the run still in progress, or the one the task last settled on.
+ * it out with that attempt's reply. An instruction sent to a working worker
+ * closes nothing: it stays inside the activity it arrived in. What's left
+ * after the last attempt is the run still in progress, or the one the task
+ * last settled on.
  */
 export function buildTranscript(task: Task, events: TaskEventView[], cache = new WorkSegmentCache()): TranscriptItem[] {
   cache.begin(events);
@@ -118,7 +122,7 @@ export function buildTranscript(task: Task, events: TaskEventView[], cache = new
     { type: "bubble", bubble: { id: REQUEST_ID, text: task.prompt, at: task.createdAt, attachments: task.attachments && { taskId: task.id, paths: task.attachments } } },
   ];
 
-  let remaining = events;
+  let remaining = withoutStartedQueue(events);
   (task.attempts ?? []).forEach((attempt, index) => {
     const [ownEvents, rest] = splitAtAttemptEnd(remaining, attempt.endedAt);
     remaining = rest;
@@ -137,7 +141,7 @@ export function buildTranscript(task: Task, events: TaskEventView[], cache = new
 
 /**
  * The events of the run the task is on, oldest first: the work since the last
- * instruction or question, since one of those opens a new run. A plan the
+ * follow-up, answer or question, since one of those opens a new run. A plan the
  * worker wrote in an earlier run does not belong to this one.
  */
 export function currentRunEvents(items: TranscriptItem[]): TaskEventView[] {
@@ -175,7 +179,7 @@ export class WorkSegmentCache {
   reuse(
     key: string,
     turn: TaskEventView[],
-    options: { settled: boolean; ending?: ActivityEnding },
+    options: { settled: boolean; startsExpanded: boolean },
     compose: (composition: ActivityComposition) => WorkSegment,
   ): WorkSegment {
     const previous = this.held.get(key);
@@ -198,17 +202,16 @@ export class WorkSegmentCache {
       append === false &&
       sameEventsAsPrevious &&
       previous.settled === options.settled &&
-      previous.endingKey === endingKey(options.ending);
+      previous.segment.startsExpanded === options.startsExpanded;
     const entry = unchanged
       ? previous
       : (() => {
           const projection = previous?.projection ?? new ActivityStoryProjection();
           return {
             turn,
-            segment: compose(projection.update(turn, options.settled, options.ending)),
+            segment: compose(projection.update(turn, options.settled)),
             projection,
             settled: options.settled,
-            endingKey: endingKey(options.ending),
           };
         })();
     this.built.set(key, entry);
@@ -230,13 +233,6 @@ interface CachedSegment {
   segment: WorkSegment;
   projection: ActivityStoryProjection;
   settled: boolean;
-  endingKey: string;
-}
-
-function endingKey(ending: ActivityEnding | undefined): string {
-  return ending === undefined
-    ? ""
-    : `${ending.state}:${ending.updatedAt}:${ending.error ?? ""}:${ending.reason ?? ""}:${ending.code ?? ""}`;
 }
 
 /** Merging replaces a revised event with a new object, so identity is the test. */
@@ -245,20 +241,49 @@ function sameEvents(left: TaskEventView[], right: TaskEventView[]): boolean {
   return left.every((event, index) => event === right[index]);
 }
 
-/** What kind of turn a user instruction event opens. */
+const QUEUED_FOLLOW_UP_TITLE = "Follow-up queued";
+const STARTED_FOLLOW_UP_TITLE = "Follow-up started";
+const STEER_TITLE = "Instruction sent";
+
+/** What kind of message from the owner an event is. */
 function bubbleKind(title: string): BubbleKind | undefined {
   switch (title) {
-    case "Follow-up queued":
-    case "Follow-up started":
+    case QUEUED_FOLLOW_UP_TITLE:
+    case STARTED_FOLLOW_UP_TITLE:
     case "Resumed":
       return "resume";
     case "Question answered":
       return "reply";
-    case "Instruction sent":
+    case STEER_TITLE:
       return "steer";
     default:
       return undefined;
   }
+}
+
+/** The bubble for an event in which the owner wrote to the worker. */
+export function ownerBubble(event: TaskEventView): Bubble | undefined {
+  const kind = bubbleKind(event.title);
+  if (kind === undefined) return undefined;
+  return { id: event.id, text: event.detail ?? bubbleFallback(kind), at: event.createdAt, kind, rawText: event.rawText };
+}
+
+/** Whether a message reached a worker mid-run, which goes on with the same work. */
+function arrivesMidRun(event: TaskEventView): boolean {
+  return event.title === STEER_TITLE || event.title === QUEUED_FOLLOW_UP_TITLE;
+}
+
+/** Leaves out each queued follow-up that has started, since the run it opened shows it. */
+function withoutStartedQueue(events: TaskEventView[]): TaskEventView[] {
+  const queued: TaskEventView[] = [];
+  const started = new Set<TaskEventView>();
+  for (const event of events) {
+    if (event.title === QUEUED_FOLLOW_UP_TITLE) queued.push(event);
+    if (event.title !== STARTED_FOLLOW_UP_TITLE) continue;
+    const source = queued.find((waiting) => waiting.detail === event.detail && !started.has(waiting));
+    if (source !== undefined) started.add(source);
+  }
+  return started.size === 0 ? events : events.filter((event) => !started.has(event));
 }
 
 /** Whether a run already in progress was opened by a follow-up, an answer, a
@@ -267,8 +292,9 @@ function bubbleKind(title: string): BubbleKind | undefined {
 function hasMarkedTurn(items: TranscriptItem[]): boolean {
   return items.some((item) => {
     if (item.type === "bubble") return item.bubble.id !== REQUEST_ID;
-    if (item.type === "work") return item.segment.composition.blocks.some((block) => block.type === "handoff");
-    return false;
+    if (item.type !== "work") return false;
+    const { composition } = item.segment;
+    return composition.blocks.some((block) => block.type === "handoff") || turnEvents(composition).some(arrivesMidRun);
   });
 }
 
@@ -288,20 +314,12 @@ function walkRun(
 ): TaskEventView[] {
   let segment: TaskEventView[] = [];
   for (const event of events) {
-    const kind = bubbleKind(event.title);
-    if (kind !== undefined) {
+    const bubble = ownerBubble(event);
+    const joinsRun = segment.length > 0 && arrivesMidRun(event);
+    if (bubble !== undefined && !joinsRun) {
       flushRun(segment, items, task, cache);
       segment = [];
-      items.push({
-        type: "bubble",
-        bubble: {
-          id: event.id,
-          text: event.detail ?? bubbleFallback(kind),
-          at: event.createdAt,
-          kind,
-          rawText: event.rawText,
-        },
-      });
+      if (!repeatsLastBubble(bubble, items)) items.push({ type: "bubble", bubble });
     } else if (event.title === "Worker needs input") {
       const question = event.detail ?? "";
       flushRun(segment, items, task, cache, (run) => reportWithoutQuestion(question, run, report));
@@ -315,6 +333,12 @@ function walkRun(
     }
   }
   return segment;
+}
+
+/** A queued follow-up is recorded twice as it starts: once as the follow-up, once as the task going on. */
+function repeatsLastBubble(bubble: Bubble, items: TranscriptItem[]): boolean {
+  const last = items[items.length - 1];
+  return last?.type === "bubble" && last.bubble.kind === bubble.kind && last.bubble.text === bubble.text;
 }
 
 /**
@@ -402,9 +426,9 @@ function flushRun(
   cache: WorkSegmentCache,
   resolveResponse: (segment: TaskEventView[]) => ResponseBlock | undefined = messageResponse,
 ): void {
-  const response = resolveResponse(segment);
+  const response = ActivityStory.pausedToWait(segment) ? undefined : resolveResponse(segment);
   if (segment.length === 0 && !response) return;
-  if (segment.length > 0) pushWork(segment, items, false, false, undefined, task, cache);
+  if (segment.length > 0) pushWork(segment, items, false, false, task, cache);
   if (response) items.push({ type: "response", block: { ...response, marker: hasMarkedTurn(items) ? "response" : undefined } });
 }
 
@@ -424,7 +448,7 @@ function flushFinal(
   // The reply box shows the step a worker waits on, so its row stays out until it is answered.
   const work = request?.kind === "permission" ? segment.filter((event) => event.id !== request.eventId) : segment;
   if (work.length > 0) {
-    pushWork(work, items, live, true, undefined, task, cache);
+    pushWork(work, items, live, true, task, cache);
   }
   if (task.state === "needs_input") {
     flushOpenRequest(work, items, task, request);
@@ -453,7 +477,6 @@ function pushWork(
   items: TranscriptItem[],
   live: boolean,
   openLast: boolean,
-  ending: ActivityEnding | undefined,
   task: Task,
   cache: WorkSegmentCache,
 ): void {
@@ -463,35 +486,30 @@ function pushWork(
     const id = turn[0]?.id ?? REQUEST_ID;
     const isLive = live && isLast;
     const startsExpanded = openLast && isLast;
-    const turnEnding = isLast ? ending : undefined;
-    const key = turnKey(turn, task.cwd, turnEnding);
+    const key = turnKey(turn, task.cwd);
     items.push({
       type: "work",
       segment: cache.reuse(
         key,
         turn,
-        { settled: !isLive, ending: turnEnding },
+        { settled: !isLive, startsExpanded },
         (composition) => ({
           id,
           composition,
           cwd: task.cwd,
           live: isLive,
           startsExpanded,
-          durationMs: segmentDurationMs(turn),
+          startedAt: turn[0]?.createdAt,
+          lastEventAt: (runEnding(turn) ?? turn[turn.length - 1])?.createdAt,
         }),
       ),
     });
   });
 }
 
-/** Everything a turn's segment is composed from, so a reused one cannot be stale. */
-function turnKey(
-  turn: TaskEventView[],
-  cwd: string,
-  ending: ActivityEnding | undefined,
-): string {
-  const first = turn[0]?.id ?? REQUEST_ID;
-  return `${first}-${cwd}-${endingKey(ending)}`;
+/** What names a turn's segment from one build to the next. */
+function turnKey(turn: TaskEventView[], cwd: string): string {
+  return `${turn[0]?.id ?? REQUEST_ID}-${cwd}`;
 }
 
 /**
@@ -528,7 +546,10 @@ function messageResponse(segment: TaskEventView[]): ResponseBlock | undefined {
 
 function finalResponse(task: Task, segment: TaskEventView[], live: boolean): ResponseBlock | undefined {
   if (live || task.state === "blocked" || task.state === "failed") return undefined;
+  if (ActivityStory.pausedToWait(segment)) return undefined;
   if (task.error !== undefined && task.error !== "") {
+    // A waiting task goes on by itself, so what stopped its last run is not how it ended.
+    if (WAITING_STATES.includes(task.state)) return undefined;
     return { id: REQUEST_ID, text: task.error, error: true };
   }
   if (task.output !== "") {
@@ -544,15 +565,4 @@ function finalResponse(task: Task, segment: TaskEventView[], live: boolean): Res
 function eventText(event: TaskEventView): string | undefined {
   const text = event.presentation?.text ?? event.detail;
   return text !== undefined && text.trim() !== "" ? text : undefined;
-}
-
-function segmentDurationMs(events: TaskEventView[]): number | undefined {
-  const first = events[0];
-  const last = events[events.length - 1];
-  if (!first || !last) return undefined;
-  const from = Date.parse(first.createdAt);
-  const to = Date.parse(last.createdAt);
-  if (Number.isNaN(from) || Number.isNaN(to)) return undefined;
-  const duration = to - from;
-  return duration >= 0 ? duration : undefined;
 }

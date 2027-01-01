@@ -12,6 +12,7 @@ import {
   ActivitySubagent,
   ActivityTurn,
   callDurationMs,
+  isToolCall,
   nodesCallCount,
   nodesDurationMs,
   ReasoningPulse,
@@ -54,7 +55,7 @@ const INDICATOR_LABEL_BY_TRACE_STATE = {
   done: "Done",
 } satisfies Record<TraceState, string>;
 
-export function subagentIndicatorLabel(state: TraceState): string {
+export function traceStateLabel(state: TraceState): string {
   return INDICATOR_LABEL_BY_TRACE_STATE[state];
 }
 
@@ -362,34 +363,6 @@ export function expansionOffers(expansion: EventExpansion, event: TaskEventView)
   }
 }
 
-export function expansionLabel(expansion: EventExpansion, expanded: boolean): string {
-  const verb = expanded ? "Hide" : "Show";
-  const noun = (() => {
-    switch (expansion.type) {
-      case "changes":
-        return "changes";
-      case "command":
-        return expansion.output !== undefined ? "output" : "full command";
-      case "skill":
-        return "instructions";
-      case "prose":
-      case "thinking":
-        return "full text";
-      case "report":
-        return "answer";
-      case "detail":
-        return "full details";
-      case "content":
-        return "preview";
-      case "todo":
-        return "plan";
-      case "payload":
-        return "raw details";
-    }
-  })();
-  return `${verb} ${noun}`;
-}
-
 /** A todo list as the tray reads it: the steps, how many are done, and the
  * one being worked on. */
 export interface TodoProgress {
@@ -537,7 +510,7 @@ function blockRows(block: ActivityBlock, cwd: string, live: boolean, nested: boo
     case "turn":
       return turnRows(block.turn, cwd, live, nested);
     case "receipt":
-      return [receiptRow(block.event, block.thinkingTokens, block.usageWindow)];
+      return [receiptRow(block)];
     case "handoff":
       return [handoffRow(block.boundary)];
   }
@@ -617,10 +590,7 @@ function nodeRow(node: ActivityNode, cwd: string, live: boolean): TraceRow {
     case "message":
       return { ...workRow(node.event, cwd, live), nodeId: node.id };
     case "notice":
-      return {
-        ...(isSignal(node.event) ? signalRow(node.event, cwd) : workRow(node.event, cwd, live)),
-        nodeId: node.id,
-      };
+      return { ...eventRow(node.event, cwd, live), nodeId: node.id };
     case "thinking":
       return { ...thinkingRow(node.pulse), nodeId: node.id };
     case "subagents":
@@ -643,7 +613,7 @@ function nodeAnchorId(node: ActivityNode): number | undefined {
 }
 
 function callRow(call: ActivityCall, cwd: string, live: boolean): TraceRow {
-  const row = workRow(call.event, cwd, live);
+  const row = eventRow(call.event, cwd, live);
   return {
     ...row,
     nodeId: call.id,
@@ -709,10 +679,14 @@ function blankRow(id: number): TraceRow {
   };
 }
 
-function isSignal(event: TaskEventView): boolean {
-  return event.presentation?.type === "signal" || event.kind === "error" || event.type === "needs_input";
+function eventRow(event: TaskEventView, cwd: string, live: boolean): TraceRow {
+  return isNotice(event) ? noticeRow(event, cwd, live) : workRow(event, cwd, live);
 }
 
+/** Whether a row reports what happened to the run rather than what the worker said or did. */
+function isNotice(event: TaskEventView): boolean {
+  return event.kind === "error" || event.kind === "lifecycle" || event.presentation?.type === "signal";
+}
 
 export const TraceVisibility = {
   interleavedRows,
@@ -845,29 +819,29 @@ function thinkingRow(pulse: ReasoningPulse): TraceRow {
   };
 }
 
-function signalRow(event: TaskEventView, cwd: string): TraceRow {
+function noticeRow(event: TaskEventView, cwd: string, live: boolean): TraceRow {
+  const expansion = expansionFromEvent(event);
   const failed = event.phase === "failed" || event.presentation?.level === "error";
-  const text = eventText(event);
   return {
-    id: event.id,
-    style: "notice",
-    verb: undefined,
-    target: text !== undefined ? relativePaths(text, cwd) : undefined,
-    result: undefined,
-    state: failed ? "failed" : "done",
+    ...blankRow(event.id),
+    target: relativePaths(noticeText(event, expansion), cwd),
+    state: failed ? "failed" : eventState(event, live),
     event,
-    expansion: expansionFromEvent(event),
-    preview: undefined,
-    children: [],
-    startsExpanded: false,
-    isStepStart: false,
-    isTechnical: false,
+    expansion,
     marker: turnMarkerForEvent(event),
   };
 }
 
-function receiptRow(event: TaskEventView, thinkingTokens: number, usageWindow: string | undefined): TraceRow {
-  let text = event.phase === "failed" ? "Run failed" : "Run complete";
+/** What happened and the detail behind it, such as "Usage limit reached · resumes 18:20". */
+function noticeText(event: TaskEventView, expansion: EventExpansion | undefined): string {
+  const said = event.presentation?.text ?? event.target ?? event.detail ?? "";
+  const detail = rowText(said, expansion).trim();
+  if (detail === "") return event.title;
+  if (isToolCall(event)) return detail;
+  return detail.toLowerCase().startsWith(event.title.toLowerCase()) ? detail : `${event.title} · ${detail}`;
+}
+
+function receiptRow({ event, completed, thinkingTokens, usageWindow }: Extract<ActivityBlock, { type: "receipt" }>): TraceRow {
   const presentation = event.presentation;
   const stats: string[] = [];
   if (presentation) {
@@ -880,21 +854,11 @@ function receiptRow(event: TaskEventView, thinkingTokens: number, usageWindow: s
     if (thinkingTokens > 0) stats.push(`~${thinkingTokens.toLocaleString()} thinking`);
   }
   if (usageWindow !== undefined) stats.push(usageWindow);
-  if (stats.length > 0) text += ` · ${stats.join(" · ")}`;
+  // A run that did not complete says what it used, and its own closing row says how it ended.
+  const saysNothing = !completed && stats.length === 0;
   return {
-    id: event.id,
-    style: "notice",
-    verb: undefined,
-    target: text,
-    result: undefined,
-    state: event.phase === "failed" ? "failed" : "done",
-    event: undefined,
-    expansion: undefined,
-    preview: undefined,
-    children: [],
-    startsExpanded: false,
-    isStepStart: false,
-    isTechnical: false,
+    ...blankRow(event.id),
+    target: saysNothing ? undefined : [completed ? "Run complete" : "This run", ...stats].join(" · "),
   };
 }
 

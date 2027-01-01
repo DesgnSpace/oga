@@ -4,13 +4,14 @@ import * as React from "react";
 import { useShowTechnicalDetails } from "@/appearance";
 import { CopyButton } from "@/components/atoms/CopyButton";
 import { MarkdownContent } from "@/domain/markdown";
-import { compositionContainsNode, compositionHasThinking, type ActivityComposition } from "@/domain/activity";
+import { compositionContainsNode, compositionHasThinking, isToolCall, type ActivityComposition } from "@/domain/activity";
 import { TraceVisibility, findRevealTarget, stripTransportMarkup, turnMarkerLabel, withoutThinking, type RevealRequest, type TraceRow, type TurnMarkerKind } from "@/domain/trace";
+import { useSecondTick } from "@/lib/second-tick";
 import { ICON_SIZE, ChevronIcon, FollowUpIcon, ReplyIcon, ResponseIcon, SteerIcon } from "@/ui/icons";
 import { AttachmentsRow } from "./Attachments";
 import { ReviewContent } from "./CodeReview";
 import { RawEventDetails, TraceRows } from "./Trace";
-import type { Bubble, ResponseBlock, TranscriptItem, WorkSegment } from "./transcriptModel";
+import { ownerBubble, type Bubble, type ResponseBlock, type TranscriptItem, type WorkSegment } from "./transcriptModel";
 
 /** Whether anything in this transcript is worth turning "Show thinking" on for. */
 export function transcriptHasThinking(items: TranscriptItem[]): boolean {
@@ -148,14 +149,34 @@ const TranscriptResponse = React.memo(function TranscriptResponse({ block, quest
   );
 });
 
+/** How long a worker can go without an event before the header says how old the last one is. */
+const QUIET_AFTER_MS = 120_000;
+
 /**
  * The turn's header: a short status such as "Working · 24 min · step 1 of 5".
- * What the worker said stays in the feed below. A closed turn adds the gist
- * of what it did, since its feed is hidden.
+ * It ticks on its own, so a running clock never re-renders the feed below it.
  */
-function workStatus(segment: WorkSegment, entries: WorkEntry[], open: boolean): string {
-  const parts = [segment.live ? "Working" : "Worked"];
-  if (segment.durationMs !== undefined) parts.push(durationWords(segment.durationMs));
+function WorkStatus({ segment, progress }: { segment: WorkSegment; progress: string[] }) {
+  useSecondTick(segment.live);
+  const status = [segment.live ? "Working" : "Worked", ...workClock(segment), ...progress].join(" · ");
+  return <span className="transcript-work-label" title={status}>{status}</span>;
+}
+
+function workClock({ live, startedAt, lastEventAt }: WorkSegment): string[] {
+  if (startedAt === undefined || lastEventAt === undefined) return [];
+  const started = Date.parse(startedAt);
+  const lastEvent = Date.parse(lastEventAt);
+  if (Number.isNaN(started) || Number.isNaN(lastEvent)) return [];
+  if (!live) return [durationWords(lastEvent - started)];
+  const now = Date.now();
+  const elapsed = durationWords(now - started);
+  const quietFor = now - lastEvent;
+  return quietFor < QUIET_AFTER_MS ? [elapsed] : [elapsed, `last update ${durationWords(quietFor)} ago`];
+}
+
+/** How far the turn got. A closed turn adds the gist of what it did, since its feed is hidden. */
+function workProgress(segment: WorkSegment, entries: WorkEntry[], open: boolean): string[] {
+  const parts: string[] = [];
   const step = stepProgress(segment.composition);
   if (step !== undefined) parts.push(step);
   const calls = entries.flatMap((entry) => (entry.type === "calls" ? entry.rows : []));
@@ -163,7 +184,7 @@ function workStatus(segment: WorkSegment, entries: WorkEntry[], open: boolean): 
     const summary = callGroupSummary(calls);
     parts.push(summary.charAt(0).toLowerCase() + summary.slice(1));
   }
-  return parts.join(" · ");
+  return parts;
 }
 
 function durationWords(ms: number): string {
@@ -185,7 +206,15 @@ function stepProgress(composition: ActivityComposition): string | undefined {
   return undefined;
 }
 
-type WorkEntry = { type: "message"; row: TraceRow } | { type: "calls"; rows: TraceRow[]; key: string };
+/**
+ * One stretch of the feed: something the worker said, a run of its tool calls
+ * folded into a summary, rows that each say what happened, or the owner's
+ * message to a worker mid-run.
+ */
+type WorkEntry =
+  | { type: "message"; row: TraceRow }
+  | { type: "calls" | "lines"; rows: TraceRow[]; key: string }
+  | { type: "bubble"; bubble: Bubble };
 
 function workEntries(rows: TraceRow[]): WorkEntry[] {
   const entries: WorkEntry[] = [];
@@ -197,25 +226,31 @@ function workEntries(rows: TraceRow[]): WorkEntry[] {
           ? { ...row, children: [], result: undefined, expansion: undefined, preview: undefined }
           : row,
       });
-      for (const child of row.children) appendCallEntry(entries, child);
+      for (const child of row.children) appendRow(entries, child);
     } else {
-      appendCallEntry(entries, row);
+      appendRow(entries, row);
     }
   }
   return entries;
 }
 
-function appendCallEntry(entries: WorkEntry[], row: TraceRow): void {
+function appendRow(entries: WorkEntry[], row: TraceRow): void {
+  const bubble = row.event === undefined ? undefined : ownerBubble(row.event);
+  if (bubble !== undefined) {
+    entries.push({ type: "bubble", bubble });
+    return;
+  }
+  const type = row.event !== undefined && isToolCall(row.event) ? "calls" : "lines";
   const previous = entries[entries.length - 1];
-  if (previous?.type === "calls") previous.rows.push(row);
-  else entries.push({ type: "calls", rows: [row], key: row.nodeId ?? String(row.id) });
+  if (previous?.type === type) previous.rows.push(row);
+  else entries.push({ type, rows: [row], key: row.nodeId ?? String(row.id) });
 }
 
 type CallKind = "command" | "file-read" | "file-edit" | "search" | "tool";
 
 function callKind(row: TraceRow): CallKind {
   if (row.event?.kind === "command") return "command";
-  if (row.event?.kind === "file") {
+  if (row.event?.kind === "file" || row.event?.kind === "retry") {
     const verb = row.verb?.toLowerCase();
     if (verb?.includes("read")) return "file-read";
     if (verb?.includes("search") || verb?.includes("found")) return "search";
@@ -243,7 +278,8 @@ const CALL_KIND_WORDS: Record<CallKind, { done: string; running: string; one: st
 
 /**
  * One short line for a run of tool calls: what is running now, or at most
- * the two most telling counts, such as "Edited 4 files, ran 11 commands".
+ * the two most telling counts and how many calls failed, such as
+ * "Edited 4 files, ran 11 commands, 1 failed".
  */
 function callGroupSummary(rows: TraceRow[]): string {
   const running = [...rows].reverse().find((row) => row.state === "running");
@@ -262,6 +298,8 @@ function callGroupSummary(rows: TraceRow[]): string {
     const verb = index === 0 ? words.done : words.done.toLowerCase();
     return `${verb} ${count === 1 ? words.one : words.many(count)}`;
   });
+  const failed = rows.filter((row) => row.state === "failed").length;
+  if (failed > 0) phrases.push(rows.length === 1 ? "which failed" : `${failed} failed`);
   return phrases.join(", ");
 }
 
@@ -298,7 +336,15 @@ const TranscriptWork = React.memo(function TranscriptWork({
   }, [reveal, open, segment, onToggle]);
   if (rows.length === 0) return null;
   const entries = workEntries(rows);
-  const status = workStatus(segment, entries, open);
+  const shownEntries = open ? entries : entries.filter((entry) => entry.type === "bubble");
+  const rowProps = {
+    cwd: segment.cwd,
+    scrollRoot,
+    live: segment.live,
+    expansionState: rowExpansion,
+    onExpansionChange: onRowExpansionChange,
+    reveal,
+  };
 
   return (
     <div className="transcript-work">
@@ -306,65 +352,49 @@ const TranscriptWork = React.memo(function TranscriptWork({
         className="transcript-work-toggle"
         type="button"
         aria-expanded={open}
-        aria-label={open ? "Hide worker steps" : "Show worker steps"}
         onClick={() => onToggle(segment.id, segment.startsExpanded)}
       >
-        <span className="transcript-work-label" title={status}>{status}</span>
+        <WorkStatus segment={segment} progress={workProgress(segment, entries, open)} />
         <span className={`transcript-work-chevron${open ? " transcript-work-chevron-open" : ""}`} aria-hidden="true">
           <ChevronIcon size={ICON_SIZE.medium} />
         </span>
       </button>
-      {open && (
+      {shownEntries.length > 0 && (
         <div className="transcript-work-body">
-          {entries.map((entry) => entry.type === "message" ? (
-            <TraceRows rows={[entry.row]} cwd={segment.cwd} scrollRoot={scrollRoot} live={segment.live} reveal={reveal} key={`message:${entry.row.nodeId ?? entry.row.id}`} />
-          ) : (
-            <TranscriptCallGroup
-              key={`calls:${entry.key}`}
-              entry={entry}
-              segment={segment}
-              scrollRoot={scrollRoot}
-              rowExpansion={rowExpansion}
-              onRowExpansionChange={onRowExpansionChange}
-              reveal={reveal}
-            />
-          ))}
+          {shownEntries.map((entry) => {
+            switch (entry.type) {
+              case "bubble":
+                return <TranscriptBubble bubble={entry.bubble} key={`bubble:${entry.bubble.id}`} />;
+              case "message":
+                return <TraceRows {...rowProps} rows={[entry.row]} key={`message:${entry.row.nodeId ?? entry.row.id}`} />;
+              case "lines":
+                return <TraceRows {...rowProps} rows={entry.rows} key={`lines:${entry.key}`} />;
+              case "calls":
+                return <TranscriptCallGroup {...rowProps} rows={entry.rows} groupKey={`transcript-call-group:${segment.id}:${entry.key}`} key={`calls:${entry.key}`} />;
+            }
+          })}
         </div>
       )}
     </div>
   );
 });
 
-function TranscriptCallGroup({
-  entry,
-  segment,
-  scrollRoot,
-  rowExpansion,
-  onRowExpansionChange,
-  reveal,
-}: {
-  entry: Extract<WorkEntry, { type: "calls" }>;
-  segment: WorkSegment;
-  scrollRoot?: React.RefObject<HTMLElement | null>;
-  rowExpansion?: ReadonlyMap<string, boolean>;
-  onRowExpansionChange?: (key: string, expanded: boolean) => void;
-  reveal?: RevealRequest;
-}) {
-  const key = `transcript-call-group:${segment.id}:${entry.key}`;
+function TranscriptCallGroup({ groupKey, ...rowProps }: React.ComponentProps<typeof TraceRows> & { groupKey: string }) {
+  const { rows, expansionState, onExpansionChange, reveal } = rowProps;
   // The saved map only seeds the first render: the controller does not
   // re-render on each toggle, so reading it afterwards would go stale.
-  const [expanded, setExpanded] = React.useState(() => rowExpansion?.get(key) ?? false);
+  const [expanded, setExpanded] = React.useState(() => expansionState?.get(groupKey) ?? false);
   const toggle = () => {
     setExpanded(!expanded);
-    onRowExpansionChange?.(key, !expanded);
+    onExpansionChange?.(groupKey, !expanded);
   };
   // A reveal from the composer tray opens the group holding its row.
   React.useEffect(() => {
     if (reveal === undefined || expanded) return;
-    if (findRevealTarget(entry.rows, reveal.nodeId) === undefined) return;
+    if (findRevealTarget(rows, reveal.nodeId) === undefined) return;
     setExpanded(true);
-    onRowExpansionChange?.(key, true);
-  }, [reveal, expanded, entry.rows, key, onRowExpansionChange]);
+    onExpansionChange?.(groupKey, true);
+  }, [reveal, expanded, rows, groupKey, onExpansionChange]);
   return (
     <div className="transcript-call-group">
       <button
@@ -373,18 +403,10 @@ function TranscriptCallGroup({
         aria-expanded={expanded}
         onClick={toggle}
       >
-        {callGroupSummary(entry.rows)}
+        {callGroupSummary(rows)}
         <span className={`transcript-call-group-chevron${expanded ? " is-open" : ""}`} aria-hidden="true"><ChevronIcon size={ICON_SIZE.medium} /></span>
       </button>
-      {expanded && <TraceRows
-        rows={entry.rows}
-        cwd={segment.cwd}
-        scrollRoot={scrollRoot}
-        live={segment.live}
-        expansionState={rowExpansion}
-        onExpansionChange={onRowExpansionChange}
-        reveal={reveal}
-      />}
+      {expanded && <TraceRows {...rowProps} />}
     </div>
   );
 }

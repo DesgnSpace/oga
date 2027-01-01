@@ -3839,6 +3839,14 @@ p.waiting-task {
     padding: 0;
 }
 
+/* A line that says what happened to the run reads at the size of the tool
+   summaries beside it, and wraps so its reason and time stay in view. */
+.transcript-work-body .trace-row-notice .trace-target {
+    font-size: var(--text-lg);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .transcript-call-group-toggle {
     display: inline-flex;
     max-width: 100%;
@@ -4248,7 +4256,8 @@ p.waiting-task {
     font-size: var(--text-mono);
 }
 
-.trace-state-failed .trace-result {
+.trace-state-failed .trace-result,
+.trace-row-notice.trace-state-failed .trace-target {
     color: color-mix(in srgb, var(--color-danger) 70%, var(--color-text-muted));
 }
 

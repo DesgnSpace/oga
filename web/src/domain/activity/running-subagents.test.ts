@@ -34,7 +34,7 @@ function toolCall(id: number): TaskEventView {
 describe("runningSubagents", () => {
   it("lists every subagent still running, with what each one is doing", async () => {
     const events = beforeFirstReport(await fixture("codex"));
-    const running = runningSubagents(ActivityStory.composeWithState(events, false, undefined, false));
+    const running = runningSubagents(ActivityStory.composeWithState(events, false, false));
 
     expect(running).toHaveLength(3);
     expect(running.every((subagent) => subagent.status === "running")).toBe(true);
@@ -43,20 +43,20 @@ describe("runningSubagents", () => {
   });
 
   it("drops a subagent once its report arrives", async () => {
-    const settled = ActivityStory.composeWithState(await fixture("codex"), true, undefined, true);
+    const settled = ActivityStory.composeWithState(await fixture("codex"), true, true);
 
     expect(runningSubagents(settled)).toEqual([]);
   });
 
   it("never lists a plain tool call", () => {
-    const composition = ActivityStory.composeWithState([toolCall(1), toolCall(2)], false, undefined, false);
+    const composition = ActivityStory.composeWithState([toolCall(1), toolCall(2)], false, false);
 
     expect(compositionCalls(composition.blocks)).toHaveLength(2);
     expect(runningSubagents(composition)).toEqual([]);
   });
 
   it("stays empty when the provider reports no subagents", async () => {
-    const settled = ActivityStory.composeWithState(await fixture("pi"), true, undefined, true);
+    const settled = ActivityStory.composeWithState(await fixture("pi"), true, true);
 
     expect(runningSubagents(settled)).toEqual([]);
   });

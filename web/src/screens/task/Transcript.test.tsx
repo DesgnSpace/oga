@@ -44,7 +44,7 @@ describe("Transcript", () => {
     // SAFETY: the fixture is `event_views` output, serialized from `TaskEventView`.
     const events = (await Bun.file(recording).json()) as TaskEventView[];
     const edit = events.filter((event) => event.actionId === "toolu_01AnMUMdXTh6dLS7PZdi8QAJ" && event.phase === "started");
-    const composition = ActivityStory.composeWithState(edit, false, undefined);
+    const composition = ActivityStory.composeWithState(edit, false);
     render(<Transcript items={[{ type: "work", segment: { id: 1, composition, cwd: "/repo", live: true, startsExpanded: true } }]} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Editing a file…" }));
@@ -72,7 +72,6 @@ describe("Transcript", () => {
         cwd: "/repo",
         live: startsExpanded,
         startsExpanded,
-        durationMs: 2_000,
       },
     };
   }
@@ -87,7 +86,7 @@ describe("Transcript", () => {
   it("keeps a manual toggle through a live rerender", () => {
     const item = work(1, true);
     const view = render(<Transcript items={[item]} />);
-    const button = screen.getByRole("button", { name: "Hide worker steps" });
+    const button = screen.getByRole("button", { name: /^Working/ });
 
     fireEvent.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -118,7 +117,7 @@ describe("Transcript", () => {
     ];
     const item: TranscriptItem = {
       type: "work",
-      segment: { id: 20, composition: ActivityStory.compose(events), cwd: "/repo", live: false, startsExpanded: true, durationMs: 5_000 },
+      segment: { id: 20, composition: ActivityStory.compose(events), cwd: "/repo", live: false, startsExpanded: true },
     };
 
     const { container } = render(<Transcript items={[item]} />);
@@ -143,7 +142,7 @@ describe("Transcript", () => {
     ];
     const item: TranscriptItem = {
       type: "work",
-      segment: { id: 21, composition: ActivityStory.compose(events), cwd: "/repo", live: false, startsExpanded: true, durationMs: 1_000 },
+      segment: { id: 21, composition: ActivityStory.compose(events), cwd: "/repo", live: false, startsExpanded: true },
     };
     const saved = new Map<string, boolean>();
     const remember = (key: string, expanded: boolean) => saved.set(key, expanded);
@@ -178,7 +177,6 @@ describe("Transcript", () => {
         cwd: "/repo",
         live: false,
         startsExpanded: true,
-        durationMs: 2_000,
       },
     };
 

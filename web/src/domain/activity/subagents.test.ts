@@ -12,7 +12,7 @@ async function fixture(driver: string): Promise<TaskEventView[]> {
 }
 
 async function compose(driver: string): Promise<ActivityComposition> {
-  return ActivityStory.composeWithState(await fixture(driver), true, undefined, true);
+  return ActivityStory.composeWithState(await fixture(driver), true, true);
 }
 
 function topNodes(composition: ActivityComposition): ActivityNode[] {
@@ -119,7 +119,7 @@ describe("subagent fixtures", () => {
       const launches = new Set(
         events.filter((row) => row.subagents?.some((link) => link.role === "launch")).map((row) => row.actionId),
       );
-      const composition = ActivityStory.composeWithState(events, true, undefined, true);
+      const composition = ActivityStory.composeWithState(events, true, true);
       const nodes = allNodes(topNodes(composition));
       const outside = nodes.flatMap(rowsOf).filter((row) => launches.has(row.actionId));
       const launchRows = new Set(events.filter((row) => launches.has(row.actionId)).map((row) => row.id));
@@ -147,7 +147,7 @@ describe("subagent status while the task is still running", () => {
     expect(latestByAction.size).toBe(3);
     expect([...latestByAction.values()].every((event) => event.phase === "completed")).toBe(true);
 
-    const composition = ActivityStory.composeWithState(events, false, undefined, false);
+    const composition = ActivityStory.composeWithState(events, false, false);
     const subagents = subagentsOf(composition);
     expect(subagents).toHaveLength(3);
     expect(subagents.every((subagent) => subagent.status === "running")).toBe(true);
@@ -169,13 +169,13 @@ describe("subagent group row while some subagents are still running", () => {
     const oneReported = events.filter((event) => event.id <= 499870);
     const allReported = events.filter((event) => event.id <= 500434);
 
-    const midComposition = ActivityStory.composeWithState(oneReported, false, undefined, false);
+    const midComposition = ActivityStory.composeWithState(oneReported, false, false);
     const midBatch = findBatch(TraceRowBuilder.rows(midComposition.blocks, "/", true));
     expect(midBatch?.target).toBe("2 of 3 subagents running");
     expect(midBatch?.state).toBe("running");
     expect(midBatch?.children.map((row) => row.state).sort()).toEqual(["done", "running", "running"]);
 
-    const doneComposition = ActivityStory.composeWithState(allReported, false, undefined, false);
+    const doneComposition = ActivityStory.composeWithState(allReported, false, false);
     const doneBatch = findBatch(TraceRowBuilder.rows(doneComposition.blocks, "/", true));
     expect(doneBatch?.target).toBe("3 subagents");
     expect(doneBatch?.state).toBe("done");
