@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- A task's activity now says plainly what happened, whichever worker ran it. Commands that failed are counted, as in "Ran 3 commands, 1 failed", and waits, retries and refusals each get a line of their own.
+- When a task stops, the page says why in plain words: sign in again, the connection dropped, it ran out of time, or the worker's own reason. A task that will go on by itself shows as waiting, not as failed.
+- A task waiting for other tasks now names them, with a link to each.
+- Notifications now also tell you when a worker asks for your permission, when a run is cut off and won't restart by itself, and when a task's checkout can't be prepared. Each one shows the question or the reason.
+- While a worker runs, its clock keeps counting and tells you how long ago the last update came.
+- Subagents now show how they ended and what they reported, for more workers. Their words no longer mix with the worker's own.
+- Changed files now list every file in an edit that touched several, and no longer count the same edit twice. A small edit in a large file shows only the lines that changed.
+- The result of a command that printed a lot is no longer lost. You see the start and end of its output, and whether it worked.
+- When you send an instruction while a worker is finishing, its finished report now stays in the result instead of being replaced by its next message.
+- Reply "allow." followed by an instruction, such as "allow. You may read the docs folder", and the worker goes ahead and gets the instruction too. If your reply sets a limit, such as "allow, but only this file", the step is still refused and the worker gets your words.
+- A worker that runs into its usage limit now waits for the reset at once instead of trying again first.
+- A task that moved to another account or session now adds up its full cost. Totals from before this update stay as they were.
+- Workers printing part of a file with `sed -n` inside the approved area no longer stop to ask you.
 - If a worker returns an incomplete model list, Oga keeps the last good list and retries without you opening Settings. `oga models` tells you when the list may be incomplete.
 
 - Press ⌘K to jump to any task. It lists recent tasks first, with those that need you on top, and typing searches titles and requests in every project, archived tasks included. Use the arrow keys and Enter to open one. The search button in the sidebar still narrows the sidebar and Home.
