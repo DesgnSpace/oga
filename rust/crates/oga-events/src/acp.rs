@@ -9,11 +9,11 @@ use oga_domain::{
 use serde_json::{Map, Value};
 
 use crate::{
-    ProviderViewOptions, cap, compact_change, compact_output, exit_code, exit_summary,
-    failed_summary, file_presentation, format_cost, format_search_outcome, humanize,
+    ProviderViewOptions, cap, compact_change, compact_output, ends_with_search, exit_code,
+    exit_summary, failed_summary, file_presentation, format_cost, format_search_outcome, humanize,
     mcp_result_text, message_presentation, number_f64, number_u64, oga_operation, patch_summary,
     patches::PatchedFiles, presentation_detail, presentation_kind, presentation_target,
-    provider_view, reasoning_view, search_command, string_value, strip_terminal_codes,
+    provider_view, reasoning_view, string_value, strip_terminal_codes,
     subagents::launches_opencode2_subagent, text_value,
     tool_presentation as tool_input_presentation, tool_title_with_input, tool_verb_with_input,
     usage_presentation,
@@ -1230,7 +1230,8 @@ impl CommandExit {
         let is_search = payload
             .get("rawInput")
             .and_then(Value::as_object)
-            .is_none_or(|input| search_command(input).is_some());
+            .and_then(|input| string_value(input, &["command", "cmd"]))
+            .is_none_or(|command| ends_with_search(&command));
         provider == Provider::CommandCode
             && self.code == 1
             && self.output.as_deref() == Some("No matches found")

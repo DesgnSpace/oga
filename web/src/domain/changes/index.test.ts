@@ -402,6 +402,20 @@ describe("the rows of one call", () => {
       .toEqual([["soup.md", 1, 1]]);
   });
 
+  it("count an edit that succeeds in a later turn after the same one failed", () => {
+    const asked = edit("/kitchen/soup.md", "leek", "pea");
+    const rows = [started(1, "a", asked), { ...ended(2, "a", asked), phase: "failed" as const }, started(3, "a", asked), ended(4, "a", asked)];
+
+    expect(counts(rows.map((row) => ({ ...row, turnId: row.id < 3 ? 1 : 2 })))).toEqual([["soup.md", 1, 1]]);
+  });
+
+  it("keep a file another call deleted when an edit of it fails", () => {
+    const asked = edit("/kitchen/soup.md", "leek", "pea");
+    const deleted = { ...ended(2, "b", "{}"), title: "Delete file", presentation: { path: "/kitchen/soup.md" } } as TaskEventView;
+
+    expect(counts([started(1, "a", asked), deleted, { ...ended(3, "a", asked), phase: "failed" }])).toEqual([["soup.md", 0, 0]]);
+  });
+
   it("count both places when one patch makes the same change twice", () => {
     expect(counts([ended(1, "a", patched("soup.md", [["-leek", "+pea"], ["-leek", "+pea"]]))])).toEqual([["soup.md", 2, 2]]);
   });
@@ -460,6 +474,29 @@ describe("a file edited over and over", () => {
     );
 
     expect(set.files.map((file) => [file.removed, file.edits])).toEqual([[2, 2]]);
+  });
+
+  it("counts a rewrite once when many added lines come before a changed one", () => {
+    const grown = (word: string) =>
+      codexEdit(word.length, `@@ -1,0 +1,45 @@\n${Array.from({ length: 45 }, (_, line) => `+${word} ${line}\n`).join("")}@@ -100,1 +145,1 @@\n-stir\n+simmer\n`);
+    const set = collectRunChanges([grown("leek"), grown("onion")], "/kitchen");
+
+    expect(set.files.map((file) => [file.added, file.removed, file.edits])).toEqual([[46, 1, 1]]);
+  });
+
+  it("drops a Codex edit that fails after it was shown", () => {
+    const codexRow = (id: number, phase: TaskEventView["phase"], status: string): TaskEventView => ({
+      ...event(id, "file", JSON.stringify({ item: { type: "file_change", status, changes: [{ path: "/kitchen/soup.md", kind: "update" }] } })),
+      source: "codex",
+      actionId: "item_1",
+      phase,
+    });
+    const events = [codexRow(1, "started", "in_progress")];
+    const projection = new RunChangeProjection();
+    expect(projection.update(events, "/kitchen").files).toHaveLength(1);
+
+    events.push(codexRow(2, "failed", "failed"));
+    expect(projection.update(events, "/kitchen").files).toEqual([]);
   });
 
   it("counts a line Codex rewrote before any commit once", () => {

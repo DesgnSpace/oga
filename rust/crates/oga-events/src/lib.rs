@@ -4158,6 +4158,17 @@ fn search_command_subject(command: &str) -> Option<String> {
         .then(|| cap(&command_summary(command), 120).0)
 }
 
+/// Whether the exit code of a shell line is a search's own: `cat a | grep b`
+/// ends with what `grep` found.
+fn ends_with_search(command: &str) -> bool {
+    command_segments(command)
+        .into_iter()
+        .rev()
+        .map(segment_role)
+        .find(|segment| !matches!(segment, Segment::Ignored))
+        .is_some_and(|segment| matches!(segment, Segment::Role(role) if role.shows_subject()))
+}
+
 fn search_command(input: &Map<String, Value>) -> Option<String> {
     string_value(input, &["command", "cmd"]).and_then(|command| search_command_subject(&command))
 }
@@ -4263,23 +4274,21 @@ pub(crate) fn strip_terminal_codes(line: &str) -> String {
 /// line, files when the command lists them and matches when it greps.
 fn search_result_count(command: &str, output: Option<&str>) -> Option<String> {
     let output = output.unwrap_or_default();
-    let shortened = was_shortened(output);
     let lines = output
         .lines()
         .filter(|line| !line.trim().is_empty() && !line.starts_with("…[truncated: kept "))
         .count() as u64;
-    // A cut can leave 2 halves of 1 line.
-    let found = if shortened {
-        lines.saturating_sub(1)
-    } else {
-        lines
-    };
+    // A marker on a line of its own is no result, or stands between 2 halves of 1.
+    let marker_has_own_line = ["…[truncated: kept ", "[... omitted "]
+        .iter()
+        .any(|marker| output.contains(marker));
+    let found = lines.saturating_sub(u64::from(marker_has_own_line));
     let body = shell_body(command);
     let lists_files = body.contains(" --files") || body.starts_with("find ");
     Some(format_search_outcome(
         found,
         if lists_files { "file" } else { "match" },
-        shortened,
+        was_shortened(output),
     ))
 }
 
@@ -7366,9 +7375,16 @@ mod tests {
 
     #[test]
     fn a_search_whose_output_was_cut_says_it_found_at_least_so_many() {
-        for cut in [
-            "app/A.php:1:server\napp/B\n…[truncated: kept 40 of 90000 bytes]\nphp:9:server\n",
-            "app/A.php:1:server\napp/B…900 tokens truncated…php:9:server\napp/C.php:2:server\n",
+        for (cut, found) in [
+            (
+                "app/A.php:1:server\napp/B\n…[truncated: kept 40 of 90000 bytes]\nphp:9:server\n",
+                "2+ matches",
+            ),
+            (
+                "app/A.php:1:server\napp/B…900 tokens truncated…php:9:server\n",
+                "2+ matches",
+            ),
+            ("app.min.js:1:ser…900 tokens truncated…ver\n", "1+ match"),
         ] {
             let view = codex_view(serde_json::json!({
                 "id": "item_28",
@@ -7378,7 +7394,7 @@ mod tests {
                 "exit_code": 0,
                 "status": "completed"
             }));
-            assert_eq!(view.result.as_deref(), Some("2+ matches"), "{cut}");
+            assert_eq!(view.result.as_deref(), Some(found), "{cut}");
         }
     }
 

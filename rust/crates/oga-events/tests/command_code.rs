@@ -198,10 +198,21 @@ fn only_a_search_may_find_nothing_without_failing() {
         "Exit code: 1 (No matches found)",
         "Exit code: 1\nNo matches found",
     ] {
-        let search = finished("rg -n needle src", text);
-        assert_eq!(search.phase, EventPhase::Completed, "{text}");
-        assert_eq!(search.result.as_deref(), Some("No matches found"));
-        assert_eq!(finished_shell(text).phase, EventPhase::Failed, "{text}");
+        for command in [
+            "rg -n needle src",
+            "ls dist | grep map",
+            "git log --oneline 2>&1 | grep needle",
+            "make release 2>&1 | grep needle 2>&1",
+            "rg -q needle src && echo yes",
+        ] {
+            let search = finished(command, text);
+            assert_eq!(search.phase, EventPhase::Completed, "{command}: {text}");
+            assert_eq!(search.result.as_deref(), Some("No matches found"));
+        }
+        for command in ["make release", "rg -l needle src && make release"] {
+            let other = finished(command, text);
+            assert_eq!(other.phase, EventPhase::Failed, "{command}: {text}");
+        }
     }
 }
 

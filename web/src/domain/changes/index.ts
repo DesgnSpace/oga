@@ -608,6 +608,8 @@ export class RunChangeProjection {
     const startsOver = known !== undefined && (isInAnotherTurn(known, event) || (known.ended && event.phase === "started"));
     const call = startsOver ? undefined : known;
     if (call !== undefined && endsCall(event)) call.ended = true;
+    // What a failed call asked for never happened, so a later call may still do it.
+    if (call !== undefined && event.phase === "failed") call.opening = [];
 
     const raw = event.rawText;
     const failed = event.phase === "failed" || event.kind === "retry";
@@ -692,8 +694,11 @@ export class RunChangeProjection {
   /** Replaces what the same edit was last said to do to the file. */
   private keep(path: string, edit: string, blocks: DiffLine[][]): RunFile {
     let file = this.files.get(path);
-    // A file named without its lines belongs in the list, and adds nothing to one that is there.
-    if (file !== undefined && blocks.length === 0) return file;
+    // A file named without its lines belongs in the list, and takes no lines from an edit that has them.
+    if (file !== undefined && blocks.length === 0) {
+      if (!file.edits.has(edit)) file.edits.set(edit, blocks);
+      return file;
+    }
     if (file === undefined) {
       file = { path, edits: new Map(), unread: new Map(), view: runFileView(path, new Map()) };
       this.files.set(path, file);
@@ -719,13 +724,14 @@ export class RunChangeProjection {
 
   /** Takes back a call's edits to the files its newer row no longer lists. */
   private withdraw({ edit, paths }: EditingCall, kept: string[]): void {
-    this.unmatched.delete(edit);
+    if (this.unmatched.delete(edit)) this.stale = true;
     for (const path of paths) {
       const file = this.files.get(path);
       if (file === undefined || kept.includes(path)) continue;
       file.edits.delete(edit);
       if (file.edits.size === 0) this.files.delete(path);
       this.touched.add(file);
+      this.stale = true;
     }
   }
 }
@@ -807,13 +813,13 @@ const SAMPLE_SIZE = 40;
  * commit's own, while a line it adds can be rewritten before the next commit.
  */
 function startsFromSameCommit(earlier: string, newer: string): boolean {
-  const sample: ChangedLine[] = [];
-  for (const line of changedLinesIn(earlier)) {
-    if (sample.push(line) === SAMPLE_SIZE) break;
-  }
-  const kind = sample.some((line) => line.kind === "removed") ? "removed" : "added";
+  const kind = earlier.includes("\n-", earlier.indexOf("@@")) ? "removed" : "added";
   const key = (line: ChangedLine) => `${line.number}:${line.text}`;
-  const wanted = new Set(sample.filter((line) => line.kind === kind).map(key));
+  const wanted = new Set<string>();
+  for (const line of changedLinesIn(earlier)) {
+    if (line.kind === kind) wanted.add(key(line));
+    if (wanted.size === SAMPLE_SIZE) break;
+  }
   const enough = wanted.size / 2;
   for (const line of changedLinesIn(newer)) {
     if (line.kind === kind) wanted.delete(key(line));
