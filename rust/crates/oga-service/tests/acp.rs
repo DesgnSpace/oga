@@ -254,6 +254,16 @@ impl Harness {
         .expect("a script");
     }
 
+    /// The task as its first run left it, even when Oga will start it again.
+    async fn first_end(&self, prompt: &str) -> Task {
+        let dispatched = self
+            .dispatcher
+            .dispatch(DispatchRequest::new("work", prompt, &self.cwd))
+            .await
+            .expect("dispatched");
+        self.settle(&dispatched.task.id).await
+    }
+
     async fn settle(&self, id: &str) -> Task {
         for _ in 0..2_000 {
             let task = self.dispatcher.task(id).expect("task");
@@ -623,6 +633,73 @@ async fn an_account_that_is_out_of_usage_never_settles_as_a_plain_failure() {
             let hold = parked_after(&harness, &dispatched.task.id, 1).await;
             assert_eq!(hold.start_at, completion.resets_at, "{message}");
         }
+    }
+}
+
+fn retries(harness: &Harness, id: &str) -> usize {
+    harness
+        .events(id)
+        .iter()
+        .filter(|event| event.kind == "provider_retry")
+        .count()
+}
+
+#[tokio::test]
+async fn a_used_up_allowance_is_not_asked_again_but_any_other_error_is() {
+    for (message, asked_again) in [
+        ("The usage limit has been reached", 0),
+        ("Credit balance is too low", 0),
+        ("Connection dropped (ECONNRESET)", 2),
+    ] {
+        let harness = harness("usage-limit-error");
+        fs::write(harness.cwd.join("provider-error.txt"), message).expect("provider error");
+
+        let task = harness.first_end("port the runner").await;
+
+        assert_eq!(retries(&harness, &task.id), asked_again, "{message}");
+        assert_eq!(
+            harness.received("session/prompt").len(),
+            asked_again + 1,
+            "{message}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_command_line_cut_off_by_a_used_up_allowance_is_not_run_again() {
+    for (message, code, asked_again) in [
+        (
+            "The usage limit has been reached. Resets in 2h30m",
+            CompletionCode::RateLimit,
+            0,
+        ),
+        ("The connection dropped", CompletionCode::Aborted, 2),
+    ] {
+        let harness = opencode_harness("without-acp");
+        let cli = harness.cwd.with_file_name("bin").join("opencode");
+        fs::write(
+            &cli,
+            format!(
+                r#"#!/bin/sh
+[ "$1" = --version ] && echo 1.18.31 && exit 0
+[ "$1" = acp ] && exit 1
+printf '%s
+' '{{"type":"step_start","sessionID":"ses_cli1"}}' '{{"type":"error","error":{{"message":"{message}"}}}}' '{{"type":"step_finish","part":{{"reason":"error","tokens":{{"output":0}}}}}}'
+"#
+            ),
+        )
+        .expect("fake opencode");
+
+        let task = harness.first_end("port the runner").await;
+
+        assert_eq!(retries(&harness, &task.id), asked_again, "{message}");
+        let completion = task.completion.expect("completion");
+        assert_eq!(completion.code, code, "{message}: {completion:?}");
+        assert_eq!(
+            completion.resets_at.is_some(),
+            code == CompletionCode::RateLimit,
+            "{message}"
+        );
     }
 }
 
@@ -3868,6 +3945,43 @@ async fn antigravity_runs_over_acp_by_default_with_its_model_and_gemini_home() {
         );
     }
     assert!(harness.cli_runs().is_empty());
+}
+
+#[tokio::test]
+async fn antigravity_waits_for_the_limit_its_last_call_ran_into() {
+    let refused = json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call-1",
+        "status": "failed",
+        "rawOutput": "Encountered retryable error from model provider: Agent stopped. (\"request failed (code 429): Individual quota reached. Resets in 3h20m10s.\")",
+    });
+    let harness = antigravity_harness("antigravity-replay", Some(GOOGLE_SIGN_IN));
+    harness.script(1, std::slice::from_ref(&refused));
+    let dispatched = harness
+        .dispatcher
+        .dispatch(DispatchRequest::new(
+            "work",
+            "count the lines",
+            &harness.cwd,
+        ))
+        .await
+        .expect("dispatched");
+
+    let hold = parked_after(&harness, &dispatched.task.id, 1).await;
+
+    let wait = wait_until_next_try(&hold);
+    let reset = Duration::from_secs(3 * 3_600 + 20 * 60 + 10);
+    assert!(
+        (reset - Duration::from_secs(30)..=reset).contains(&wait),
+        "{wait:?}"
+    );
+
+    let recovered = antigravity_harness("antigravity-replay", Some(GOOGLE_SIGN_IN));
+    recovered.script(1, &[refused, said("There are 12 lines.")]);
+
+    let task = recovered.run("count the lines").await;
+
+    assert_eq!(task.state, TaskState::Completed, "{task:?}");
 }
 
 #[tokio::test]

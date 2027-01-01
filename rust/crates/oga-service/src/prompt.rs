@@ -191,8 +191,9 @@ fn memories_section(memories: &[MemoryEntry]) -> String {
 }
 
 /// Limits of a plan, which come back by themselves.
-const PLAN_LIMITS: [&str; 6] = [
+const PLAN_LIMITS: [&str; 7] = [
     "usage limit",
+    "individual quota reached",
     "session limit",
     "-hour limit",
     "weekly limit",
@@ -272,6 +273,15 @@ pub fn classify_failure(value: &str) -> CompletionCode {
         return CompletionCode::PermissionDenied;
     }
     CompletionCode::WorkerError
+}
+
+/// Whether provider text says the account has nothing left to spend. Asking
+/// again only gets the same answer.
+pub(crate) fn is_out_of_allowance(value: &str) -> bool {
+    matches!(
+        classify_failure(value),
+        CompletionCode::RateLimit | CompletionCode::Billing
+    )
 }
 
 /// Whether provider text says the session it was asked to reopen does not
@@ -398,16 +408,26 @@ pub fn interpret_worker_outcome(
         };
     }
     if let Some(aborted) = aborted {
+        // A limit cuts a turn off too, and it is what has to clear.
+        let (code, reason) = if is_out_of_allowance(&stderr) {
+            (classify_failure(&stderr), compact(&stderr))
+        } else {
+            (CompletionCode::Aborted, aborted)
+        };
+        let resets_at = (code == CompletionCode::RateLimit)
+            .then(|| rate_limit_reset_at(&stderr))
+            .flatten();
         return WorkerOutcome {
             state: TaskState::Failed,
             output,
             question: None,
-            error: Some(aborted.clone()),
+            error: Some(reason.clone()),
             completion: TaskCompletion {
                 exit_code: exit,
                 blocked: true,
-                code: CompletionCode::Aborted,
-                reason: Some(aborted),
+                code,
+                reason: Some(reason),
+                resets_at,
                 ..empty_completion()
             },
         };
@@ -742,57 +762,7 @@ pub fn rate_limit_reset_at(value: &str) -> Option<String> {
         }
     }
     if let Some(index) = lower.find("resets in") {
-        let mut total = 0_u64;
-        let tokens = lower[index + "resets in".len()..]
-            .split_whitespace()
-            .take(8)
-            .collect::<Vec<_>>();
-        let mut token_index = 0;
-        while token_index < tokens.len() {
-            let token = tokens[token_index];
-            let token = token.trim_matches(|character: char| !character.is_ascii_alphanumeric());
-            let split = token
-                .find(|character: char| !character.is_ascii_digit())
-                .unwrap_or(token.len());
-            if split == 0 {
-                token_index += 1;
-                continue;
-            }
-            let Some(amount) = token[..split].parse::<u64>().ok() else {
-                break;
-            };
-            let unit = if split == token.len() {
-                token_index += 1;
-                tokens
-                    .get(token_index)
-                    .map(|unit| {
-                        unit.trim_matches(|character: char| !character.is_ascii_alphabetic())
-                    })
-                    .unwrap_or("")
-            } else {
-                &token[split..]
-            };
-            let multiplier = if unit.starts_with('d') {
-                86_400_000
-            } else if unit.starts_with('h') {
-                3_600_000
-            } else if unit.starts_with('m') {
-                60_000
-            } else if unit.starts_with('s') {
-                1_000
-            } else {
-                token_index += 1;
-                continue;
-            };
-            let Some(added) = amount
-                .checked_mul(multiplier)
-                .and_then(|value| total.checked_add(value))
-            else {
-                break;
-            };
-            total = added;
-            token_index += 1;
-        }
+        let total = duration_millis(&lower[index + "resets in".len()..]);
         if total > 0 {
             return Some(crate::lifecycle::iso_from_system_time(
                 SystemTime::now() + Duration::from_millis(total),
@@ -800,6 +770,37 @@ pub fn rate_limit_reset_at(value: &str) -> Option<String> {
         }
     }
     clock_reset_at(value, &lower)
+}
+
+/// Adds up the amounts a wait is written in, spaced out or run together:
+/// "2 hours 30 minutes", "167h52m54s". Reads only the first few words, which
+/// leaves out whatever sentence follows.
+fn duration_millis(lower: &str) -> u64 {
+    let mut total = 0_u64;
+    let mut amount = String::new();
+    for word in lower.split_whitespace().take(8) {
+        if word.starts_with(|character: char| character.is_ascii_digit()) {
+            amount.clear();
+        }
+        for character in word.chars() {
+            if character.is_ascii_digit() || (character == '.' && !amount.is_empty()) {
+                amount.push(character);
+                continue;
+            }
+            let unit = match character {
+                'd' => 86_400_000.0,
+                'h' => 3_600_000.0,
+                'm' => 60_000.0,
+                's' => 1_000.0,
+                _ => continue,
+            };
+            if let Ok(count) = amount.parse::<f64>() {
+                total = total.saturating_add((count * unit) as u64);
+            }
+            amount.clear();
+        }
+    }
+    total
 }
 
 /// Parses "resets 2:40am (Africa/Douala)" and "resets Jan 2, 2027 at 2am

@@ -26,8 +26,8 @@ use oga_acp::{
     },
 };
 use oga_domain::{
-    AcpAgentIdentity, AcpRestore, AcpSteering, CompletionCode, Profile, Task, TaskScope, TaskState,
-    TaskTransport, TaskWorker, Transport, TransportReason,
+    AcpAgentIdentity, AcpRestore, AcpSteering, CompletionCode, Profile, Provider, Task, TaskScope,
+    TaskState, TaskTransport, TaskWorker, Transport, TransportReason,
 };
 use oga_events::ModelRecovery;
 use oga_providers::{
@@ -47,7 +47,10 @@ use crate::{
         broker_base_url, completion, encode, iso_from_unix_millis, load_task, now_iso,
         record_profile_outcome, settle_task, worker_env,
     },
-    prompt::{WorkerOutcome, classify_failure, interpret_worker_outcome, rate_limit_reset_at},
+    prompt::{
+        WorkerOutcome, classify_failure, interpret_worker_outcome, is_out_of_allowance,
+        rate_limit_reset_at,
+    },
     shell_scope::normalize,
     transport::{self, AcpStart},
 };
@@ -356,6 +359,7 @@ pub(crate) async fn run(turn: AcpTurn<'_>) -> Result<AcpEnd, LifecycleError> {
     let mut transcript = Transcript {
         refused,
         steers,
+        limits_in_calls: turn.profile.provider == Provider::Antigravity,
         ..Transcript::default()
     };
     run.questions.clock.start(turn_bound);
@@ -383,6 +387,9 @@ pub(crate) async fn run(turn: AcpTurn<'_>) -> Result<AcpEnd, LifecycleError> {
         let Ok(TurnEnd::Answered(Err(AcpError::TurnFailed { reason }))) = &ended else {
             break;
         };
+        if transcript.rate_limit_wait().is_some() || is_out_of_allowance(reason) {
+            break;
+        }
         retries += 1;
         let recorded = record_turn_retry(&turn, &mut transcript, reason, retries).await;
         ended = match recorded {
@@ -1125,6 +1132,11 @@ struct Transcript {
     /// Claude's last word on the account's usage limit: whether it now turns
     /// requests away, and when it resets, in Unix seconds.
     usage_limit: Option<(bool, Option<u64>)>,
+    /// Whether this agent reports its account's limit only as the result of
+    /// the calls that ran into it.
+    limits_in_calls: bool,
+    /// The limit such a call ran into, until the agent speaks again.
+    call_limit: Option<String>,
     refused: Refused,
 }
 
@@ -1152,6 +1164,9 @@ impl Transcript {
                 .meta
                 .clone()
                 .and_then(|meta| Owner::from_meta(&Value::Object(meta)));
+            if owner.is_none() && !text.text.trim().is_empty() {
+                self.call_limit = None;
+            }
             if kind == "agent_message_chunk" && owner.is_none() {
                 self.write_answer(&text.text);
             }
@@ -1209,6 +1224,9 @@ impl Transcript {
             .and_then(|meta| meta.get("_claude/rateLimit"))
         {
             self.usage_limit = Some((limit["status"] == "rejected", limit["resetsAt"].as_u64()));
+        }
+        if self.limits_in_calls {
+            self.call_limit = call_limit(&payload).or(self.call_limit.take());
         }
         let kind = payload
             .get("sessionUpdate")
@@ -1335,6 +1353,9 @@ impl Transcript {
                 .and_then(iso_from_unix_millis);
             return Some(worker);
         }
+        if let Some(reason) = &self.call_limit {
+            return Some(out_of_usage(reason));
+        }
         let reason = self
             .recovery
             .as_ref()
@@ -1428,6 +1449,21 @@ async fn record_text(
     let kind = format!("agent.{}", pending.kind);
     append_turn_event(store, task_id, turn_id, kind, payload).await?;
     Ok(())
+}
+
+/// The usage limit a failed Antigravity call ran into, in the provider's words.
+fn call_limit(payload: &Value) -> Option<String> {
+    const PROVIDER_ERROR: &str = "Encountered retryable error from model provider:";
+    let error = payload["rawOutput"]
+        .as_str()
+        .filter(|_| payload["status"] == "failed")?
+        .strip_prefix(PROVIDER_ERROR)?;
+    if classify_failure(error) != CompletionCode::RateLimit {
+        return None;
+    }
+    // The provider's own words close the text, quoted behind a status code.
+    let said = error.rsplit_once("): ").map_or(error, |(_, said)| said);
+    Some(said.trim().trim_end_matches(['.', '"', ')']).to_owned())
 }
 
 /// The keys a subagent may go by whose launching call just ended.

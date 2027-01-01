@@ -12,6 +12,7 @@ use crate::acp_run::{self, AcpEnd, AcpRun, AcpTurn, Delivered};
 use crate::authorization;
 use crate::prompt::{
     WorkerOutcome, WorkerPromptInput, assemble_worker_message, interpret_worker_outcome,
+    is_out_of_allowance,
 };
 use crate::transport::{self, TransportPlan};
 use crate::{dependencies, holds};
@@ -600,6 +601,7 @@ pub(crate) async fn run_task_with_session_and_active(
             && profile.command.is_none()
             && retry_session.is_some()
             && retries < MAX_ABORT_RETRIES
+            && !is_out_of_allowance(&provider_errors(&run))
         {
             append_retry_events(
                 &store,
