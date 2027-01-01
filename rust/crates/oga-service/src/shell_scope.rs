@@ -86,9 +86,7 @@ fn visit(
             }
             let mut cursor = node.walk();
             for redirect in node.children_by_field_name("redirect", &mut cursor) {
-                if redirect.kind() != "file_redirect"
-                    || literal(redirect.child_by_field_name("destination")?, source)? != "/dev/null"
-                {
+                if redirect.kind() != "file_redirect" || !discards(redirect, source) {
                     return None;
                 }
             }
@@ -100,6 +98,18 @@ fn visit(
     result.sort();
     result.dedup();
     (result.len() <= 64).then_some(result)
+}
+
+/// Whether a redirect goes to `/dev/null` and nothing follows it. The parser
+/// counts the words after it as destinations; the shell gives them to the command.
+fn discards(redirect: Node<'_>, source: &str) -> bool {
+    let mut cursor = redirect.walk();
+    let mut destinations = redirect.children_by_field_name("destination", &mut cursor);
+    let to_null = destinations
+        .next()
+        .and_then(|destination| literal(destination, source))
+        .is_some_and(|path| path == "/dev/null");
+    to_null && destinations.next().is_none()
 }
 
 fn conditional(
@@ -160,6 +170,7 @@ fn run_command(
     let operands = match name {
         "ls" | "cat" | "head" | "tail" | "wc" | "pwd" | "true" | "false" => arguments.as_slice(),
         "grep" | "rg" => searched_files(&arguments, &states)?,
+        "sed" => printed_files(&arguments)?,
         _ => return None,
     };
     // Options can hide paths that collide with another operand's stale location.
@@ -208,6 +219,27 @@ fn searched_files<'a, 'source>(
         }
     }
     Some(files)
+}
+
+/// The files in `sed -n SCRIPT FILE...` when SCRIPT only prints lines. Any
+/// other option or script can write files, run a program or read a script.
+fn printed_files<'a, 'source>(arguments: &'a [&'source str]) -> Option<&'a [&'source str]> {
+    match arguments {
+        ["-n", script, files @ ..] if prints_lines(script) && !files.is_empty() => Some(files),
+        _ => None,
+    }
+}
+
+/// `Np`, `N,Mp` or `N,$p`.
+fn prints_lines(script: &str) -> bool {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let Some(lines) = script.strip_suffix('p') else {
+        return false;
+    };
+    match lines.split_once(',') {
+        Some((first, last)) => is_number(first) && (last == "$" || is_number(last)),
+        None => is_number(lines),
+    }
 }
 
 fn change_directory(
