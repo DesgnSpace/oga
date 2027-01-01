@@ -1166,7 +1166,9 @@ export function TaskControls({
     }
     const instruction = request.instruction;
     if (routing.type === "reply") {
-      return run(() => executeReply(task.id, instruction, task.scope), replyTitles(task));
+      return run(() => executeReply(task.id, instruction, task.scope), replyTitles(task), {
+        onValue: (value) => setSendNotice(value.note ?? null),
+      });
     }
     if (
       (routing.type === "steer-and-queue" && request.mode === "steer") ||

@@ -2226,6 +2226,24 @@ async fn an_answer_with_more_to_say_decides_the_step_and_passes_the_rest_on() {
     }
 }
 
+/// What a command reaches is read from the files it names, which the worker can
+/// change while the person thinks.
+#[tokio::test]
+async fn a_refused_command_stays_refused_when_its_files_change_before_the_answer() {
+    let harness = harness("outside-search-steer");
+    let asked = harness.asked(None).await;
+    fs::create_dir(harness.cwd.join("notes")).expect("a folder where no file was");
+
+    let said = "allow, but not that secret";
+    let replied = reply(&harness.dispatcher, ReplyRequest::new(&asked.id, said))
+        .await
+        .expect("replied");
+
+    assert!(replied.note.is_some());
+    let task = harness.settle(&asked.id).await;
+    assert_eq!(task.output, format!("step: reject, told: {said}"));
+}
+
 /// The worker can ask about its next step before it has heard the whole answer
 /// to this one.
 #[tokio::test]

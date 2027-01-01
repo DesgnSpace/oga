@@ -529,6 +529,11 @@ export interface SteerRequest {
   model?: string;
 }
 
+export interface ReplyTaskResult {
+  /** What the person should know about how the reply was taken, such as that the step was refused. */
+  note?: string | null;
+}
+
 export interface SteerTaskResult {
   /** True when the run couldn't take the instruction and it was queued instead. */
   queued?: boolean;
@@ -914,7 +919,7 @@ export interface BrokerCallResult {
   archiveTask: ArchiveTaskResponse;
   cancelTask: void;
   resumeTask: void;
-  replyTask: void;
+  replyTask: ReplyTaskResult;
   steerTask: SteerTaskResult;
   handoffTask: void;
   completeTask: void;

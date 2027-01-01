@@ -1756,7 +1756,9 @@ impl AcpPolicy for TaskPolicy {
                 Some(Verdict::Allow) => true,
                 Some(Verdict::Refuse) => false,
                 // A reply that widened the scope has already let the step through.
-                Some(Verdict::Instead) => self.outside_scope(fields, writes).is_empty(),
+                Some(Verdict::Instead) => outside
+                    .iter()
+                    .all(|path| self.scope.covers(&self.cwd, writes, Path::new(path))),
                 None => outside.is_empty() && !self.declines_questions,
             };
             if allowed && !outside.is_empty() {
