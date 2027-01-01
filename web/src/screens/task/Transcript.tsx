@@ -290,7 +290,8 @@ function callGroupSummary(rows: TraceRow[]): string {
   const counts = new Map<CallKind, number>();
   for (const row of rows) {
     const kind = callKind(row);
-    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    const changes = row.expansion?.type === "changes" ? row.expansion.changes.length : 1;
+    counts.set(kind, (counts.get(kind) ?? 0) + changes);
   }
   const phrases = CALL_KIND_ORDER.filter((kind) => counts.has(kind)).slice(0, 2).map((kind, index) => {
     const words = CALL_KIND_WORDS[kind];

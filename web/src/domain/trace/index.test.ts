@@ -515,9 +515,9 @@ describe("trace rows", () => {
     const expansion = expansionFromEvent(fileEvent);
     expect(expansion?.type).toBe("changes");
     if (expansion?.type === "changes") {
-      expect(expansion.change.path).toBe("/repo/src/app.ts");
-      expect(expansion.change.blocks[0].some((line) => line.kind === "removed")).toBe(true);
-      expect(expansion.change.blocks[0].some((line) => line.kind === "added")).toBe(true);
+      expect(expansion.changes[0]?.path).toBe("/repo/src/app.ts");
+      expect(expansion.changes[0]?.blocks[0].some((line) => line.kind === "removed")).toBe(true);
+      expect(expansion.changes[0]?.blocks[0].some((line) => line.kind === "added")).toBe(true);
     }
   });
 
@@ -617,7 +617,7 @@ describe("trace rows", () => {
     const expansion = expansionFromEvent(fileEvent);
     expect(expansion?.type).toBe("changes");
     if (expansion?.type === "changes") {
-      expect(expansion.change.path).toBe("/repo/src/app.ts");
+      expect(expansion.changes[0]?.path).toBe("/repo/src/app.ts");
     }
   });
 });

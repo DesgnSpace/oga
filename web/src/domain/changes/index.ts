@@ -55,9 +55,10 @@ export function fileChangeMayContainEdit(raw: string): boolean {
   return EDIT_MARKER_KEYS.some((key) => raw.includes(key));
 }
 
-export function fileChangeFromRaw(raw: string): FileChange | undefined {
+/** What a stored payload changed, one entry per file, in the order it names them. */
+export function fileChangesFromRaw(raw: string): FileChange[] {
   const value = parseRawJson(raw);
-  return value === undefined ? undefined : search(value, undefined, false);
+  return value === undefined ? [] : onePerFile(search(value, undefined, false));
 }
 
 export function countDiffLines(change: FileChange, kind: DiffKind): number {
@@ -81,25 +82,41 @@ export function fileChangeRemoved(change: FileChange): number {
 export function diffLines(oldText: string, newText: string): DiffLine[] {
   const before = splitLines(oldText);
   const after = splitLines(newText);
-  if (before.length > ALIGN_LIMIT || after.length > ALIGN_LIMIT) {
-    return collapse([
-      ...before.map((text): DiffLine => ({ kind: "removed", text })),
-      ...after.map((text): DiffLine => ({ kind: "added", text })),
-    ]);
+  const shorter = Math.min(before.length, after.length);
+  let opening = 0;
+  while (opening < shorter && before[opening] === after[opening]) opening += 1;
+  let closing = 0;
+  while (closing < shorter - opening && before[before.length - 1 - closing] === after[after.length - 1 - closing]) {
+    closing += 1;
   }
-  return collapse(group(align(before, after)));
+  return collapse([
+    ...drawn("context", before.slice(0, opening)),
+    ...changedMiddle(before.slice(opening, before.length - closing), after.slice(opening, after.length - closing)),
+    ...drawn("context", before.slice(before.length - closing)),
+  ]);
+}
+
+/** Aligning costs the product of both lengths, so a rewrite past the limit reads as all out, all in. */
+function changedMiddle(before: string[], after: string[]): DiffLine[] {
+  if (before.length > ALIGN_LIMIT || after.length > ALIGN_LIMIT) {
+    return [...drawn("removed", before), ...drawn("added", after)];
+  }
+  return group(align(before, after));
+}
+
+function drawn(kind: DiffKind, lines: string[]): DiffLine[] {
+  return lines.map((text) => ({ kind, text }));
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function search(value: unknown, inheritedPath: string | undefined, inInput: boolean): FileChange | undefined {
+function search(value: unknown, inheritedPath: string | undefined, inInput: boolean): FileChange[] {
   if (Array.isArray(value)) {
-    const found = value.map((item) => search(item, inheritedPath, inInput)).filter((item): item is FileChange => item !== undefined);
-    return merge(found, inheritedPath);
+    return value.flatMap((item) => search(item, inheritedPath, inInput));
   }
-  if (!isObject(value)) return undefined;
+  if (!isObject(value)) return [];
 
   const fields = value;
   const path = stringValue(fields, PATH_KEYS) ?? inheritedPath;
@@ -107,52 +124,43 @@ function search(value: unknown, inheritedPath: string | undefined, inInput: bool
   const old = rawString(fields, OLD_KEYS);
   const next = rawString(fields, NEW_KEYS);
   if (old !== undefined && next !== undefined && (old !== "" || next !== "")) {
-    return { path, blocks: [diffLines(old, next)] };
+    return [{ path, blocks: [diffLines(old, next)] }];
   }
-  if (old === undefined && next !== undefined && next !== "") return addedWholeFile(path, next);
+  if (old === undefined && next !== undefined && next !== "") return [addedWholeFile(path, next)];
 
   for (const key of INPUT_KEYS) {
     if (key in fields) {
       const found = search(fields[key], path, true);
-      if (found) return found;
+      if (found.length > 0) return found;
     }
   }
 
   // A body in a tool input or create event is a write; a file read can carry a body too.
   if ((inInput || fields.type === "create") && path !== undefined) {
     const content = stringValue(fields, CONTENT_KEYS);
-    if (content !== undefined) return addedWholeFile(path, content);
+    if (content !== undefined) return [addedWholeFile(path, content)];
   }
 
   if ("structuredPatch" in fields) {
     const found = structuredPatch(fields.structuredPatch, path);
-    if (found) return found;
+    if (found.length > 0) return found;
   }
   const patch = rawString(fields, ["patch"]);
   if (patch !== undefined) {
     const found = unified(patch, path);
-    if (found) return found;
+    if (found.length > 0) return found;
   }
   const patchText = rawString(fields, ["patchText"]);
   if (patchText !== undefined) {
     const found = applyPatch(patchText, path);
-    if (found) return found;
+    if (found.length > 0) return found;
   }
 
-  const found = Object.keys(fields)
-    .map((key) => search(fields[key], path, inInput))
-    .filter((item): item is FileChange => item !== undefined);
-  return merge(found, path);
+  return Object.keys(fields).flatMap((key) => search(fields[key], path, inInput));
 }
 
 function addedWholeFile(path: string | undefined, body: string): FileChange {
-  return { path, blocks: [collapse(splitLines(body).map((text): DiffLine => ({ kind: "added", text })))] };
-}
-
-function namedFile(event: TaskEventView): FileChange | undefined {
-  if (event.kind !== "file" || !CHANGE_TITLES.has(event.title.trim().toLowerCase())) return undefined;
-  const path = event.presentation?.path;
-  return path !== undefined && path !== "" ? { path, blocks: [] } : undefined;
+  return { path, blocks: [collapse(drawn("added", splitLines(body)))] };
 }
 
 function stringValue(fields: Record<string, unknown>, keys: string[]): string | undefined {
@@ -168,8 +176,8 @@ function rawString(fields: Record<string, unknown>, keys: string[]): string | un
   return undefined;
 }
 
-function structuredPatch(value: unknown, path: string | undefined): FileChange | undefined {
-  if (!Array.isArray(value)) return undefined;
+function structuredPatch(value: unknown, path: string | undefined): FileChange[] {
+  if (!Array.isArray(value)) return [];
   const blocks: DiffLine[][] = [];
   for (const item of value) {
     if (!isObject(item) || !Array.isArray(item.lines)) continue;
@@ -180,7 +188,7 @@ function structuredPatch(value: unknown, path: string | undefined): FileChange |
     }
     if (parsed.length > 0) blocks.push(collapse(parsed));
   }
-  return blocks.length > 0 ? { path, blocks } : undefined;
+  return blocks.length > 0 ? [{ path, blocks }] : [];
 }
 
 function patchLine(line: string): DiffLine {
@@ -191,32 +199,56 @@ function patchLine(line: string): DiffLine {
   return { kind: "context", text: line };
 }
 
-function unified(text: string, inheritedPath: string | undefined): FileChange | undefined {
-  if (!text.includes("@@")) return undefined;
-  let path = inheritedPath;
-  const blocks: DiffLine[][] = [];
-  let current: DiffLine[] = [];
-  for (const line of text.split("\n")) {
-    if (line.startsWith("--- ") || line.startsWith("+++ ")) {
-      const header = headerPath(line);
-      if (header !== undefined) path = header;
-      continue;
-    }
-    if (line.startsWith("@@")) {
-      if (current.length > 0) {
-        blocks.push(collapse(current));
-        current = [];
-      }
-      continue;
-    }
-    if (line.startsWith("\\")) continue;
-    const marker = line[0];
-    if (marker === "+") current.push({ kind: "added", text: line.slice(1) });
-    else if (marker === "-") current.push({ kind: "removed", text: line.slice(1) });
-    else if (marker === " ") current.push({ kind: "context", text: line.slice(1) });
+/** Collects the hunks of a patch text under the file each one belongs to. */
+class PatchReader {
+  readonly changes: FileChange[] = [];
+  private lines: DiffLine[] = [];
+
+  constructor(private path: string | undefined) {}
+
+  file(path: string | undefined): void {
+    this.endHunk();
+    this.path = path ?? this.path;
   }
-  if (current.length > 0) blocks.push(collapse(current));
-  return blocks.length > 0 ? { path, blocks } : undefined;
+
+  line(line: string): void {
+    const marker = line[0];
+    if (marker === "+" || marker === "-" || marker === " ") this.lines.push(patchLine(line));
+  }
+
+  endHunk(): void {
+    if (this.lines.length === 0) return;
+    let change = this.changes.find(({ path }) => path === this.path);
+    if (change === undefined) {
+      change = { path: this.path, blocks: [] };
+      this.changes.push(change);
+    }
+    change.blocks.push(collapse(this.lines));
+    this.lines = [];
+  }
+}
+
+function unified(text: string, inheritedPath: string | undefined): FileChange[] {
+  if (!text.includes("@@")) return [];
+  const patch = new PatchReader(inheritedPath);
+  const lines = text.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    // Both headers together name a file; alone, either can be a changed line
+    // whose own text starts with dashes or pluses.
+    if (line.startsWith("--- ") && lines[index + 1]?.startsWith("+++ ")) {
+      const named = headerPath(lines[index + 1]) ?? headerPath(line);
+      const alreadyNamed = inheritedPath !== undefined && named !== undefined && endsWithPath(inheritedPath, named);
+      patch.file(alreadyNamed ? inheritedPath : named);
+      index += 1;
+    } else if (line.startsWith("@@")) {
+      patch.endHunk();
+    } else {
+      patch.line(line);
+    }
+  }
+  patch.endHunk();
+  return patch.changes;
 }
 
 /**
@@ -225,36 +257,20 @@ function unified(text: string, inheritedPath: string | undefined): FileChange | 
  * File:` marker per file, `@@` hunk separators with no line numbers, then
  * +/-/space lines, closed by `*** End Patch`.
  */
-function applyPatch(text: string, inheritedPath: string | undefined): FileChange | undefined {
-  if (!text.includes("*** Begin Patch")) return undefined;
-  let path = inheritedPath;
-  const blocks: DiffLine[][] = [];
-  let current: DiffLine[] = [];
-  const flush = () => {
-    if (current.length > 0) blocks.push(collapse(current));
-    current = [];
-  };
+function applyPatch(text: string, inheritedPath: string | undefined): FileChange[] {
+  if (!text.includes("*** Begin Patch")) return [];
+  const patch = new PatchReader(inheritedPath);
   for (const line of text.split("\n")) {
     if (line.startsWith("*** Update File: ") || line.startsWith("*** Add File: ") || line.startsWith("*** Delete File: ")) {
-      flush();
-      path = line.slice(line.indexOf(": ") + 2).trim() || path;
-      continue;
+      patch.file(line.slice(line.indexOf(": ") + 2).trim() || undefined);
+    } else if (line.startsWith("*** ") || line.startsWith("@@")) {
+      patch.endHunk();
+    } else {
+      patch.line(line);
     }
-    if (line.startsWith("*** ")) {
-      flush();
-      continue;
-    }
-    if (line.startsWith("@@")) {
-      flush();
-      continue;
-    }
-    const marker = line[0];
-    if (marker === "+") current.push({ kind: "added", text: line.slice(1) });
-    else if (marker === "-") current.push({ kind: "removed", text: line.slice(1) });
-    else if (marker === " ") current.push({ kind: "context", text: line.slice(1) });
   }
-  flush();
-  return blocks.length > 0 ? { path, blocks } : undefined;
+  patch.endHunk();
+  return patch.changes;
 }
 
 function headerPath(line: string): string | undefined {
@@ -264,18 +280,50 @@ function headerPath(line: string): string | undefined {
   return value;
 }
 
-function merge(found: FileChange[], inheritedPath: string | undefined): FileChange | undefined {
-  const blocks: DiffLine[][] = [];
-  for (const change of found) {
-    for (const block of change.blocks) {
-      if (!blocks.some((existing) => sameChange(existing, block))) blocks.push(block);
-    }
+/**
+ * Gathers changes under the file they belong to. A payload can name one file
+ * by its full path and again from the project folder, and can repeat an edit
+ * without saying which file it was.
+ */
+function onePerFile(found: FileChange[]): FileChange[] {
+  const byPath = new Map<string | undefined, FileChange>();
+  for (const { path, blocks } of found) {
+    const file = byPath.get(path) ?? { path, blocks: [] };
+    byPath.set(path, file);
+    addNewBlocks(file, blocks);
   }
-  if (blocks.length === 0) return undefined;
-  return {
-    path: found.find((change) => change.path !== undefined)?.path ?? inheritedPath,
-    blocks,
-  };
+  for (const file of byPath.values()) {
+    const fullPath = [...byPath.keys()]
+      .filter((path) => path !== undefined && file.path !== undefined && endsWithPath(path, file.path))
+      .sort((left, right) => (left?.length ?? 0) - (right?.length ?? 0))[0];
+    const known = fullPath === undefined ? undefined : byPath.get(fullPath);
+    if (known === undefined) continue;
+    addNewBlocks(known, file.blocks);
+    byPath.delete(file.path);
+  }
+  const unnamed = byPath.get(undefined);
+  if (unnamed === undefined) return [...byPath.values()];
+  byPath.delete(undefined);
+  const named = [...byPath.values()];
+  if (named.length === 1) {
+    addNewBlocks(named[0], unnamed.blocks);
+    return named;
+  }
+  const rest = unnamed.blocks.filter((block) => !named.some((file) => hasBlock(file, block)));
+  return rest.length > 0 ? [...named, { blocks: rest }] : named;
+}
+
+/** Whether a full path ends in a relative one. */
+function endsWithPath(fullPath: string, path: string): boolean {
+  return fullPath.startsWith("/") && !path.startsWith("/") && fullPath.endsWith(`/${path}`);
+}
+
+function hasBlock(file: FileChange, block: DiffLine[]): boolean {
+  return file.blocks.some((known) => sameChange(known, block));
+}
+
+function addNewBlocks(file: FileChange, blocks: DiffLine[][]): void {
+  file.blocks.push(...blocks.filter((block) => !hasBlock(file, block)));
 }
 
 function blocksEqual(a: DiffLine[], b: DiffLine[]): boolean {
@@ -306,8 +354,8 @@ function splitLines(value: string): string[] {
 }
 
 function align(before: string[], after: string[]): DiffLine[] {
-  if (before.length === 0) return after.map((text): DiffLine => ({ kind: "added", text }));
-  if (after.length === 0) return before.map((text): DiffLine => ({ kind: "removed", text }));
+  if (before.length === 0) return drawn("added", after);
+  if (after.length === 0) return drawn("removed", before);
 
   const numbers = new Map<string, number>();
   const number = (line: string): number => {
@@ -471,9 +519,12 @@ export class RunChangeProjection {
   private cwd: string | undefined;
   private length = 0;
   private result: RunChangeSet = { files: [], unmatched: 0 };
-  private files = new Map<string, MutableRunFile>();
-  private touched = new Set<MutableRunFile>();
-  private unmatched = 0;
+  private files = new Map<string, RunFile>();
+  private calls = new Map<string, EditingCall>();
+  private touched = new Set<RunFile>();
+  /** The edits that named no file. */
+  private unmatched = new Set<string>();
+  private stale = false;
 
   update(events: TaskEventView[], cwd: string): RunChangeSet {
     const canAppend = this.source === events && this.cwd === cwd && events.length >= this.length;
@@ -490,100 +541,179 @@ export class RunChangeProjection {
   }
 
   private publish(): void {
-    if (this.touched.size === 0 && this.unmatched === this.result.unmatched) return;
-    for (const file of this.touched) file.view = runFileView(file);
+    if (!this.stale) return;
+    for (const file of this.touched) file.view = runFileView(file.path, file.edits.values());
     this.touched.clear();
-    this.result = { files: [...this.files.values()].map((file) => file.view), unmatched: this.unmatched };
+    this.stale = false;
+    this.result = { files: [...this.files.values()].map((file) => file.view), unmatched: this.unmatched.size };
   }
 
   private reset(cwd: string): void {
     this.cwd = cwd;
     this.length = 0;
     this.files = new Map();
+    this.calls = new Map();
     this.touched.clear();
-    this.unmatched = 0;
+    this.unmatched = new Set();
+    this.stale = false;
     this.result = { files: [], unmatched: 0 };
   }
 
   private consume(event: TaskEventView, cwd: string): void {
     const raw = event.rawText;
     if (raw === undefined) return;
+    const call = event.actionId === undefined ? undefined : this.calls.get(event.actionId);
+    const startsAgain = call?.ended === true && event.phase === "started";
+    if (call !== undefined && endsCall(event)) call.ended = true;
     if (event.kind === "retry" || (event.kind !== "file" && !fileChangeMayContainEdit(raw))) return;
-    const change = fileChangeFromRaw(raw) ?? namedFile(event);
-    if (!change) return;
-    if (change.path === undefined) {
-      this.unmatched += 1;
+
+    const wholeDiffs = codexWholeDiffs(event, raw);
+    if (wholeDiffs !== undefined) {
+      for (const { path, blocks } of wholeDiffs) this.keep(relativePath(path, cwd), CODEX_EDIT, blocks);
       return;
     }
 
-    const path = relativePath(change.path, cwd);
-    const existing = this.files.get(path);
-
-    const fresh: DiffLine[][] = [];
-    for (const block of change.blocks) {
-      const key = diffBlockKey(block);
-      const known = existing?.blocksByKey.get(key);
-      if (known !== undefined && known.some((existing) => sameChange(existing, block))) continue;
-      fresh.push(block);
+    const changes = fileChangesFromRaw(raw);
+    if (changes.length === 0) {
+      const path = namedPath(event);
+      if (path !== undefined) this.keep(relativePath(path, cwd), `named:${event.id}`, []);
+      return;
     }
-    // A file named without its lines still belongs in the list the first time
-    // it is named; naming it again adds nothing.
-    const firstSightingWithoutLines = existing === undefined && change.blocks.length === 0;
-    if (fresh.length === 0 && !firstSightingWithoutLines) return;
+    const paths = changes.flatMap(({ path }) => (path === undefined ? [] : [relativePath(path, cwd)]));
+    // A resumed session plays back a call that already ended, starting with
+    // the edit it asked for; what the call really changed still stands.
+    const isPlayback = startsAgain && paths.every((path) => call.paths.includes(path));
+    if (isPlayback) return;
 
-    const file = existing ?? createMutableRunFile(path);
-    if (existing === undefined) this.files.set(path, file);
+    const updates = startsAgain ? undefined : call;
+    const edit = updates?.edit ?? `event:${event.id}`;
+    if (updates !== undefined) this.withdraw(updates, paths);
+    for (const { path, blocks } of changes) {
+      if (path === undefined) this.unmatched.add(edit);
+      else this.keep(relativePath(path, cwd), edit, blocks);
+    }
+    this.stale = true;
+    if (event.actionId !== undefined) this.calls.set(event.actionId, { edit, paths, ended: endsCall(event) });
+  }
+
+  /** Records what one edit did to a file, in place of what it was last said to do. */
+  private keep(path: string, edit: string, blocks: DiffLine[][]): void {
+    let file = this.files.get(path);
+    // A file named without its lines belongs in the list, and adds nothing to one that is there.
+    if (file !== undefined && blocks.length === 0) return;
+    if (file === undefined) {
+      file = { path, edits: new Map(), view: runFileView(path, []) };
+      this.files.set(path, file);
+    }
+    file.edits.set(edit, blocks);
     this.touched.add(file);
-    file.edits += 1;
-    for (const block of fresh) {
-      const key = diffBlockKey(block);
-      const known = file.blocksByKey.get(key);
-      file.blocksByKey.set(key, [...(known ?? []), block]);
-      file.added += countBlockLines(block, "added");
-      file.removed += countBlockLines(block, "removed");
-      file.shortened ||= block.some((line) => line.text.includes("…[truncated: kept "));
-      if (file.drawn >= RUN_CHANGES_LINE_LIMIT) {
-        file.hiddenLines += block.length;
-      } else {
-        file.drawn += block.length;
-        file.kept.push(block);
-      }
+    this.stale = true;
+  }
+
+  /** Takes back a call's edits to the files its newer row no longer lists. */
+  private withdraw({ edit, paths }: EditingCall, kept: string[]): void {
+    this.unmatched.delete(edit);
+    for (const path of paths) {
+      const file = this.files.get(path);
+      if (file === undefined || kept.includes(path)) continue;
+      file.edits.delete(edit);
+      if (file.edits.size === 0) this.files.delete(path);
+      this.touched.add(file);
     }
   }
 }
 
-interface MutableRunFile {
+function endsCall(event: TaskEventView): boolean {
+  return event.phase === "completed" || event.phase === "failed";
+}
+
+/** A tool call that changed files, and which files its newest row says those were. */
+interface EditingCall {
+  edit: string;
+  paths: string[];
+  ended: boolean;
+}
+
+interface RunFile {
   path: string;
-  blocksByKey: Map<string, DiffLine[][]>;
-  kept: DiffLine[][];
-  drawn: number;
-  hiddenLines: number;
-  edits: number;
-  added: number;
-  removed: number;
-  shortened: boolean;
+  /** What each edit changed in this file, by edit, in the order they were made. */
+  edits: Map<string, DiffLine[][]>;
   view: RunFileChanges;
 }
 
-function createMutableRunFile(path: string): MutableRunFile {
-  const counts = { kept: [], hiddenLines: 0, edits: 0, added: 0, removed: 0, shortened: false };
-  return { path, blocksByKey: new Map(), drawn: 0, ...counts, view: runFileView({ path, ...counts }) };
+function namedPath(event: TaskEventView): string | undefined {
+  if (event.kind !== "file" || !CHANGE_TITLES.has(event.title.trim().toLowerCase())) return undefined;
+  return event.presentation?.path || undefined;
 }
 
-function runFileView({
-  path,
-  kept,
-  edits,
-  added,
-  removed,
-  hiddenLines,
-  shortened,
-}: Pick<MutableRunFile, "path" | "kept" | "edits" | "added" | "removed" | "hiddenLines" | "shortened">): RunFileChanges {
-  return { path, change: { path, blocks: [...kept] }, edits, added, removed, hiddenLines, shortened };
+/** Every Codex edit of a file is kept as this one. */
+const CODEX_EDIT = "codex";
+
+/**
+ * The files a Codex edit names, each with its whole diff so far. So the newest
+ * diff of a file takes in every one before it, unlike other providers, whose
+ * diffs each hold one edit.
+ */
+function codexWholeDiffs(event: TaskEventView, raw: string): { path: string; blocks: DiffLine[][] }[] | undefined {
+  if (event.source !== "codex") return undefined;
+  const payload = parseRawJson(raw);
+  const item = isObject(payload) ? payload.item : undefined;
+  if (!isObject(item) || item.type !== "file_change" || !Array.isArray(item.changes)) return undefined;
+  return item.changes.filter(isObject).flatMap((change) => {
+    const path = stringValue(change, PATH_KEYS);
+    const patch = rawString(change, ["patch"]) ?? "";
+    return path === undefined ? [] : [{ path, blocks: unified(patch, path).flatMap(({ blocks }) => blocks) }];
+  });
 }
+
+/** One file's diff over a run. Rows can report an edit twice, so a change already drawn is not drawn again. */
+function runFileView(path: string, edits: Iterable<DiffLine[][]>): RunFileChanges {
+  const view: RunFileChanges = {
+    path,
+    change: { path, blocks: [] },
+    edits: 0,
+    added: 0,
+    removed: 0,
+    hiddenLines: 0,
+    shortened: false,
+  };
+  const drawnBlocks = new Map<string, DiffLine[][]>();
+  let drawnLines = 0;
+  for (const blocks of edits) {
+    const fresh = blocks.filter(
+      (block) => !drawnBlocks.get(diffBlockKey(block))?.some((known) => sameChange(known, block)),
+    );
+    if (fresh.length > 0) view.edits += 1;
+    for (const block of fresh) {
+      const key = diffBlockKey(block);
+      drawnBlocks.set(key, [...(drawnBlocks.get(key) ?? []), block]);
+      view.added += countBlockLines(block, "added");
+      view.removed += countBlockLines(block, "removed");
+      view.shortened ||= block.some((line) => line.text.includes("…[truncated: kept "));
+      if (drawnLines >= RUN_CHANGES_LINE_LIMIT) {
+        view.hiddenLines += block.length;
+      } else {
+        drawnLines += block.length;
+        view.change.blocks.push(block);
+      }
+    }
+  }
+  // A file named without its lines was still edited.
+  view.edits = Math.max(view.edits, 1);
+  return view;
+}
+
+const blockKeys = new WeakMap<DiffLine[], string>();
 
 function diffBlockKey(block: DiffLine[]): string {
-  const lines = changedLines(block);
+  const known = blockKeys.get(block);
+  if (known !== undefined) return known;
+  const key = hashedLines(changedLines(block));
+  blockKeys.set(block, key);
+  return key;
+}
+
+function hashedLines(lines: DiffLine[]): string {
   let hash = 2_166_136_261;
   for (const line of lines) {
     hash ^= line.kind.charCodeAt(0);

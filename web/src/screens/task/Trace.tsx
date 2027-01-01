@@ -4,7 +4,7 @@ import * as React from "react";
 import { useShowTechnicalDetails } from "@/appearance";
 import type { TaskEventView } from "@/bridge/types";
 import { readImagePreview } from "@/bridge";
-import type { FileChange } from "@/domain/changes";
+import { fileChangeAdded, fileChangeRemoved, relativePath, type FileChange } from "@/domain/changes";
 import { isToolCall } from "@/domain/activity";
 import { MarkdownContent } from "@/domain/markdown";
 import { parseBlocks, parseInline } from "@/domain/markdown/parse";
@@ -57,13 +57,34 @@ export function resolvePreviewPath(path: string, cwd?: string): string {
   return `${cwd.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 }
 
-function FileChangeBody({ change }: { change: FileChange }) {
-  const patch = React.useMemo(() => patchFromBlocks(change.path, change.blocks), [change.path, change.blocks]);
+function FileChangesBody({ changes, cwd = "" }: { changes: FileChange[]; cwd?: string }) {
   return (
     <div className="trace-diff">
       <DiffHeader />
-      {patch !== undefined && <CodeDiff patch={patch} />}
+      {changes.map((change, index) => (
+        <FileChangeDiff change={change} named={changes.length > 1} cwd={cwd} key={change.path ?? index} />
+      ))}
     </div>
+  );
+}
+
+/** One file's diff, under its name when the row it belongs to changed several. */
+function FileChangeDiff({ change, named, cwd }: { change: FileChange; named: boolean; cwd: string }) {
+  const patch = React.useMemo(() => patchFromBlocks(change.path, change.blocks), [change.path, change.blocks]);
+  const path = change.path === undefined ? undefined : relativePath(change.path, cwd);
+  return (
+    <>
+      {named && path !== undefined && (
+        <p className="trace-diff-file">
+          <span className="trace-diff-path" title={path}>{path}</span>
+          <span className="changed-file-count">
+            <span className="diff-stat-added">{`+${fileChangeAdded(change)}`}</span>{" "}
+            <span className="diff-stat-removed">{`-${fileChangeRemoved(change)}`}</span>
+          </span>
+        </p>
+      )}
+      {patch !== undefined && <CodeDiff patch={patch} />}
+    </>
   );
 }
 
@@ -196,7 +217,7 @@ function ExpansionBody({
 }) {
   switch (expansion.type) {
     case "changes":
-      return <FileChangeBody change={expansion.change} />;
+      return <FileChangesBody changes={expansion.changes} cwd={cwd} />;
     case "command":
       return (
         <div className="trace-expansion-command">

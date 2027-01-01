@@ -4362,6 +4362,22 @@ p.waiting-task {
     margin: calc(var(--space-3) * -1);
 }
 
+/* Names each file in a row that changed several. */
+.trace-diff-file {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-3) var(--space-3) var(--space-1);
+}
+
+.trace-diff-path {
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-mono);
+    overflow-wrap: anywhere;
+}
+
 .trace-diff .code-diff {
     --diffs-font-size: var(--text-mono);
     --diffs-line-height: 19px;

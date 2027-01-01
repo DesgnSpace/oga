@@ -4,7 +4,7 @@ import {
   collectRunChanges,
   RunChangeProjection,
   fileChangeAdded,
-  fileChangeFromRaw,
+  fileChangesFromRaw,
   fileChangeMayContainEdit,
   fileChangeRemoved,
   diffLines,
@@ -34,9 +34,9 @@ function edit(path: string, oldText: string, newText: string): string {
   });
 }
 
-describe("fileChangeFromRaw", () => {
+describe("fileChangesFromRaw", () => {
   it("recovers nested edit and diff", () => {
-    const change = fileChangeFromRaw(edit("/repo/app.ts", "old", "new"));
+    const [change] = fileChangesFromRaw(edit("/repo/app.ts", "old", "new"));
     expect(change?.path).toBe("/repo/app.ts");
     expect(fileChangeAdded(change!)).toBe(1);
     expect(fileChangeRemoved(change!)).toBe(1);
@@ -53,7 +53,7 @@ describe("fileChangeFromRaw", () => {
         ],
       },
     });
-    const change = fileChangeFromRaw(raw);
+    const [change] = fileChangesFromRaw(raw);
     expect(change?.path).toBe("/repo/app.ts");
     expect(change?.blocks.length).toBe(2);
     expect(fileChangeAdded(change!)).toBe(1);
@@ -62,10 +62,10 @@ describe("fileChangeFromRaw", () => {
 
   it("treats writes as added and reads as not changes", () => {
     const write = JSON.stringify({ tool_input: { file_path: "new.ts", content: "one\ntwo\n" } });
-    const change = fileChangeFromRaw(write);
+    const [change] = fileChangesFromRaw(write);
     expect(fileChangeAdded(change!)).toBe(2);
     const read = JSON.stringify({ tool_input: { file_path: "old.ts" }, tool_response: { content: "one" } });
-    expect(fileChangeFromRaw(read)).toBeUndefined();
+    expect(fileChangesFromRaw(read)).toEqual([]);
   });
 
   it("uses structuredPatch when edit arguments are missing", () => {
@@ -75,7 +75,7 @@ describe("fileChangeFromRaw", () => {
         structuredPatch: [{ lines: [" const a = 1;", "-const b = 2;", "+const b = 3;", " const c = 4;"] }],
       },
     });
-    const change = fileChangeFromRaw(raw);
+    const [change] = fileChangesFromRaw(raw);
     expect(change?.path).toBe("/repo/app.ts");
     expect(change?.blocks[0][0].kind).toBe("context");
     expect(change?.blocks[0][1].kind).toBe("removed");
@@ -100,7 +100,7 @@ describe("fileChangeFromRaw", () => {
         },
       },
     });
-    const change = fileChangeFromRaw(raw);
+    const [change] = fileChangesFromRaw(raw);
     expect(change?.path).toBe("/repo/web/src/screens/settings/Settings.tsx");
     expect(fileChangeAdded(change!)).toBe(1);
     expect(fileChangeRemoved(change!)).toBe(1);
@@ -127,7 +127,7 @@ describe("fileChangeFromRaw", () => {
         },
       },
     });
-    const change = fileChangeFromRaw(raw);
+    const [change] = fileChangesFromRaw(raw);
     expect(change?.path).toBe("/repo/rust/crates/oga-ui/src/state/mod.rs");
     expect(fileChangeRemoved(change!)).toBe(1);
     expect(fileChangeAdded(change!)).toBe(1);
@@ -146,7 +146,7 @@ describe("fileChangeFromRaw", () => {
         },
       },
     });
-    const change = fileChangeFromRaw(raw);
+    const [change] = fileChangesFromRaw(raw);
     expect(change?.path).toBe("/repo/landing/public/styles.css");
     expect(fileChangeAdded(change!)).toBe(3);
     expect(fileChangeRemoved(change!)).toBe(0);
@@ -161,10 +161,53 @@ describe("fileChangeFromRaw", () => {
         },
       },
     });
-    const change = fileChangeFromRaw(raw);
+    const [change] = fileChangesFromRaw(raw);
     expect(change?.path).toBe(".oga-test/pi-diff.txt");
     expect(fileChangeAdded(change!)).toBe(1);
     expect(fileChangeRemoved(change!)).toBe(1);
+  });
+});
+
+describe("a payload that changed several files", () => {
+  const patch = (path: string, ...lines: string[]) => `--- ${path}\n+++ ${path}\n@@ -1,9 +1,9 @@\n${lines.join("\n")}\n`;
+  const shown = (changes: ReturnType<typeof fileChangesFromRaw>) =>
+    changes.map((change) => [change.path, change.blocks.map((block) => block.map((line) => line.text))]);
+
+  it("keeps each file's lines under that file", () => {
+    const files = [
+      { file: "menu/soup.md", patch: patch("menu/soup.md", "-leek", "+pea") },
+      { file: "menu/cake.md", patch: patch("menu/cake.md", "-plum", "+fig") },
+    ];
+
+    expect(shown(fileChangesFromRaw(JSON.stringify({ rawOutput: { metadata: { files } } })))).toEqual([
+      ["menu/soup.md", [["leek", "pea"]]],
+      ["menu/cake.md", [["plum", "fig"]]],
+    ]);
+  });
+
+  it("splits one patch text that covers two files", () => {
+    const patchText =
+      "*** Begin Patch\n*** Update File: menu/soup.md\n@@\n-leek\n+pea\n*** Add File: menu/cake.md\n+fig\n*** End Patch";
+
+    expect(shown(fileChangesFromRaw(JSON.stringify({ input: { patchText } })))).toEqual([
+      ["menu/soup.md", [["leek", "pea"]]],
+      ["menu/cake.md", [["fig"]]],
+    ]);
+  });
+
+  it("lists a file once when it is named by its full path and from the project folder", () => {
+    const raw = JSON.stringify({
+      content: [{ type: "diff", path: "/kitchen/menu/soup.md", oldText: "leek", newText: "pea" }],
+      rawOutput: { patch: patch("menu/soup.md", " stock", "-leek", "+pea") },
+    });
+
+    expect(fileChangesFromRaw(raw).map((change) => change.path)).toEqual(["/kitchen/menu/soup.md"]);
+  });
+
+  it("does not take a removed line that starts with dashes for the name of a file", () => {
+    const raw = JSON.stringify({ patch: patch("menu/prices.sql", "--- old prices", " SELECT 1;", "+-- new prices") });
+
+    expect(shown(fileChangesFromRaw(raw))).toEqual([["menu/prices.sql", [["-- old prices", "SELECT 1;", "-- new prices"]]]]);
   });
 });
 
@@ -180,6 +223,24 @@ describe("fileChangeMayContainEdit", () => {
 });
 
 describe("diffLines", () => {
+  it("shows only the changed line of a file longer than the alignment limit", () => {
+    const lines = Array.from({ length: 1_000 }, (_, index) => `line ${index + 1}`);
+    const edited = lines.map((line) => (line === "line 700" ? "changed" : line));
+
+    expect(diffLines(lines.join("\n"), edited.join("\n")).map((line) => [line.kind, line.text])).toEqual([
+      ["skipped", "696 unchanged lines"],
+      ["context", "line 697"],
+      ["context", "line 698"],
+      ["context", "line 699"],
+      ["removed", "line 700"],
+      ["added", "changed"],
+      ["context", "line 701"],
+      ["context", "line 702"],
+      ["context", "line 703"],
+      ["skipped", "297 unchanged lines"],
+    ]);
+  });
+
   it("groups removals before additions", () => {
     expect(diffLines("a\nb\nkeep", "x\ny\nkeep").map((line) => line.kind)).toEqual([
       "removed",
@@ -275,6 +336,79 @@ describe("collectRunChanges", () => {
     expect(drawn + file.hiddenLines).toBe(1600);
     expect(drawn).toBeGreaterThanOrEqual(RUN_CHANGES_LINE_LIMIT);
     expect(drawn).toBeLessThan(RUN_CHANGES_LINE_LIMIT + 40);
+  });
+});
+
+describe("the rows of one call", () => {
+  const started = (id: number, action: string, raw: string): TaskEventView => ({
+    ...event(id, "file", raw),
+    phase: "started",
+    actionId: action,
+  });
+  const ended = (id: number, action: string, raw: string): TaskEventView => ({ ...event(id, "file", raw), actionId: action });
+  const patched = (path: string, hunks: string[][]) =>
+    JSON.stringify({ path, patch: hunks.map((lines) => `@@ -1,9 +1,9 @@\n${lines.join("\n")}\n`).join("") });
+  const counts = (events: TaskEventView[]) =>
+    collectRunChanges(events, "/kitchen").files.map((file) => [file.path, file.added, file.removed]);
+
+  it("count the patch a call ended with, not the edit it started with as well", () => {
+    // Asked to change every leek, the call changed two places.
+    const asked = edit("/kitchen/soup.md", "leek", "pea");
+    const done = patched("soup.md", [["-one leek", "+one pea"], ["-two leeks", "+two peas"]]);
+
+    expect(counts([started(1, "a", asked), ended(2, "a", done)])).toEqual([["soup.md", 2, 2]]);
+  });
+
+  it("drop a file, and an edit without one, that the ended call no longer reports", () => {
+    const asked = JSON.stringify({ edits: [JSON.parse(edit("/kitchen/cake.md", "plum", "fig")), { old_string: "a", new_string: "b" }] });
+    const set = collectRunChanges([started(1, "a", asked), ended(2, "a", patched("soup.md", [["-leek", "+pea"]]))], "/kitchen");
+
+    expect(set.files.map((file) => file.path)).toEqual(["soup.md"]);
+    expect(set.unmatched).toBe(0);
+  });
+
+  it("keep what the call changed when a resumed session plays its start back", () => {
+    const asked = edit("/kitchen/soup.md", "leek", "pea");
+    const done = patched("soup.md", [["-one leek", "+one pea"]]);
+
+    expect(counts([started(1, "a", asked), ended(2, "a", done), started(3, "a", asked)])).toEqual([["soup.md", 1, 1]]);
+  });
+
+  it("count both places when one patch makes the same change twice", () => {
+    expect(counts([ended(1, "a", patched("soup.md", [["-leek", "+pea"], ["-leek", "+pea"]]))])).toEqual([["soup.md", 2, 2]]);
+  });
+});
+
+describe("a file edited over and over", () => {
+  const codexEdit = (id: number, patch: string): TaskEventView => ({
+    ...event(
+      id,
+      "file",
+      JSON.stringify({ item: { id: `item_${id}`, type: "file_change", changes: [{ path: "/kitchen/soup.md", kind: "update", patch }] } }),
+    ),
+    source: "codex",
+    actionId: `item_${id}`,
+  });
+
+  it("shows Codex's newest diff alone, which already holds the earlier edits", () => {
+    const set = collectRunChanges(
+      [codexEdit(1, "@@ -1,1 +1,1 @@\n-leek\n+pea\n"), codexEdit(2, "@@ -1,2 +1,2 @@\n-leek\n-salt\n+pea\n+pepper\n")],
+      "/kitchen",
+    );
+
+    expect(set.files.map((file) => [file.added, file.removed, file.change.blocks.length])).toEqual([[2, 2, 1]]);
+  });
+
+  it("adds up the diffs of a worker that reports each edit on its own", () => {
+    const set = collectRunChanges(
+      [
+        { ...event(1, "file", edit("soup.md", "leek", "pea")), actionId: "a" },
+        { ...event(2, "file", edit("soup.md", "salt", "pepper")), actionId: "b" },
+      ],
+      "/kitchen",
+    );
+
+    expect(set.files.map((file) => [file.added, file.removed])).toEqual([[2, 2]]);
   });
 });
 
